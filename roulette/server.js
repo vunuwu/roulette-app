@@ -74,7 +74,7 @@ const FREE_PRIZES = [
   {
     name: "Пусто",
     desc: "В этот раз ничего не выпало",
-    chance: 89.27,
+    chance: 90.74,
     imageIndex: 0
   },
   {
@@ -92,7 +92,7 @@ const FREE_PRIZES = [
   {
     name: "20–50 скинов",
     desc: "без доступа к почте",
-    chance: 2.22,
+    chance: 0.75,
     imageIndex: 3
   },
   {
