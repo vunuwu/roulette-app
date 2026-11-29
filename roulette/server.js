@@ -115,7 +115,7 @@ const FREE_PRIZES = [
   }
 ];
 
-// Платные и подаренные крутки. Сумма шансов: 100.
+// Платные крутки. Сумма шансов: 100.
 const PAID_CHANCES = {
   "Пусто": 89.27,
   "20–50 скинов": 2.22
@@ -123,6 +123,17 @@ const PAID_CHANCES = {
 const PAID_PRIZES = FREE_PRIZES.map(p => ({
   ...p,
   chance: PAID_CHANCES[p.name] ?? p.chance
+}));
+
+// Крутки, выданные админом. Сумма шансов: 100, неуказанные призы не выпадают.
+const GIFT_CHANCES = {
+  "Пусто": 90,
+  "10–20 скинов": 7,
+  "20–50 скинов": 3
+};
+const GIFT_PRIZES = FREE_PRIZES.map(p => ({
+  ...p,
+  chance: GIFT_CHANCES[p.name] ?? 0
 }));
 
 function pick(prizes) {
@@ -1582,9 +1593,9 @@ const server =
 
           d.bonusSpins--;
 
-          // выданная крутка разыгрывается по таблице платной
+          // выданная крутка разыгрывается по своей таблице
           const prize =
-            recordSpin(u, "gift", pick(PAID_PRIZES));
+            recordSpin(u, "gift", pick(GIFT_PRIZES));
 
           return send(res, 200, {
             ...prize,
