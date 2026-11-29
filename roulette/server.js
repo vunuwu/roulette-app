@@ -6,7 +6,13 @@
 //   PUBLIC_URL      публичный https-адрес сервера, например https://roulette.onrender.com (обязательно)
 //   WEBHOOK_SECRET  любая случайная строка из букв/цифр (обязательно)
 //   PORT            порт (хостинг обычно задаёт сам)
-//   DATA_FILE       путь к файлу с данными (по умолчанию ./data.json)
+//   DATA_DIR        папка для всех данных (data.json, shop-data.json, product-images).
+//                   Если на хостинге есть постоянный диск — укажите путь к нему (например /var/data).
+//   DATA_FILE       путь к файлу с данными (по умолчанию DATA_DIR/data.json)
+//   ADMIN_ID        Telegram ID админа (рулетка-админка, /admin в боте, куда уходят бэкапы)
+//   BACKUP_CHAT_ID  куда слать бэкап данных (по умолчанию ADMIN_ID)
+//   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
+//   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
 
 const http = require("http");
 const fs = require("fs");
@@ -17,10 +23,14 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/$/, "");
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
 const PORT = Number(process.env.PORT || 3000);
-const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data.json");
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
+const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, "data.json");
 const ADMIN_ID = String(process.env.ADMIN_ID || "");
-const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(__dirname, "shop-data.json");
-const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(__dirname, "product-images");
+const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-data.json");
+const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
+const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
+const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
+const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
 const SPIN_PRICE = 100;
 const FREE_MS = 24 * 60 * 60 * 1000;
 
@@ -96,29 +106,84 @@ function pick(prizes) {
 }
 
 // ---------- Хранилище ----------
+// Файлы пишутся атомарно (tmp -> rename) и дублируются в .bak.
+// Если основной файл повреждён, читаем .bak; битый файл не затирается, а переименовывается.
 
 let db = {
   users: {}
 };
 
-try {
-  db = JSON.parse(
-    fs.readFileSync(DATA_FILE, "utf8")
-  );
-} catch {}
-
 // Отдельное постоянное хранилище каталога магазина.
 let shopDb = { products: [] };
-try {
-  const loadedShop = JSON.parse(fs.readFileSync(SHOP_DATA_FILE, "utf8"));
-  if (loadedShop && Array.isArray(loadedShop.products)) shopDb = loadedShop;
-} catch {}
+
+let dirty = false;          // данные менялись после последнего бэкапа в Telegram
+let loadedFrom = "none";    // откуда загрузились: file | bak | none
+
+function readJsonSafe(file) {
+  try {
+    return { ok: true, value: JSON.parse(fs.readFileSync(file, "utf8")) };
+  } catch (e) {
+    return { ok: false, missing: e.code === "ENOENT", error: e.message };
+  }
+}
+
+function loadJsonWithBackup(file, validate) {
+  const main = readJsonSafe(file);
+
+  if (main.ok && validate(main.value)) return { value: main.value, from: "file" };
+
+  if (!main.ok && !main.missing) {
+    // файл есть, но не читается: сохраняем его копию, чтобы не потерять
+    try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch {}
+    console.error(`Файл ${file} повреждён (${main.error}), пробуем .bak`);
+  }
+
+  const bak = readJsonSafe(file + ".bak");
+
+  if (bak.ok && validate(bak.value)) {
+    console.warn(`Данные восстановлены из ${file}.bak`);
+    return { value: bak.value, from: "bak" };
+  }
+
+  return null;
+}
+
+function normalizeDb(x) {
+  if (!x.users || typeof x.users !== "object") x.users = {};
+  if (!Array.isArray(x.grants)) x.grants = [];
+  if (!Array.isArray(x.payLog)) x.payLog = [];
+  if (!x.bot || typeof x.bot !== "object") x.bot = {};
+  if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
+  if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
+  if (!Array.isArray(x.bot.eids)) x.bot.eids = [];
+  return x;
+}
+
+{
+  const r = loadJsonWithBackup(DATA_FILE, v => v && typeof v === "object" && v.users);
+  if (r) { db = r.value; loadedFrom = r.from; }
+  normalizeDb(db);
+
+  const rs = loadJsonWithBackup(SHOP_DATA_FILE, v => v && Array.isArray(v.products));
+  if (rs) shopDb = rs.value;
+}
+
+function writeAtomic(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+
+  // предыдущую рабочую версию оставляем как .bak
+  try {
+    if (fs.existsSync(file)) fs.copyFileSync(file, file + ".bak");
+  } catch {}
+
+  fs.writeFileSync(file + ".tmp", text);
+  fs.renameSync(file + ".tmp", file);
+}
 
 function saveShop() {
   try {
-    fs.mkdirSync(path.dirname(SHOP_DATA_FILE), { recursive: true });
-    fs.writeFileSync(SHOP_DATA_FILE + ".tmp", JSON.stringify(shopDb, null, 2));
-    fs.renameSync(SHOP_DATA_FILE + ".tmp", SHOP_DATA_FILE);
+    writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2));
+    dirty = true;
   } catch (e) {
     console.error("shop save error", e.message);
     throw e;
@@ -127,16 +192,8 @@ function saveShop() {
 
 function save() {
   try {
-    fs.writeFileSync(
-      DATA_FILE + ".tmp",
-      JSON.stringify(db)
-    );
-
-    fs.renameSync(
-      DATA_FILE + ".tmp",
-      DATA_FILE
-    );
-
+    writeAtomic(DATA_FILE, JSON.stringify(db));
+    dirty = true;
   } catch (e) {
     console.error("save error", e.message);
   }
@@ -145,6 +202,7 @@ function save() {
 function user(id) {
   if (!db.users[id]) {
     db.users[id] = {
+      firstSeen: Date.now(),
       lastFree: 0,
       paidCredits: 0,
       history: [],
@@ -357,6 +415,414 @@ function adminHistory(params) {
   };
 }
 
+// ---------- Журнал оплат ----------
+
+function logPayment(userId, chargeId) {
+  if (!Array.isArray(db.payLog)) db.payLog = [];
+  db.payLog.push({
+    t: Date.now(),
+    userId: String(userId),
+    chargeId: chargeId || "",
+    amount: SPIN_PRICE
+  });
+}
+
+// ---------- События основного бота (старты, проверки шкафчика и т.д.) ----------
+
+const BOT_EVENTS = new Set([
+  "start", "check", "check_ok", "check_fail", "shop", "roulette", "order"
+]);
+
+function dayKey(t) {
+  return new Date(t + STATS_TZ * 3600e3).toISOString().slice(0, 10);
+}
+
+function trackBotEvent(b) {
+  const kind = String(b.kind || "");
+  if (!BOT_EVENTS.has(kind)) return { status: 400, body: { error: "bad kind" } };
+
+  const bot = db.bot;
+  const eid = b.eid ? String(b.eid).slice(0, 64) : "";
+
+  if (eid) {
+    if (bot.eids.includes(eid)) return { status: 200, body: { ok: true, duplicate: true } };
+    bot.eids.push(eid);
+    if (bot.eids.length > 3000) bot.eids.splice(0, bot.eids.length - 3000);
+  }
+
+  const t = Number(b.t) > 0 ? Number(b.t) : Date.now();
+  const day = dayKey(t);
+  const dd = bot.daily[day] || (bot.daily[day] = {});
+  dd[kind] = (dd[kind] || 0) + 1;
+
+  const uid = b.userId ? String(b.userId) : "";
+
+  if (uid) {
+    const u = bot.users[uid] || (bot.users[uid] = { first: t, last: t, starts: 0, checks: 0, ok: 0 });
+    if (b.username !== undefined) u.username = String(b.username || "").slice(0, 64);
+    if (b.name !== undefined) u.name = String(b.name || "").slice(0, 128);
+    if (t > u.last) u.last = t;
+    if (t < u.first) u.first = t;
+    if (kind === "start") u.starts = (u.starts || 0) + 1;
+    if (kind === "check") u.checks = (u.checks || 0) + 1;
+    if (kind === "check_ok") u.ok = (u.ok || 0) + 1;
+  }
+
+  if (kind === "order") {
+    if (!Array.isArray(bot.orders)) bot.orders = [];
+    const charge = String(b.chargeId || "");
+    if (charge && bot.orders.some(o => o.chargeId === charge)) {
+      return { status: 200, body: { ok: true, duplicate: true } };
+    }
+    bot.orders.push({ t, userId: uid, chargeId: charge, amount: Number(b.amount) || 0 });
+  }
+
+  save();
+  return { status: 200, body: { ok: true } };
+}
+
+// ---------- Статистика для /admin ----------
+
+function computeStats() {
+  const now = Date.now();
+  const DAY = 24 * 3600e3;
+  const today = dayKey(now);
+  const startOfToday = Date.parse(today + "T00:00:00Z") - STATS_TZ * 3600e3;
+  const since = days => startOfToday - (days - 1) * DAY; // days=1 -> сегодня, 7 -> 7 дней включая сегодня
+
+  const isWin = h => Boolean(h.prize && h.prize !== "Пусто");
+
+  const spins = [];
+  const users = Object.entries(db.users);
+  const perUser = [];
+  const prizeMap = {};
+  let paidUnused = 0, bonusOut = 0, withSpins = 0;
+
+  for (const [id, d] of users) {
+    const hist = (Array.isArray(d.history) ? d.history : []).filter(Boolean);
+    paidUnused += d.paidCredits || 0;
+    bonusOut += d.bonusSpins || 0;
+    if (hist.length) withSpins++;
+
+    let wins = 0;
+    for (const h of hist) {
+      spins.push({ id, t: h.t, type: h.type, prize: h.prize });
+      if (isWin(h)) {
+        wins++;
+        prizeMap[h.prize] = (prizeMap[h.prize] || 0) + 1;
+      }
+    }
+
+    const firstT = d.firstSeen || (hist.length ? Math.min(...hist.map(h => h.t || now)) : 0);
+    const lastT = hist.length ? Math.max(...hist.map(h => h.t || 0)) : 0;
+
+    perUser.push({
+      id,
+      name: d.name || "",
+      username: d.username || "",
+      spins: hist.length,
+      wins,
+      paid: hist.filter(h => h.type === "paid").length,
+      first: firstT,
+      last: lastT
+    });
+  }
+
+  const cnt = (arr, from) => arr.filter(x => x.t >= from).length;
+  const period = from => ({
+    spins: cnt(spins, from),
+    paid: spins.filter(x => x.t >= from && x.type === "paid").length,
+    free: spins.filter(x => x.t >= from && x.type === "free").length,
+    gift: spins.filter(x => x.t >= from && x.type === "gift").length,
+    wins: spins.filter(x => x.t >= from && x.prize && x.prize !== "Пусто").length,
+    newUsers: perUser.filter(u => u.first && u.first >= from).length,
+    active: new Set(spins.filter(x => x.t >= from).map(x => x.id)).size,
+    stars: db.payLog.filter(p => p.t >= from).reduce((a, p) => a + (p.amount || 0), 0),
+    payments: db.payLog.filter(p => p.t >= from).length
+  });
+
+  const totalPayments = Object.values(db.users).reduce((a, d) => a + (d.payments || []).length, 0);
+  const totalWins = spins.filter(x => x.prize && x.prize !== "Пусто").length;
+
+  // последние 7 дней по дням
+  const series = [];
+  for (let i = 6; i >= 0; i--) {
+    const from = startOfToday - i * DAY;
+    const to = from + DAY;
+    const day = spins.filter(x => x.t >= from && x.t < to);
+    series.push({
+      day: dayKey(from + 1),
+      spins: day.length,
+      paid: day.filter(x => x.type === "paid").length,
+      stars: db.payLog.filter(p => p.t >= from && p.t < to).reduce((a, p) => a + (p.amount || 0), 0)
+    });
+  }
+
+  const prizes = Object.entries(prizeMap)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const top = perUser
+    .filter(u => u.spins)
+    .sort((a, b) => b.spins - a.spins || b.wins - a.wins)
+    .slice(0, 10);
+
+  // ----- бот -----
+  const bot = db.bot;
+  const botUsers = Object.entries(bot.users).map(([id, u]) => ({ id, ...u }));
+  const sumDaily = (from) => {
+    const r = { start: 0, check: 0, check_ok: 0, check_fail: 0, shop: 0, roulette: 0, order: 0 };
+    for (const [k, v] of Object.entries(bot.daily)) {
+      if (Date.parse(k + "T00:00:00Z") - STATS_TZ * 3600e3 + DAY <= from) continue;
+      for (const key of Object.keys(r)) r[key] += v[key] || 0;
+    }
+    return r;
+  };
+  const botPeriod = from => ({
+    ...sumDaily(from),
+    newUsers: botUsers.filter(u => u.first >= from).length,
+    active: botUsers.filter(u => u.last >= from).length
+  });
+  const orders = Array.isArray(bot.orders) ? bot.orders : [];
+
+  const lastBackup = backupState;
+
+  return {
+    generatedAt: now,
+    tz: STATS_TZ,
+    roulette: {
+      users: users.length,
+      withSpins,
+      totalSpins: spins.length,
+      byType: {
+        paid: spins.filter(x => x.type === "paid").length,
+        free: spins.filter(x => x.type === "free").length,
+        gift: spins.filter(x => x.type === "gift").length
+      },
+      wins: totalWins,
+      winRate: spins.length ? totalWins / spins.length : 0,
+      payments: totalPayments,
+      stars: totalPayments * SPIN_PRICE,
+      paidUnused,
+      bonusOutstanding: bonusOut,
+      grantsTotal: db.grants.reduce((a, g) => a + (g.count > 0 ? g.count : 0), 0),
+      today: period(since(1)),
+      week: period(since(7)),
+      month: period(since(30)),
+      series,
+      prizes,
+      top
+    },
+    bot: {
+      users: botUsers.length,
+      totals: botPeriod(0),
+      today: botPeriod(since(1)),
+      week: botPeriod(since(7)),
+      month: botPeriod(since(30)),
+      orders: { count: orders.length, stars: orders.reduce((a, o) => a + (o.amount || 0), 0) }
+    },
+    shop: { products: shopDb.products.length },
+    storage: {
+      dataDir: DATA_DIR,
+      loadedFrom,
+      customDir: Boolean(process.env.DATA_DIR || process.env.DATA_FILE),
+      backupEnabled: Boolean(BACKUP_CHAT_ID),
+      backupChat: BACKUP_CHAT_ID ? "задан" : "",
+      backupEveryMin: BACKUP_MS / 60000,
+      lastBackupAt: lastBackup.at,
+      lastBackupError: lastBackup.error,
+      lastBackupSize: lastBackup.size,
+      restoredFromBackup: lastBackup.restored,
+      dirty
+    }
+  };
+}
+
+// ---------- Бэкап и автовосстановление через Telegram ----------
+// Каждые BACKUP_MINUTES (если данные менялись) бот отправляет файл-бэкап в чат админа
+// и закрепляет его. Если после перезапуска хостинга диск пуст, при старте сервер сам
+// находит закреплённый бэкап и восстанавливает данные.
+
+const BACKUP_TAG = "#roulette-backup";
+const BACKUP_FILE = "roulette-backup.json";
+// getFile у Telegram отдаёт файлы только до 20 МБ, поэтому бэкап держим меньше
+const MAX_BACKUP_IMAGES_BYTES = 12 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 19 * 1024 * 1024;
+
+const backupState = { at: 0, error: "", size: 0, restored: false, msgId: 0 };
+let backupBusy = false;
+
+function collectImages() {
+  const out = {};
+  let total = 0;
+  try {
+    for (const f of fs.readdirSync(SHOP_IMAGES_DIR)) {
+      const full = path.join(SHOP_IMAGES_DIR, f);
+      const st = fs.statSync(full);
+      if (!st.isFile()) continue;
+      total += st.size;
+      if (total > MAX_BACKUP_IMAGES_BYTES) return { images: out, skipped: true };
+      out[f] = fs.readFileSync(full).toString("base64");
+    }
+  } catch {}
+  return { images: out, skipped: false };
+}
+
+function buildBackup() {
+  const { images, skipped } = collectImages();
+  return {
+    v: 1,
+    at: Date.now(),
+    db,
+    shop: shopDb,
+    images,
+    imagesSkipped: skipped
+  };
+}
+
+async function tgUpload(method, fields, fileField, fileName, buffer) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
+  form.append(fileField, new Blob([buffer], { type: "application/json" }), fileName);
+
+  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
+    method: "POST",
+    body: form
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!data.ok) throw new Error(`${method}: ${data.description || r.status}`);
+  return data.result;
+}
+
+async function doBackup(force) {
+  if (!BACKUP_CHAT_ID) return { ok: false, error: "BACKUP_CHAT_ID/ADMIN_ID не задан" };
+  if (backupBusy) return { ok: false, error: "бэкап уже выполняется" };
+  if (!force && !dirty) return { ok: true, skipped: true };
+
+  backupBusy = true;
+  const wasDirty = dirty;
+  dirty = false;
+
+  try {
+    const snap = buildBackup();
+    const buf = Buffer.from(JSON.stringify(snap));
+
+    let body = buf;
+
+    if (buf.length > MAX_BACKUP_BYTES) {
+      // слишком большой для автоматического восстановления: отправляем без картинок
+      snap.images = {};
+      snap.imagesSkipped = true;
+      body = Buffer.from(JSON.stringify(snap));
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+
+    const msg = await tgUpload(
+      "sendDocument",
+      {
+        chat_id: BACKUP_CHAT_ID,
+        caption: `${BACKUP_TAG}\n${new Date().toISOString()}\nпользователей: ${Object.keys(db.users).length}`,
+        disable_notification: "true"
+      },
+      "document",
+      `roulette-backup-${stamp}.json`,
+      body
+    );
+
+    const prev = backupState.msgId;
+
+    try {
+      await tgApi("pinChatMessage", {
+        chat_id: BACKUP_CHAT_ID,
+        message_id: msg.message_id,
+        disable_notification: true
+      });
+
+      if (prev && prev !== msg.message_id) {
+        tgApi("unpinChatMessage", { chat_id: BACKUP_CHAT_ID, message_id: prev }).catch(() => {});
+        // старый бэкап удаляем, чтобы не копились в чате
+        tgApi("deleteMessage", { chat_id: BACKUP_CHAT_ID, message_id: prev }).catch(() => {});
+      }
+    } catch (e) {
+      console.error("pin backup error:", e.message);
+    }
+
+    backupState.at = Date.now();
+    backupState.size = body.length;
+    backupState.error = "";
+    backupState.msgId = msg.message_id;
+    return { ok: true, size: body.length, at: backupState.at };
+  } catch (e) {
+    dirty = dirty || wasDirty; // попробуем в следующий раз
+    backupState.error = e.message;
+    console.error("backup error:", e.message);
+    return { ok: false, error: e.message };
+  } finally {
+    backupBusy = false;
+  }
+}
+
+function dbIsEmpty() {
+  return Object.keys(db.users).length === 0 && shopDb.products.length === 0;
+}
+
+function applyBackup(snap) {
+  if (!snap || !snap.db || !snap.db.users) throw new Error("неверный формат бэкапа");
+
+  db = normalizeDb(snap.db);
+  shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
+
+  save();
+  try { writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2)); } catch (e) { console.error(e.message); }
+
+  if (snap.images && typeof snap.images === "object") {
+    fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
+    for (const [name, b64] of Object.entries(snap.images)) {
+      if (!/^[\w.\-]+$/.test(name)) continue;
+      try { fs.writeFileSync(path.join(SHOP_IMAGES_DIR, name), Buffer.from(b64, "base64")); } catch {}
+    }
+  }
+}
+
+async function tryRestoreFromTelegram() {
+  if (!BACKUP_CHAT_ID) return false;
+
+  try {
+    const chat = await tgApi("getChat", { chat_id: BACKUP_CHAT_ID });
+    const doc = chat.pinned_message && chat.pinned_message.document;
+
+    if (!doc || !String(chat.pinned_message.caption || "").startsWith(BACKUP_TAG)) {
+      console.warn("Закреплённого бэкапа рулетки в Telegram нет, стартуем с пустой базой.");
+      return false;
+    }
+
+    const file = await tgApi("getFile", { file_id: doc.file_id });
+    const r = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
+    if (!r.ok) throw new Error("скачивание бэкапа: " + r.status);
+
+    const snap = JSON.parse(await r.text());
+    applyBackup(snap);
+
+    backupState.restored = true;
+    backupState.msgId = chat.pinned_message.message_id;
+    backupState.at = (snap.at || 0);
+    dirty = false;
+
+    console.warn(`Данные восстановлены из бэкапа Telegram: пользователей ${Object.keys(db.users).length}, товаров ${shopDb.products.length}`);
+    return true;
+  } catch (e) {
+    console.error("restore error:", e.message);
+    return false;
+  }
+}
+
+// ручное восстановление (админ присылает файл через бота: /restore)
+function restoreFromObject(snap) {
+  applyBackup(snap);
+  backupState.restored = true;
+  dirty = true;
+}
+
 // ---------- Telegram ----------
 
 async function tgApi(method, body) {
@@ -548,8 +1014,16 @@ function serveStatic(req, res) {
     p = "/index.html";
   }
 
-  const root = path.resolve(__dirname);
-  const file = path.resolve(root, "." + p);
+  let root = path.resolve(__dirname);
+  let rel = p;
+
+  // фото товаров лежат в SHOP_IMAGES_DIR (может быть на постоянном диске)
+  if (p.startsWith("/product-images/")) {
+    root = path.resolve(SHOP_IMAGES_DIR);
+    rel = p.slice("/product-images".length);
+  }
+
+  const file = path.resolve(root, "." + rel);
 
   if (file !== root && !file.startsWith(root + path.sep)) {
     res.writeHead(403);
@@ -720,6 +1194,7 @@ const server =
           }
 
           d.paidCredits++;
+          logPayment(b.userId, b.chargeId);
 
           save();
 
@@ -730,6 +1205,48 @@ const server =
               ok: true
             }
           );
+        }
+
+        // ---------- Служебные эндпоинты для основного бота ----------
+
+        if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout") {
+          if (req.headers["x-secret"] !== WEBHOOK_SECRET) {
+            return send(res, 403, { error: "forbidden" });
+          }
+
+          // статистика для /admin
+          if (req.method === "GET" && url === "/internal/stats") {
+            return send(res, 200, computeStats());
+          }
+
+          // события бота (старт, проверка шкафчика, открытие магазина...)
+          if (req.method === "POST" && url === "/internal/track") {
+            const r = trackBotEvent(await readBody(req));
+            return send(res, r.status, r.body);
+          }
+
+          // бэкап прямо сейчас
+          if (req.method === "POST" && url === "/internal/backup") {
+            const r = await doBackup(true);
+            return send(res, r.ok ? 200 : 500, r);
+          }
+
+          // ручное восстановление из файла бэкапа
+          if (req.method === "POST" && url === "/internal/restore") {
+            try {
+              const b = await readBody(req);
+              restoreFromObject(b.snapshot);
+              return send(res, 200, {
+                ok: true,
+                users: Object.keys(db.users).length,
+                products: shopDb.products.length
+              });
+            } catch (e) {
+              return send(res, 400, { error: e.message });
+            }
+          }
+
+          return send(res, 404, { error: "not found" });
         }
 
         // ---------- Создание счёта ----------
@@ -1281,6 +1798,7 @@ async function handleUpdate(update) {
     );
 
     d.paidCredits++;
+    logPayment(id, sp.telegram_payment_charge_id);
 
     save();
 
@@ -1292,7 +1810,13 @@ async function handleUpdate(update) {
 
 // ---------- Запуск ----------
 
-server.listen(
+async function startServer() {
+  // Если диск пуст (например, Render пересоздал контейнер) — восстанавливаемся из бэкапа в Telegram.
+  if (loadedFrom === "none" && dbIsEmpty()) {
+    await tryRestoreFromTelegram();
+  }
+
+  server.listen(
   PORT,
   async () => {
 
@@ -1350,3 +1874,30 @@ server.listen(
 
   }
 );
+
+  if (BACKUP_CHAT_ID) {
+    console.log(`Бэкап в Telegram включён: каждые ${BACKUP_MS / 60000} мин при изменениях.`);
+    setInterval(() => { doBackup(false); }, BACKUP_MS).unref();
+    // первый бэкап через минуту после старта (после восстановления данные не меняются — пропустится)
+    setTimeout(() => { doBackup(false); }, 60 * 1000).unref();
+  } else {
+    console.warn("ADMIN_ID/BACKUP_CHAT_ID не задан: бэкап и автовосстановление через Telegram выключены.");
+  }
+
+  if (!process.env.DATA_DIR && !process.env.DATA_FILE) {
+    console.warn("DATA_DIR не задан: данные лежат рядом с кодом и пропадут при пересоздании контейнера. Подключите постоянный диск и задайте DATA_DIR либо полагайтесь на бэкап в Telegram.");
+  }
+}
+
+// При остановке контейнера пытаемся сохранить и отправить свежий бэкап.
+for (const sig of ["SIGTERM", "SIGINT"]) {
+  process.on(sig, async () => {
+    try {
+      save();
+      await Promise.race([doBackup(true), new Promise(r => setTimeout(r, 6000))]);
+    } catch {}
+    process.exit(0);
+  });
+}
+
+startServer();
