@@ -221,6 +221,8 @@ const freeButton = document.getElementById("freeSpin");
 let isSpinning = false;
 let freeMsLeft = 0;
 let giftSpins = 0;
+let paidSpins = 0;            // оплаченные, но ещё не прокрученные
+let awaitingPayment = false;  // Telegram принял оплату, ждём зачисления
 const giftButton = document.getElementById("giftSpin");
 
 function addPhoto(src, alt) {
@@ -265,8 +267,13 @@ function setBusy(busy, label) {
   isSpinning = busy;
   spinButton.disabled = busy;
   spinButton.textContent =
-    label || (busy ? "Оплата / прокрутка…" : "Крутить за 100 ⭐");
+    label || (busy ? "Оплата / прокрутка…" : spinLabel());
   updateFreeButton();
+}
+
+function spinLabel() {
+  if (paidSpins > 0) return "Крутить оплаченную (" + paidSpins + ")";
+  return awaitingPayment ? "Проверить оплату" : "Крутить за 100 ⭐";
 }
 
 function showError(message) {
@@ -331,15 +338,25 @@ function animateToPhoto(index) {
 }
 
 async function getPaidSpin() {
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const response = await apiFetch("/api/spin", {
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json",
-        "X-Telegram-Init-Data":initData()
-      },
-      body:JSON.stringify({})
-    });
+  // бот может зачислять оплату до минуты и дольше, пока сервер просыпается
+  const deadline = Date.now() + 90000;
+
+  while (Date.now() < deadline) {
+    let response;
+
+    try {
+      response = await apiFetch("/api/spin", {
+        method:"POST",
+        headers:{
+          "Content-Type":"application/json",
+          "X-Telegram-Init-Data":initData()
+        },
+        body:JSON.stringify({})
+      });
+    } catch {
+      // ответ мог потеряться уже после прокрутки: не крутим повторно вслепую
+      throw new Error("Нет связи. Результат проверьте в инвентаре, оплату — кнопкой ниже. Не платите повторно.");
+    }
 
     const data = await response.json().catch(() => ({}));
 
@@ -349,10 +366,10 @@ async function getPaidSpin() {
       throw new Error(data.error || "Не удалось запустить рулетку.");
     }
 
-    await sleep(1000);
+    await sleep(2000);
   }
 
-  throw new Error("Оплата ещё подтверждается. Подождите немного и нажмите «Проверить оплату».");
+  throw new Error("Оплата ещё подтверждается. Не платите повторно: подождите и нажмите «Проверить оплату».");
 }
 
 spinButton.addEventListener("click", async () => {
@@ -362,22 +379,33 @@ spinButton.addEventListener("click", async () => {
   setBusy(true, "Создаём счёт…");
 
   try {
-    const invoiceUrl = await requestInvoice();
+    // перед новым счётом спрашиваем сервер, нет ли уже оплаченной крутки
+    await loadFreeStatus();
+    if (!freeServerMode) {
+      throw new Error("Сервер недоступен. Попробуйте через минуту.");
+    }
 
-    await new Promise((resolve, reject) => {
-      tg.openInvoice(invoiceUrl, status => {
-        if (status === "paid") {
-          resolve();
-        } else if (status === "cancelled") {
-          reject(new Error("Оплата отменена."));
-        } else {
-          reject(new Error("Платёж не завершён. Попробуйте ещё раз."));
-        }
+    if (paidSpins <= 0 && !awaitingPayment) {
+      const invoiceUrl = await requestInvoice();
+
+      await new Promise((resolve, reject) => {
+        tg.openInvoice(invoiceUrl, status => {
+          if (status === "paid" || status === "pending") {
+            awaitingPayment = true;
+            resolve();
+          } else if (status === "cancelled") {
+            reject(new Error("Оплата отменена."));
+          } else {
+            reject(new Error("Платёж не завершён. Попробуйте ещё раз."));
+          }
+        });
       });
-    });
+    }
 
     setBusy(true, "Подтверждаем оплату…");
     const prize = await getPaidSpin();
+    awaitingPayment = false;
+    paidSpins = Math.max(0, paidSpins - 1);
 
     setBusy(true, "Крутим…");
     await animateToPhoto(prize.imageIndex ?? 0);
@@ -396,6 +424,7 @@ spinButton.addEventListener("click", async () => {
   } catch (error) {
     showError(error.message || "Что-то пошло не так.");
   } finally {
+    await loadFreeStatus();
     setBusy(false);
   }
 });
@@ -418,6 +447,10 @@ async function loadFreeStatus() {
       freeMsLeft = response.ok ? Number(data.msLeft || 0) : 0;
       adminButton.hidden = !(response.ok && data.isAdmin);
       giftSpins = response.ok ? Number(data.bonusSpins || 0) : 0;
+      if (response.ok) {
+        paidSpins = Number(data.paidCredits || 0);
+        if (paidSpins > 0) awaitingPayment = false;
+      }
     }
   } catch {}
 
@@ -427,6 +460,7 @@ async function loadFreeStatus() {
   }
 
   updateFreeButton();
+  if (!isSpinning) spinButton.textContent = spinLabel();
 }
 
 async function getFreePrize() {
