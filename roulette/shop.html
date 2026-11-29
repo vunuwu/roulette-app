@@ -47,7 +47,7 @@ const API_BASE=location.origin;
 // BOT_USERNAME — username бота без @ (например "honesti_bot").
 // MINIAPP_SHORT — short name Mini App из BotFather (/newapp). Если задан, ссылка открывает магазин сразу на товаре
 // (https://t.me/BOT/SHORT?startapp=p_ID). Если пуст — используется https://t.me/BOT?start=p_ID (бот пришлёт кнопку).
-const BOT_USERNAME="";
+const BOT_USERNAME="HonestiStore_bot";
 const MINIAPP_SHORT="";
 const productLink=id=>{const key="p_"+id;if(BOT_USERNAME)return MINIAPP_SHORT?`https://t.me/${BOT_USERNAME}/${MINIAPP_SHORT}?startapp=${key}`:`https://t.me/${BOT_USERNAME}?start=${key}`;return `${location.origin}${location.pathname}?product=${id}`};
 const api=(path,options={})=>fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),"X-Telegram-Init-Data":tg?.initData||""}});
