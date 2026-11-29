@@ -117,7 +117,8 @@ const FREE_PRIZES = [
 
 // Платные крутки. Сумма шансов: 100.
 const PAID_CHANCES = {
-  "Пусто": 89.27,
+  "Пусто": 88.38,
+  "10–20 скинов": 9,
   "20–50 скинов": 2.22
 };
 const PAID_PRIZES = FREE_PRIZES.map(p => ({
