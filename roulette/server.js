@@ -1,1903 +1,353 @@
-// Сервер рулетки honestiTG: оплата Telegram Stars + призы + бесплатная прокрутка.
-// Без зависимостей, нужен Node.js 18+.
-//
-// Переменные окружения:
-//   BOT_TOKEN       токен бота из @BotFather (обязательно)
-//   PUBLIC_URL      публичный https-адрес сервера, например https://roulette.onrender.com (обязательно)
-//   WEBHOOK_SECRET  любая случайная строка из букв/цифр (обязательно)
-//   PORT            порт (хостинг обычно задаёт сам)
-//   DATA_DIR        папка для всех данных (data.json, shop-data.json, product-images).
-//                   Если на хостинге есть постоянный диск — укажите путь к нему (например /var/data).
-//   DATA_FILE       путь к файлу с данными (по умолчанию DATA_DIR/data.json)
-//   ADMIN_ID        Telegram ID админа (рулетка-админка, /admin в боте, куда уходят бэкапы)
-//   BACKUP_CHAT_ID  куда слать бэкап данных (по умолчанию ADMIN_ID)
-//   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
-//   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
-
-const http = require("http");
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
-
-const BOT_TOKEN = process.env.BOT_TOKEN;
-const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/$/, "");
-const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET;
-const PORT = Number(process.env.PORT || 3000);
-const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __dirname;
-const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, "data.json");
-const ADMIN_ID = String(process.env.ADMIN_ID || "");
-const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-data.json");
-const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
-const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
-const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
-const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
-const SPIN_PRICE = 100;
-const FREE_MS = 24 * 60 * 60 * 1000;
-
-if (!BOT_TOKEN || !WEBHOOK_SECRET) {
-  console.error("Задайте переменные BOT_TOKEN и WEBHOOK_SECRET");
-  process.exit(1);
-}
-
-// ---------- Призы ----------
-
-const FREE_PRIZES = [
-  {
-    name: "Пусто",
-    desc: "В этот раз ничего не выпало",
-    chance: 88.56,
-    imageIndex: 0
-  },
-  {
-    name: "1–5 скинов",
-    desc: "+ доступ к почте",
-    chance: 1.11,
-    imageIndex: 1
-  },
-  {
-    name: "10–20 скинов",
-    desc: "без доступа к почте",
-    chance: 7,
-    imageIndex: 2
-  },
-  {
-    name: "20–50 скинов",
-    desc: "без доступа к почте",
-    chance: 2.22,
-    imageIndex: 3
-  },
-  {
-    name: "100–150 скинов",
-    desc: "без доступа к почте",
-    chance: 0.74,
-    imageIndex: 4
-  },
-  {
-    name: "30 скинов",
-    desc: "+ доступ к почте",
-    chance: 0.33,
-    imageIndex: 5
-  },
-  {
-    name: "100 скинов",
-    desc: "+ доступ к почте",
-    chance: 0.04,
-    imageIndex: 6
-  }
-];
-
-// ВАЖНО: таблицу платных призов поставьте свою.
-const PAID_PRIZES = FREE_PRIZES;
-
-function pick(prizes) {
-  const roll = crypto.randomInt(0, 10000) / 100;
-
-  let sum = 0;
-
-  for (const p of prizes) {
-    sum += p.chance;
-
-    if (roll < sum) {
-      return p;
-    }
-  }
-
-  return prizes[0];
-}
-
-// ---------- Хранилище ----------
-// Файлы пишутся атомарно (tmp -> rename) и дублируются в .bak.
-// Если основной файл повреждён, читаем .bak; битый файл не затирается, а переименовывается.
-
-let db = {
-  users: {}
-};
-
-// Отдельное постоянное хранилище каталога магазина.
-let shopDb = { products: [] };
-
-let dirty = false;          // данные менялись после последнего бэкапа в Telegram
-let loadedFrom = "none";    // откуда загрузились: file | bak | none
-
-function readJsonSafe(file) {
-  try {
-    return { ok: true, value: JSON.parse(fs.readFileSync(file, "utf8")) };
-  } catch (e) {
-    return { ok: false, missing: e.code === "ENOENT", error: e.message };
-  }
-}
-
-function loadJsonWithBackup(file, validate) {
-  const main = readJsonSafe(file);
-
-  if (main.ok && validate(main.value)) return { value: main.value, from: "file" };
-
-  if (!main.ok && !main.missing) {
-    // файл есть, но не читается: сохраняем его копию, чтобы не потерять
-    try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch {}
-    console.error(`Файл ${file} повреждён (${main.error}), пробуем .bak`);
-  }
-
-  const bak = readJsonSafe(file + ".bak");
-
-  if (bak.ok && validate(bak.value)) {
-    console.warn(`Данные восстановлены из ${file}.bak`);
-    return { value: bak.value, from: "bak" };
-  }
-
-  return null;
-}
-
-function normalizeDb(x) {
-  if (!x.users || typeof x.users !== "object") x.users = {};
-  if (!Array.isArray(x.grants)) x.grants = [];
-  if (!Array.isArray(x.payLog)) x.payLog = [];
-  if (!x.bot || typeof x.bot !== "object") x.bot = {};
-  if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
-  if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
-  if (!Array.isArray(x.bot.eids)) x.bot.eids = [];
-  return x;
-}
-
-{
-  const r = loadJsonWithBackup(DATA_FILE, v => v && typeof v === "object" && v.users);
-  if (r) { db = r.value; loadedFrom = r.from; }
-  normalizeDb(db);
-
-  const rs = loadJsonWithBackup(SHOP_DATA_FILE, v => v && Array.isArray(v.products));
-  if (rs) shopDb = rs.value;
-}
-
-function writeAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-
-  // предыдущую рабочую версию оставляем как .bak
-  try {
-    if (fs.existsSync(file)) fs.copyFileSync(file, file + ".bak");
-  } catch {}
-
-  fs.writeFileSync(file + ".tmp", text);
-  fs.renameSync(file + ".tmp", file);
-}
-
-function saveShop() {
-  try {
-    writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2));
-    dirty = true;
-  } catch (e) {
-    console.error("shop save error", e.message);
-    throw e;
-  }
-}
-
-function save() {
-  try {
-    writeAtomic(DATA_FILE, JSON.stringify(db));
-    dirty = true;
-  } catch (e) {
-    console.error("save error", e.message);
-  }
-}
-
-function user(id) {
-  if (!db.users[id]) {
-    db.users[id] = {
-      firstSeen: Date.now(),
-      lastFree: 0,
-      paidCredits: 0,
-      history: [],
-      payments: []
-    };
-  }
-
-  return db.users[id];
-}
-
-// Проверка счёта перед оплатой (общая для своего вебхука и для основного бота)
-function isValidSpinInvoice(userId, currency, amount, payload) {
-  return (
-    currency === "XTR" &&
-    Number(amount) === SPIN_PRICE &&
-    String(payload || "").startsWith(`spin:${userId}:`)
-  );
-}
-
-// ---------- История круток ----------
-
-// Запоминает имя и username, чтобы админ мог найти пользователя.
-// Возвращает true, если данные изменились.
-function rememberProfile(u) {
-  const d = user(u.id);
-  const name = [u.first_name, u.last_name].filter(Boolean).join(" ");
-  const username = u.username || "";
-
-  if (d.name === name && d.username === username) return false;
-
-  d.name = name;
-  d.username = username;
-  return true;
-}
-
-// ---------- Выдача круток админом ----------
-
-const MAX_GRANT = 100;
-
-// target: числовой Telegram ID или @username.
-// count: положительное число выдаёт крутки, отрицательное забирает.
-function grantSpins(adminId, target, count) {
-  const value = String(target || "").trim();
-  const fail = (status, error) => ({ status, body: { error } });
-
-  if (!Number.isInteger(count) || count === 0 || Math.abs(count) > MAX_GRANT) {
-    return fail(400, `Количество: целое число от 1 до ${MAX_GRANT} (с минусом, чтобы забрать).`);
-  }
-
-  let id;
-
-  if (/^[1-9]\d{0,19}$/.test(value)) {
-    id = value;
-  } else {
-    const username = value.replace(/^@/, "").toLowerCase();
-
-    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
-      return fail(400, "Укажите числовой ID или @username.");
-    }
-
-    const matches = Object.keys(db.users).filter(
-      k => String(db.users[k].username || "").toLowerCase() === username
-    );
-
-    if (!matches.length) {
-      return fail(404, "Такой @username не найден. Пусть пользователь откроет рулетку, или укажите его числовой ID.");
-    }
-
-    // username в Telegram можно передать другому человеку
-    if (matches.length > 1) {
-      return fail(409, "Этот @username записан у нескольких пользователей. Укажите числовой ID.");
-    }
-
-    id = matches[0];
-  }
-
-  const known = Object.prototype.hasOwnProperty.call(db.users, id);
-
-  if (!known && count < 0) {
-    return fail(404, "Пользователь не найден.");
-  }
-
-  const d = user(id);
-  const before = d.bonusSpins || 0;
-  d.bonusSpins = Math.max(0, before + count);
-  const changed = d.bonusSpins - before;
-
-  if (!changed) {
-    return fail(409, "У пользователя нет выданных круток.");
-  }
-
-  if (!Array.isArray(db.grants)) db.grants = [];
-
-  db.grants.push({
-    t: Date.now(),
-    adminId: String(adminId),
-    userId: id,
-    count: changed
-  });
-
-  save();
-
-  return {
-    status: 200,
-    body: {
-      ok: true,
-      userId: id,
-      name: d.name || "",
-      username: d.username || "",
-      changed,
-      balance: d.bonusSpins,
-      // false: по этому ID ещё никто не заходил, возможна опечатка
-      known
-    }
-  };
-}
-
-function recentGrants() {
-  return (db.grants || [])
-    .slice(-20)
-    .reverse()
-    .map(g => {
-      const d = db.users[g.userId] || {};
-      return {
-        ...g,
-        name: d.name || "",
-        username: d.username || "",
-        balance: d.bonusSpins || 0
-      };
-    });
-}
-
-// Записывает крутку в историю и возвращает приз вместе со временем выпадения.
-// Имя и username сохраняются, чтобы админ видел, кто крутил.
-function recordSpin(u, type, prize) {
-  const d = user(u.id);
-  const t = Date.now();
-
-  rememberProfile(u);
-
-  if (!Array.isArray(d.history)) d.history = [];
-
-  d.history.push({
-    t,
-    type,
-    prize: prize.name,
-    desc: prize.desc,
-    imageIndex: prize.imageIndex
-  });
-
-  save();
-
-  return { ...prize, t };
-}
-
-function isAdmin(u) {
-  return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID);
-}
-
-// Все крутки всех пользователей, новые сверху.
-function adminHistory(params) {
-  const filter = params.get("filter") || "all";
-  const query = (params.get("q") || "").trim().replace(/^@/, "").toLowerCase();
-  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
-  const LIMIT = 50;
-
-  const all = [];
-
-  for (const [id, d] of Object.entries(db.users)) {
-    for (const h of Array.isArray(d.history) ? d.history : []) {
-      if (!h) continue;
-      all.push({
-        userId: id,
-        name: d.name || "",
-        username: d.username || "",
-        t: h.t,
-        type: h.type,
-        prize: h.prize,
-        desc: h.desc || ""
-      });
-    }
-  }
-
-  const isWin = s => Boolean(s.prize && s.prize !== "Пусто");
-
-  const stats = {
-    total: all.length,
-    wins: all.filter(isWin).length,
-    paid: all.filter(s => s.type === "paid").length,
-    free: all.filter(s => s.type === "free").length,
-    gift: all.filter(s => s.type === "gift").length
-  };
-
-  const found = all
-    .filter(s =>
-      filter === "wins" ? isWin(s) :
-      ["paid", "free", "gift"].includes(filter) ? s.type === filter :
-      true
-    )
-    .filter(s =>
-      !query ||
-      [s.userId, s.name, s.username].some(v => v.toLowerCase().includes(query))
-    )
-    .sort((a, b) => b.t - a.t);
-
-  return {
-    stats,
-    found: found.length,
-    items: found.slice(offset, offset + LIMIT)
-  };
-}
-
-// ---------- Журнал оплат ----------
-
-function logPayment(userId, chargeId) {
-  if (!Array.isArray(db.payLog)) db.payLog = [];
-  db.payLog.push({
-    t: Date.now(),
-    userId: String(userId),
-    chargeId: chargeId || "",
-    amount: SPIN_PRICE
-  });
-}
-
-// ---------- События основного бота (старты, проверки шкафчика и т.д.) ----------
-
-const BOT_EVENTS = new Set([
-  "start", "check", "check_ok", "check_fail", "shop", "roulette", "order"
-]);
-
-function dayKey(t) {
-  return new Date(t + STATS_TZ * 3600e3).toISOString().slice(0, 10);
-}
-
-function trackBotEvent(b) {
-  const kind = String(b.kind || "");
-  if (!BOT_EVENTS.has(kind)) return { status: 400, body: { error: "bad kind" } };
-
-  const bot = db.bot;
-  const eid = b.eid ? String(b.eid).slice(0, 64) : "";
-
-  if (eid) {
-    if (bot.eids.includes(eid)) return { status: 200, body: { ok: true, duplicate: true } };
-    bot.eids.push(eid);
-    if (bot.eids.length > 3000) bot.eids.splice(0, bot.eids.length - 3000);
-  }
-
-  const t = Number(b.t) > 0 ? Number(b.t) : Date.now();
-  const day = dayKey(t);
-  const dd = bot.daily[day] || (bot.daily[day] = {});
-  dd[kind] = (dd[kind] || 0) + 1;
-
-  const uid = b.userId ? String(b.userId) : "";
-
-  if (uid) {
-    const u = bot.users[uid] || (bot.users[uid] = { first: t, last: t, starts: 0, checks: 0, ok: 0 });
-    if (b.username !== undefined) u.username = String(b.username || "").slice(0, 64);
-    if (b.name !== undefined) u.name = String(b.name || "").slice(0, 128);
-    if (t > u.last) u.last = t;
-    if (t < u.first) u.first = t;
-    if (kind === "start") u.starts = (u.starts || 0) + 1;
-    if (kind === "check") u.checks = (u.checks || 0) + 1;
-    if (kind === "check_ok") u.ok = (u.ok || 0) + 1;
-  }
-
-  if (kind === "order") {
-    if (!Array.isArray(bot.orders)) bot.orders = [];
-    const charge = String(b.chargeId || "");
-    if (charge && bot.orders.some(o => o.chargeId === charge)) {
-      return { status: 200, body: { ok: true, duplicate: true } };
-    }
-    bot.orders.push({ t, userId: uid, chargeId: charge, amount: Number(b.amount) || 0 });
-  }
-
-  save();
-  return { status: 200, body: { ok: true } };
-}
-
-// ---------- Статистика для /admin ----------
-
-function computeStats() {
-  const now = Date.now();
-  const DAY = 24 * 3600e3;
-  const today = dayKey(now);
-  const startOfToday = Date.parse(today + "T00:00:00Z") - STATS_TZ * 3600e3;
-  const since = days => startOfToday - (days - 1) * DAY; // days=1 -> сегодня, 7 -> 7 дней включая сегодня
-
-  const isWin = h => Boolean(h.prize && h.prize !== "Пусто");
-
-  const spins = [];
-  const users = Object.entries(db.users);
-  const perUser = [];
-  const prizeMap = {};
-  let paidUnused = 0, bonusOut = 0, withSpins = 0;
-
-  for (const [id, d] of users) {
-    const hist = (Array.isArray(d.history) ? d.history : []).filter(Boolean);
-    paidUnused += d.paidCredits || 0;
-    bonusOut += d.bonusSpins || 0;
-    if (hist.length) withSpins++;
-
-    let wins = 0;
-    for (const h of hist) {
-      spins.push({ id, t: h.t, type: h.type, prize: h.prize });
-      if (isWin(h)) {
-        wins++;
-        prizeMap[h.prize] = (prizeMap[h.prize] || 0) + 1;
-      }
-    }
-
-    const firstT = d.firstSeen || (hist.length ? Math.min(...hist.map(h => h.t || now)) : 0);
-    const lastT = hist.length ? Math.max(...hist.map(h => h.t || 0)) : 0;
-
-    perUser.push({
-      id,
-      name: d.name || "",
-      username: d.username || "",
-      spins: hist.length,
-      wins,
-      paid: hist.filter(h => h.type === "paid").length,
-      first: firstT,
-      last: lastT
-    });
-  }
-
-  const cnt = (arr, from) => arr.filter(x => x.t >= from).length;
-  const period = from => ({
-    spins: cnt(spins, from),
-    paid: spins.filter(x => x.t >= from && x.type === "paid").length,
-    free: spins.filter(x => x.t >= from && x.type === "free").length,
-    gift: spins.filter(x => x.t >= from && x.type === "gift").length,
-    wins: spins.filter(x => x.t >= from && x.prize && x.prize !== "Пусто").length,
-    newUsers: perUser.filter(u => u.first && u.first >= from).length,
-    active: new Set(spins.filter(x => x.t >= from).map(x => x.id)).size,
-    stars: db.payLog.filter(p => p.t >= from).reduce((a, p) => a + (p.amount || 0), 0),
-    payments: db.payLog.filter(p => p.t >= from).length
-  });
-
-  const totalPayments = Object.values(db.users).reduce((a, d) => a + (d.payments || []).length, 0);
-  const totalWins = spins.filter(x => x.prize && x.prize !== "Пусто").length;
-
-  // последние 7 дней по дням
-  const series = [];
-  for (let i = 6; i >= 0; i--) {
-    const from = startOfToday - i * DAY;
-    const to = from + DAY;
-    const day = spins.filter(x => x.t >= from && x.t < to);
-    series.push({
-      day: dayKey(from + 1),
-      spins: day.length,
-      paid: day.filter(x => x.type === "paid").length,
-      stars: db.payLog.filter(p => p.t >= from && p.t < to).reduce((a, p) => a + (p.amount || 0), 0)
-    });
-  }
-
-  const prizes = Object.entries(prizeMap)
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count);
-
-  const top = perUser
-    .filter(u => u.spins)
-    .sort((a, b) => b.spins - a.spins || b.wins - a.wins)
-    .slice(0, 10);
-
-  // ----- бот -----
-  const bot = db.bot;
-  const botUsers = Object.entries(bot.users).map(([id, u]) => ({ id, ...u }));
-  const sumDaily = (from) => {
-    const r = { start: 0, check: 0, check_ok: 0, check_fail: 0, shop: 0, roulette: 0, order: 0 };
-    for (const [k, v] of Object.entries(bot.daily)) {
-      if (Date.parse(k + "T00:00:00Z") - STATS_TZ * 3600e3 + DAY <= from) continue;
-      for (const key of Object.keys(r)) r[key] += v[key] || 0;
-    }
-    return r;
-  };
-  const botPeriod = from => ({
-    ...sumDaily(from),
-    newUsers: botUsers.filter(u => u.first >= from).length,
-    active: botUsers.filter(u => u.last >= from).length
-  });
-  const orders = Array.isArray(bot.orders) ? bot.orders : [];
-
-  const lastBackup = backupState;
-
-  return {
-    generatedAt: now,
-    tz: STATS_TZ,
-    roulette: {
-      users: users.length,
-      withSpins,
-      totalSpins: spins.length,
-      byType: {
-        paid: spins.filter(x => x.type === "paid").length,
-        free: spins.filter(x => x.type === "free").length,
-        gift: spins.filter(x => x.type === "gift").length
-      },
-      wins: totalWins,
-      winRate: spins.length ? totalWins / spins.length : 0,
-      payments: totalPayments,
-      stars: totalPayments * SPIN_PRICE,
-      paidUnused,
-      bonusOutstanding: bonusOut,
-      grantsTotal: db.grants.reduce((a, g) => a + (g.count > 0 ? g.count : 0), 0),
-      today: period(since(1)),
-      week: period(since(7)),
-      month: period(since(30)),
-      series,
-      prizes,
-      top
-    },
-    bot: {
-      users: botUsers.length,
-      totals: botPeriod(0),
-      today: botPeriod(since(1)),
-      week: botPeriod(since(7)),
-      month: botPeriod(since(30)),
-      orders: { count: orders.length, stars: orders.reduce((a, o) => a + (o.amount || 0), 0) }
-    },
-    shop: { products: shopDb.products.length },
-    storage: {
-      dataDir: DATA_DIR,
-      loadedFrom,
-      customDir: Boolean(process.env.DATA_DIR || process.env.DATA_FILE),
-      backupEnabled: Boolean(BACKUP_CHAT_ID),
-      backupChat: BACKUP_CHAT_ID ? "задан" : "",
-      backupEveryMin: BACKUP_MS / 60000,
-      lastBackupAt: lastBackup.at,
-      lastBackupError: lastBackup.error,
-      lastBackupSize: lastBackup.size,
-      restoredFromBackup: lastBackup.restored,
-      dirty
-    }
-  };
-}
-
-// ---------- Бэкап и автовосстановление через Telegram ----------
-// Каждые BACKUP_MINUTES (если данные менялись) бот отправляет файл-бэкап в чат админа
-// и закрепляет его. Если после перезапуска хостинга диск пуст, при старте сервер сам
-// находит закреплённый бэкап и восстанавливает данные.
-
-const BACKUP_TAG = "#roulette-backup";
-const BACKUP_FILE = "roulette-backup.json";
-// getFile у Telegram отдаёт файлы только до 20 МБ, поэтому бэкап держим меньше
-const MAX_BACKUP_IMAGES_BYTES = 12 * 1024 * 1024;
-const MAX_BACKUP_BYTES = 19 * 1024 * 1024;
-
-const backupState = { at: 0, error: "", size: 0, restored: false, msgId: 0 };
-let backupBusy = false;
-
-function collectImages() {
-  const out = {};
-  let total = 0;
-  try {
-    for (const f of fs.readdirSync(SHOP_IMAGES_DIR)) {
-      const full = path.join(SHOP_IMAGES_DIR, f);
-      const st = fs.statSync(full);
-      if (!st.isFile()) continue;
-      total += st.size;
-      if (total > MAX_BACKUP_IMAGES_BYTES) return { images: out, skipped: true };
-      out[f] = fs.readFileSync(full).toString("base64");
-    }
-  } catch {}
-  return { images: out, skipped: false };
-}
-
-function buildBackup() {
-  const { images, skipped } = collectImages();
-  return {
-    v: 1,
-    at: Date.now(),
-    db,
-    shop: shopDb,
-    images,
-    imagesSkipped: skipped
-  };
-}
-
-async function tgUpload(method, fields, fileField, fileName, buffer) {
-  const form = new FormData();
-  for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
-  form.append(fileField, new Blob([buffer], { type: "application/json" }), fileName);
-
-  const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
-    method: "POST",
-    body: form
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!data.ok) throw new Error(`${method}: ${data.description || r.status}`);
-  return data.result;
-}
-
-async function doBackup(force) {
-  if (!BACKUP_CHAT_ID) return { ok: false, error: "BACKUP_CHAT_ID/ADMIN_ID не задан" };
-  if (backupBusy) return { ok: false, error: "бэкап уже выполняется" };
-  if (!force && !dirty) return { ok: true, skipped: true };
-
-  backupBusy = true;
-  const wasDirty = dirty;
-  dirty = false;
-
-  try {
-    const snap = buildBackup();
-    const buf = Buffer.from(JSON.stringify(snap));
-
-    let body = buf;
-
-    if (buf.length > MAX_BACKUP_BYTES) {
-      // слишком большой для автоматического восстановления: отправляем без картинок
-      snap.images = {};
-      snap.imagesSkipped = true;
-      body = Buffer.from(JSON.stringify(snap));
-    }
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-
-    const msg = await tgUpload(
-      "sendDocument",
-      {
-        chat_id: BACKUP_CHAT_ID,
-        caption: `${BACKUP_TAG}\n${new Date().toISOString()}\nпользователей: ${Object.keys(db.users).length}`,
-        disable_notification: "true"
-      },
-      "document",
-      `roulette-backup-${stamp}.json`,
-      body
-    );
-
-    const prev = backupState.msgId;
-
-    try {
-      await tgApi("pinChatMessage", {
-        chat_id: BACKUP_CHAT_ID,
-        message_id: msg.message_id,
-        disable_notification: true
-      });
-
-      if (prev && prev !== msg.message_id) {
-        tgApi("unpinChatMessage", { chat_id: BACKUP_CHAT_ID, message_id: prev }).catch(() => {});
-        // старый бэкап удаляем, чтобы не копились в чате
-        tgApi("deleteMessage", { chat_id: BACKUP_CHAT_ID, message_id: prev }).catch(() => {});
-      }
-    } catch (e) {
-      console.error("pin backup error:", e.message);
-    }
-
-    backupState.at = Date.now();
-    backupState.size = body.length;
-    backupState.error = "";
-    backupState.msgId = msg.message_id;
-    return { ok: true, size: body.length, at: backupState.at };
-  } catch (e) {
-    dirty = dirty || wasDirty; // попробуем в следующий раз
-    backupState.error = e.message;
-    console.error("backup error:", e.message);
-    return { ok: false, error: e.message };
-  } finally {
-    backupBusy = false;
-  }
-}
-
-function dbIsEmpty() {
-  return Object.keys(db.users).length === 0 && shopDb.products.length === 0;
-}
-
-function applyBackup(snap) {
-  if (!snap || !snap.db || !snap.db.users) throw new Error("неверный формат бэкапа");
-
-  db = normalizeDb(snap.db);
-  shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
-
-  save();
-  try { writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2)); } catch (e) { console.error(e.message); }
-
-  if (snap.images && typeof snap.images === "object") {
-    fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
-    for (const [name, b64] of Object.entries(snap.images)) {
-      if (!/^[\w.\-]+$/.test(name)) continue;
-      try { fs.writeFileSync(path.join(SHOP_IMAGES_DIR, name), Buffer.from(b64, "base64")); } catch {}
-    }
-  }
-}
-
-async function tryRestoreFromTelegram() {
-  if (!BACKUP_CHAT_ID) return false;
-
-  try {
-    const chat = await tgApi("getChat", { chat_id: BACKUP_CHAT_ID });
-    const doc = chat.pinned_message && chat.pinned_message.document;
-
-    if (!doc || !String(chat.pinned_message.caption || "").startsWith(BACKUP_TAG)) {
-      console.warn("Закреплённого бэкапа рулетки в Telegram нет, стартуем с пустой базой.");
-      return false;
-    }
-
-    const file = await tgApi("getFile", { file_id: doc.file_id });
-    const r = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
-    if (!r.ok) throw new Error("скачивание бэкапа: " + r.status);
-
-    const snap = JSON.parse(await r.text());
-    applyBackup(snap);
-
-    backupState.restored = true;
-    backupState.msgId = chat.pinned_message.message_id;
-    backupState.at = (snap.at || 0);
-    dirty = false;
-
-    console.warn(`Данные восстановлены из бэкапа Telegram: пользователей ${Object.keys(db.users).length}, товаров ${shopDb.products.length}`);
-    return true;
-  } catch (e) {
-    console.error("restore error:", e.message);
-    return false;
-  }
-}
-
-// ручное восстановление (админ присылает файл через бота: /restore)
-function restoreFromObject(snap) {
-  applyBackup(snap);
-  backupState.restored = true;
-  dirty = true;
-}
-
-// ---------- Telegram ----------
-
-async function tgApi(method, body) {
-  const r = await fetch(
-    `https://api.telegram.org/bot${BOT_TOKEN}/${method}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(body)
-    }
-  );
-
-  const data =
-    await r.json().catch(() => ({}));
-
-  if (!data.ok) {
-    throw new Error(
-      `${method}: ${data.description || r.status}`
-    );
-  }
-
-  return data.result;
-}
-
-// ---------- Проверка initData ----------
-
-function verifyInitData(initData) {
-  if (!initData) return null;
-
-  const params = new URLSearchParams(initData);
-
-  const hash = params.get("hash");
-
-  if (!hash) return null;
-
-  params.delete("hash");
-
-  const str = [...params.entries()]
-    .map(([k, v]) => `${k}=${v}`)
-    .sort()
-    .join("\n");
-
-  const secret = crypto
-    .createHmac("sha256", "WebAppData")
-    .update(BOT_TOKEN)
-    .digest();
-
-  const calc = crypto
-    .createHmac("sha256", secret)
-    .update(str)
-    .digest("hex");
-
-  const a = Buffer.from(calc);
-  const b = Buffer.from(hash);
-
-  if (
-    a.length !== b.length ||
-    !crypto.timingSafeEqual(a, b)
-  ) {
-    return null;
-  }
-
-  const age =
-    Date.now() / 1000 -
-    Number(params.get("auth_date") || 0);
-
-  if (age > 24 * 3600) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(
-      params.get("user")
-    );
-  } catch {
-    return null;
-  }
-}
-
-// ---------- HTTP ----------
-
-function send(res, status, obj) {
-  res.writeHead(status, {
-    "Content-Type":
-      "application/json; charset=utf-8",
-
-    "Cache-Control":
-      "no-store"
-  });
-
-  res.end(
-    JSON.stringify(obj)
-  );
-}
-
-function readBody(req) {
-  return new Promise(resolve => {
-
-    let s = "";
-
-    req.on("data", c => {
-
-      s += c;
-
-      if (s.length > 35e6) {
-        req.destroy();
-      }
-
-    });
-
-    req.on("end", () => {
-
-      try {
-        resolve(
-          JSON.parse(s || "{}")
-        );
-      } catch {
-        resolve({});
-      }
-
-    });
-
-  });
-}
-
-function authUser(req, res) {
-
-  const u = verifyInitData(
-    req.headers["x-telegram-init-data"]
-  );
-
-  if (!u) {
-
-    send(
-      res,
-      401,
-      {
-        error:
-          "Откройте рулетку внутри Telegram."
-      }
-    );
-
-    return null;
-  }
-
-  return u;
-}
-
-// ---------- Статика ----------
-
-const MIME = {
-  ".html":
-    "text/html; charset=utf-8",
-
-  ".jpg":
-    "image/jpeg",
-
-  ".jpeg":
-    "image/jpeg",
-
-  ".png":
-    "image/png",
-
-  ".webp":
-    "image/webp",
-
-  ".gif":
-    "image/gif",
-
-  ".svg":
-    "image/svg+xml",
-  ".webp":
-    "image/webp"
-};
-
-function serveStatic(req, res) {
-
-  let p =
-    decodeURIComponent(
-      req.url.split("?")[0]
-    );
-
-  // Разрешаем главную страницу, отдельную страницу магазина,
-  // игровые assets и загруженные фотографии товаров.
-  if (p === "/" || p === "") p = "/index.html";
-  if (!(p === "/index.html" || p === "/shop.html" || p.startsWith("/assets/") || p.startsWith("/product-images/"))) {
-    p = "/index.html";
-  }
-
-  let root = path.resolve(__dirname);
-  let rel = p;
-
-  // фото товаров лежат в SHOP_IMAGES_DIR (может быть на постоянном диске)
-  if (p.startsWith("/product-images/")) {
-    root = path.resolve(SHOP_IMAGES_DIR);
-    rel = p.slice("/product-images".length);
-  }
-
-  const file = path.resolve(root, "." + rel);
-
-  if (file !== root && !file.startsWith(root + path.sep)) {
-    res.writeHead(403);
-    return res.end();
-  }
-
-  fs.readFile(file, (err, buf) => {
-
-    if (err) {
-      res.writeHead(404);
-      return res.end("Not found");
-    }
-
-    res.writeHead(200, {
-      "Content-Type":
-        MIME[
-          path.extname(file)
-            .toLowerCase()
-        ] ||
-        "application/octet-stream"
-    });
-
-    res.end(buf);
-  });
-}
-
-// ---------- Сервер ----------
-
-const server =
-  http.createServer(
-    async (req, res) => {
-
-      try {
-
-        req.url =
-          req.url.replace(
-            /^\/roulette(?=\/|\?|$)/,
-            ""
-          ) || "/";
-
-        const url =
-          req.url.split("?")[0];
-
-        // CORS
-
-        res.setHeader(
-          "Access-Control-Allow-Origin",
-          "*"
-        );
-
-        res.setHeader(
-          "Access-Control-Allow-Headers",
-          "Content-Type, X-Telegram-Init-Data, X-Pinggy-No-Screen"
-        );
-
-        res.setHeader(
-          "Access-Control-Allow-Methods",
-          "GET, POST, OPTIONS"
-        );
-
-        if (
-          req.method === "OPTIONS"
-        ) {
-          res.writeHead(204);
-          return res.end();
-        }
-
-        // ---------- Вебхук Telegram ----------
-
-        if (
-          req.method === "POST" &&
-          url ===
-            `/telegram/${WEBHOOK_SECRET}`
-        ) {
-
-          const update =
-            await readBody(req);
-
-          res.writeHead(200);
-          res.end("ok");
-
-          handleUpdate(update)
-            .catch(e =>
-              console.error(
-                "update error",
-                e.message
-              )
-            );
-
-          return;
-        }
-
-        // ---------- Проверка счёта перед оплатой (pre_checkout_query) ----------
-        // Основной бот вызывает это в обработчике pre_checkout_query
-        // и отвечает в Telegram по полю ok.
-
-        if (
-          req.method === "POST" &&
-          url === "/internal/precheckout"
-        ) {
-          if (req.headers["x-secret"] !== WEBHOOK_SECRET) {
-            return send(res, 403, { error: "forbidden" });
-          }
-
-          const b = await readBody(req);
-
-          return send(res, 200, {
-            ok: isValidSpinInvoice(
-              b.userId,
-              b.currency,
-              b.totalAmount,
-              b.payload
-            )
-          });
-        }
-
-        // ---------- Подтверждение оплаты от основного бота ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/internal/payment"
-        ) {
-
-          if (
-            req.headers["x-secret"] !==
-            WEBHOOK_SECRET
-          ) {
-            return send(
-              res,
-              403,
-              {
-                error:
-                  "forbidden"
-              }
-            );
-          }
-
-          const b =
-            await readBody(req);
-
-          if (!b.userId) {
-            return send(res, 400, { error: "userId required" });
-          }
-
-          const d =
-            user(b.userId);
-
-          if (
-            b.chargeId &&
-            d.payments.includes(
-              b.chargeId
-            )
-          ) {
-            return send(
-              res,
-              200,
-              {
-                ok: true,
-                duplicate: true
-              }
-            );
-          }
-
-          if (b.chargeId) {
-            d.payments.push(
-              b.chargeId
-            );
-          }
-
-          d.paidCredits++;
-          logPayment(b.userId, b.chargeId);
-
-          save();
-
-          return send(
-            res,
-            200,
-            {
-              ok: true
-            }
-          );
-        }
-
-        // ---------- Служебные эндпоинты для основного бота ----------
-
-        if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout") {
-          if (req.headers["x-secret"] !== WEBHOOK_SECRET) {
-            return send(res, 403, { error: "forbidden" });
-          }
-
-          // статистика для /admin
-          if (req.method === "GET" && url === "/internal/stats") {
-            return send(res, 200, computeStats());
-          }
-
-          // события бота (старт, проверка шкафчика, открытие магазина...)
-          if (req.method === "POST" && url === "/internal/track") {
-            const r = trackBotEvent(await readBody(req));
-            return send(res, r.status, r.body);
-          }
-
-          // бэкап прямо сейчас
-          if (req.method === "POST" && url === "/internal/backup") {
-            const r = await doBackup(true);
-            return send(res, r.ok ? 200 : 500, r);
-          }
-
-          // ручное восстановление из файла бэкапа
-          if (req.method === "POST" && url === "/internal/restore") {
-            try {
-              const b = await readBody(req);
-              restoreFromObject(b.snapshot);
-              return send(res, 200, {
-                ok: true,
-                users: Object.keys(db.users).length,
-                products: shopDb.products.length
-              });
-            } catch (e) {
-              return send(res, 400, { error: e.message });
-            }
-          }
-
-          return send(res, 404, { error: "not found" });
-        }
-
-        // ---------- Создание счёта ----------
-
-        if (
-          req.method === "POST" &&
-          url ===
-            "/api/create-invoice"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          const payload =
-            `spin:${u.id}:${crypto.randomBytes(6).toString("hex")}`;
-
-          try {
-
-            const invoiceUrl =
-              await tgApi(
-                "createInvoiceLink",
-                {
-                  title:
-                    "Прокрутка рулетки",
-
-                  description:
-                    "Одна прокрутка рулетки honestiTG",
-
-                  payload,
-
-                  provider_token: "",
-
-                  currency: "XTR",
-
-                  prices: [
-                    {
-                      label:
-                        "Прокрутка",
-
-                      amount:
-                        SPIN_PRICE
-                    }
-                  ]
-                }
-              );
-
-            return send(
-              res,
-              200,
-              {
-                invoiceUrl
-              }
-            );
-
-          } catch (e) {
-
-            console.error(
-              e.message
-            );
-
-            return send(
-              res,
-              500,
-              {
-                error:
-                  "Ошибка создания счёта: " +
-                  e.message
-              }
-            );
-          }
-        }
-
-        // ---------- Платная прокрутка ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/api/spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          const d =
-            user(u.id);
-
-          if (
-            d.paidCredits <= 0
-          ) {
-
-            return send(
-              res,
-              409,
-              {
-                error:
-                  "Оплата ещё не подтверждена."
-              }
-            );
-          }
-
-          d.paidCredits--;
-
-          const prize =
-            pick(PAID_PRIZES);
-
-          return send(
-            res,
-            200,
-            recordSpin(u, "paid", prize)
-          );
-        }
-
-        // ---------- ИНВЕНТАРЬ ----------
-
-        if (
-          req.method === "GET" &&
-          url === "/api/inventory"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          const d =
-            user(u.id);
-
-          const allPrizes = [
-            ...FREE_PRIZES,
-            ...PAID_PRIZES
-          ];
-
-          const items =
-            (
-              Array.isArray(
-                d.history
-              )
-                ? d.history
-                : []
-            )
-              .filter(
-                item =>
-                  item &&
-                  item.prize &&
-                  item.prize !==
-                    "Пусто"
-              )
-              .slice()
-              .reverse()
-              .map(item => {
-
-                const prize =
-                  allPrizes.find(
-                    p =>
-                      p.name ===
-                      item.prize
-                  );
-
-                return {
-                  t: item.t,
-
-                  type:
-                    item.type,
-
-                  prize:
-                    item.prize,
-
-                  desc:
-                    item.desc ||
-                    prize?.desc ||
-                    "",
-
-                  imageIndex:
-                    item.imageIndex ??
-                    prize?.imageIndex ??
-                    0
-                };
-
-              });
-
-          return send(
-            res,
-            200,
-            {
-              items
-            }
-          );
-        }
-
-        // ---------- Прокрутка, выданная админом ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/api/gift-spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          const d =
-            user(u.id);
-
-          if (!(d.bonusSpins > 0)) {
-            return send(res, 409, {
-              error: "У вас нет выданных круток.",
-              bonusSpins: 0
-            });
-          }
-
-          d.bonusSpins--;
-
-          // выданная крутка разыгрывается по таблице платной
-          const prize =
-            recordSpin(u, "gift", pick(PAID_PRIZES));
-
-          return send(res, 200, {
-            ...prize,
-            bonusSpins: d.bonusSpins
-          });
-        }
-
-        // ---------- Админ: выдача круток ----------
-
-        if (url === "/api/admin/grant" && (req.method === "GET" || req.method === "POST")) {
-          const u = authUser(req, res);
-          if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-
-          if (req.method === "GET") {
-            return send(res, 200, { grants: recentGrants() });
-          }
-
-          const b = await readBody(req);
-          const result = grantSpins(u.id, b.target, Number(b.count));
-          return send(res, result.status, result.body);
-        }
-
-        // ---------- Статус бесплатной прокрутки ----------
-
-        if (
-          req.method === "GET" &&
-          url ===
-            "/api/free-status"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          if (rememberProfile(u)) save();
-
-          const left =
-            Math.max(
-              0,
-
-              FREE_MS -
-                (
-                  Date.now() -
-                  user(u.id)
-                    .lastFree
-                )
-            );
-
-          return send(
-            res,
-            200,
-            {
-              msLeft:
-                left,
-
-              isAdmin:
-                isAdmin(u),
-
-              bonusSpins:
-                user(u.id).bonusSpins || 0
-            }
-          );
-        }
-
-        // ---------- Админ: история круток ----------
-
-        if (
-          req.method === "GET" &&
-          url === "/api/admin/history"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          if (!isAdmin(u)) {
-            return send(res, 403, { error: "Нет доступа." });
-          }
-
-          return send(
-            res,
-            200,
-            adminHistory(
-              new URL(req.url, "http://localhost").searchParams
-            )
-          );
-        }
-
-        // ---------- Бесплатная прокрутка ----------
-
-        if (
-          req.method === "POST" &&
-          url ===
-            "/api/free-spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          const d =
-            user(u.id);
-
-          const left =
-            Math.max(
-              0,
-
-              FREE_MS -
-                (
-                  Date.now() -
-                  d.lastFree
-                )
-            );
-
-          if (left > 0) {
-
-            return send(
-              res,
-              429,
-              {
-                error:
-                  "Бесплатная прокрутка уже использована.",
-
-                msLeft:
-                  left
-              }
-            );
-          }
-
-          d.lastFree =
-            Date.now();
-
-          const prize =
-            pick(FREE_PRIZES);
-
-          return send(
-            res,
-            200,
-            recordSpin(u, "free", prize)
-          );
-        }
-
-        // ---------- Каталог магазина ----------
-
-        if (url === "/api/shop-products" && req.method === "GET") {
-          const u = authUser(req, res);
-          if (!u) return;
-          const products = shopDb.products
-            .filter(p => p && p.active !== false)
-            .slice()
-            .sort((a, b) => Number(b.id) - Number(a.id));
-          return send(res, 200, {
-            products,
-            isAdmin: Boolean(ADMIN_ID && String(u.id) === ADMIN_ID)
-          });
-        }
-
-        if (url === "/api/shop-products" && req.method === "POST") {
-          const u = authUser(req, res);
-          if (!u) return;
-          if (!ADMIN_ID || String(u.id) !== ADMIN_ID) {
-            return send(res, 403, { error: "Нет доступа к управлению магазином." });
-          }
-
-          const b = await readBody(req);
-          if (b.action === "delete") {
-            const id = Number(b.id);
-            const before = shopDb.products.length;
-            shopDb.products = shopDb.products.filter(p => Number(p.id) !== id);
-            if (shopDb.products.length === before) return send(res, 404, { error: "Товар не найден." });
-            saveShop();
-            return send(res, 200, { ok: true });
-          }
-
-          const name = String(b.name || "").trim().slice(0, 120);
-          const description = String(b.description || "").trim().slice(0, 2000);
-          const price = String(b.price || "").trim().slice(0, 60);
-          const quantity = Math.max(0, Math.min(1000000, Math.floor(Number(b.quantity) || 0)));
-          if (!name) return send(res, 400, { error: "Укажите название товара." });
-
-          let product = shopDb.products.find(p => Number(p.id) === Number(b.id));
-          if (!product) {
-            product = { id: Date.now() + crypto.randomInt(1, 1000), image: "", createdAt: Date.now() };
-            shopDb.products.push(product);
-          }
-          product.name = name;
-          product.description = description;
-          product.price = price;
-          product.quantity = quantity;
-          product.active = true;
-          product.updatedAt = Date.now();
-
-          // До 7 фотографий на товар. Старый формат imageData тоже поддерживается.
-          const incomingImages = Array.isArray(b.imagesData)
-            ? b.imagesData
-            : (typeof b.imageData === "string" && b.imageData ? [b.imageData] : []);
-          if (incomingImages.length > 7) {
-            return send(res, 400, { error: "Можно загрузить не более 7 фотографий." });
-          }
-          if (incomingImages.length) {
-            const savedImages = [];
-            fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
-            for (const imageData of incomingImages) {
-              if (typeof imageData !== "string") return send(res, 400, { error: "Некорректное фото." });
-              const match = imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-              if (!match) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
-              const ext = match[1] === "jpeg" ? "jpg" : match[1];
-              const bytes = Buffer.from(match[2], "base64");
-              if (!bytes.length || bytes.length > 3 * 1024 * 1024) return send(res, 400, { error: "Каждое фото — максимум 3 МБ." });
-              const filename = `${product.id}-${crypto.randomBytes(5).toString("hex")}.${ext}`;
-              fs.writeFileSync(path.join(SHOP_IMAGES_DIR, filename), bytes);
-              savedImages.push(`/product-images/${filename}`);
-            }
-            product.images = savedImages;
-            product.image = savedImages[0]; // совместимость со старой версией каталога
-          } else if (!Array.isArray(product.images) && product.image) {
-            product.images = [product.image];
-          }
-
-          saveShop();
-          return send(res, 200, { ok: true, product });
-        }
-
-        // ---------- Статика ----------
-
-        if (
-          req.method === "GET"
-        ) {
-          return serveStatic(
-            req,
-            res
-          );
-        }
-
-        res.writeHead(404);
-        res.end();
-
-      } catch (e) {
-
-        console.error(e);
-
-        if (!res.headersSent) {
-
-          send(
-            res,
-            500,
-            {
-              error:
-                "Ошибка сервера."
-            }
-          );
-
-        }
-      }
-
-    }
-  );
-
-// ---------- Telegram update ----------
-
-async function handleUpdate(update) {
-
-  // Telegram требует ответить
-  // на pre_checkout_query
-  // в течение 10 секунд
-
-  if (
-    update.pre_checkout_query
-  ) {
-
-    const q =
-      update.pre_checkout_query;
-
-    const ok = isValidSpinInvoice(
-      q.from.id,
-      q.currency,
-      q.total_amount,
-      q.invoice_payload
-    );
-
-    await tgApi(
-      "answerPreCheckoutQuery",
-      ok
-        ? {
-            pre_checkout_query_id:
-              q.id,
-
-            ok: true
-          }
-        : {
-            pre_checkout_query_id:
-              q.id,
-
-            ok: false,
-
-            error_message:
-              "Неверный счёт"
-          }
-    );
-
-    return;
-  }
-
-  const sp =
-    update.message
-      ?.successful_payment;
-
-  if (sp) {
-
-    const id =
-      update.message.from.id;
-
-    const d =
-      user(id);
-
-    if (
-      d.payments.includes(
-        sp.telegram_payment_charge_id
-      )
-    ) {
-      return;
-    }
-
-    d.payments.push(
-      sp.telegram_payment_charge_id
-    );
-
-    d.paidCredits++;
-    logPayment(id, sp.telegram_payment_charge_id);
-
-    save();
-
-    console.log(
-      `Оплата: user ${id}, charge ${sp.telegram_payment_charge_id}`
-    );
-  }
-}
-
-// ---------- Запуск ----------
-
-async function startServer() {
-  // Если диск пуст (например, Render пересоздал контейнер) — восстанавливаемся из бэкапа в Telegram.
-  if (loadedFrom === "none" && dbIsEmpty()) {
-    await tryRestoreFromTelegram();
-  }
-
-  server.listen(
-  PORT,
-  async () => {
-
-    console.log(
-      "Сервер запущен на порту",
-      PORT
-    );
-
-    if (
-      process.env.OWN_WEBHOOK !== "1"
-    ) {
-
-      console.log(
-        "Свой вебхук отключён: оплату должен подтверждать основной бот через /internal/payment."
-      );
-
-    } else if (PUBLIC_URL) {
-
-      try {
-
-        await tgApi(
-          "setWebhook",
-          {
-            url:
-              `${PUBLIC_URL}/telegram/${WEBHOOK_SECRET}`,
-
-            allowed_updates: [
-              "pre_checkout_query",
-              "message"
-            ]
-          }
-        );
-
-        console.log(
-          "Вебхук установлен:",
-          `${PUBLIC_URL}/telegram/***`
-        );
-
-      } catch (e) {
-
-        console.error(
-          "setWebhook error:",
-          e.message
-        );
-
-      }
-
-    } else {
-
-      console.warn(
-        "PUBLIC_URL не задан: вебхук не установлен, оплата не подтвердится."
-      );
-
-    }
-
-  }
-);
-
-  if (BACKUP_CHAT_ID) {
-    console.log(`Бэкап в Telegram включён: каждые ${BACKUP_MS / 60000} мин при изменениях.`);
-    setInterval(() => { doBackup(false); }, BACKUP_MS).unref();
-    // первый бэкап через минуту после старта (после восстановления данные не меняются — пропустится)
-    setTimeout(() => { doBackup(false); }, 60 * 1000).unref();
-  } else {
-    console.warn("ADMIN_ID/BACKUP_CHAT_ID не задан: бэкап и автовосстановление через Telegram выключены.");
-  }
-
-  if (!process.env.DATA_DIR && !process.env.DATA_FILE) {
-    console.warn("DATA_DIR не задан: данные лежат рядом с кодом и пропадут при пересоздании контейнера. Подключите постоянный диск и задайте DATA_DIR либо полагайтесь на бэкап в Telegram.");
-  }
-}
-
-// При остановке контейнера пытаемся сохранить и отправить свежий бэкап.
-for (const sig of ["SIGTERM", "SIGINT"]) {
-  process.on(sig, async () => {
-    try {
-      save();
-      await Promise.race([doBackup(true), new Promise(r => setTimeout(r, 6000))]);
-    } catch {}
-    process.exit(0);
-  });
-}
-
-startServer();
+--- /home/claude/w/roulette-app-main/roulette/server.js	2026-11-29 13:29:24.000000000 +0000
++++ roulette-app-main/roulette/server.js	2026-11-29 14:14:35.046096566 +0000
+@@ -39,6 +39,35 @@
+   process.exit(1);
+ }
+ 
++// Секрет для /internal/* (бот на Termux). По умолчанию тот же WEBHOOK_SECRET,
++// но лучше задать отдельный INTERNAL_SECRET (на Termux он должен совпадать с ROULETTE_SECRET).
++const INTERNAL_SECRET = process.env.INTERNAL_SECRET || WEBHOOK_SECRET;
++
++function safeEqual(a, b) {
++  const x = crypto.createHash("sha256").update(String(a || "")).digest();
++  const y = crypto.createHash("sha256").update(String(b || "")).digest();
++  return crypto.timingSafeEqual(x, y);
++}
++
++function internalOk(req) {
++  return safeEqual(req.headers["x-secret"], INTERNAL_SECRET);
++}
++
++// Простейший ограничитель частоты (в памяти): не более max событий за windowMs на ключ.
++const rlMap = new Map();
++function rateLimited(key, max, windowMs) {
++  const now = Date.now();
++  const arr = (rlMap.get(key) || []).filter(t => now - t < windowMs);
++  if (arr.length >= max) { rlMap.set(key, arr); return true; }
++  arr.push(now);
++  rlMap.set(key, arr);
++  return false;
++}
++setInterval(() => {
++  const now = Date.now();
++  for (const [k, a] of rlMap) if (!a.length || now - a[a.length - 1] > 120000) rlMap.delete(k);
++}, 60000).unref();
++
+ // ---------- Призы ----------
+ 
+ const FREE_PRIZES = [
+@@ -190,15 +219,25 @@
+   }
+ }
+ 
+-function save() {
++// Частые события (старты, статистика бота) пишутся с задержкой 1.5 с одной записью,
++// деньги и крутки — сразу (save(true)).
++let saveTimer = null;
++
++function flushSave() {
++  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+   try {
+     writeAtomic(DATA_FILE, JSON.stringify(db));
+-    dirty = true;
+   } catch (e) {
+     console.error("save error", e.message);
+   }
+ }
+ 
++function save(immediate) {
++  dirty = true;
++  if (immediate) return flushSave();
++  if (!saveTimer) saveTimer = setTimeout(flushSave, 1500);
++}
++
+ function user(id) {
+   if (!db.users[id]) {
+     db.users[id] = {
+@@ -210,7 +249,11 @@
+     };
+   }
+ 
+-  return db.users[id];
++  const u = db.users[id];
++  if (!Array.isArray(u.payments)) u.payments = [];
++  if (!Array.isArray(u.history)) u.history = [];
++  if (!Number.isFinite(u.paidCredits)) u.paidCredits = 0;
++  return u;
+ }
+ 
+ // Проверка счёта перед оплатой (общая для своего вебхука и для основного бота)
+@@ -303,7 +346,7 @@
+     count: changed
+   });
+ 
+-  save();
++  save(true);
+ 
+   return {
+     status: 200,
+@@ -353,7 +396,7 @@
+     imageIndex: prize.imageIndex
+   });
+ 
+-  save();
++  save(true);
+ 
+   return { ...prize, t };
+ }
+@@ -651,6 +694,16 @@
+ 
+ const backupState = { at: 0, error: "", size: 0, restored: false, msgId: 0 };
+ let backupBusy = false;
++// Если при старте база пуста и восстановиться из Telegram не удалось (сетевой сбой),
++// автобэкапы отключаются, чтобы пустая база не затёрла закреплённый хороший бэкап.
++let backupBlocked = "";
++let backupSoonTimer = null;
++
++// Бэкап вскоре после платежа: окно потери данных — секунды, а не BACKUP_MINUTES.
++function backupSoon(ms = 5000) {
++  if (!BACKUP_CHAT_ID || backupSoonTimer) return;
++  backupSoonTimer = setTimeout(() => { backupSoonTimer = null; doBackup(false); }, ms);
++}
+ 
+ function collectImages() {
+   const out = {};
+@@ -696,6 +749,7 @@
+ 
+ async function doBackup(force) {
+   if (!BACKUP_CHAT_ID) return { ok: false, error: "BACKUP_CHAT_ID/ADMIN_ID не задан" };
++  if (backupBlocked) { backupState.error = backupBlocked; return { ok: false, error: backupBlocked }; }
+   if (backupBusy) return { ok: false, error: "бэкап уже выполняется" };
+   if (!force && !dirty) return { ok: true, skipped: true };
+ 
+@@ -772,7 +826,7 @@
+   db = normalizeDb(snap.db);
+   shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
+ 
+-  save();
++  save(true);
+   try { writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2)); } catch (e) { console.error(e.message); }
+ 
+   if (snap.images && typeof snap.images === "object") {
+@@ -784,8 +838,9 @@
+   }
+ }
+ 
++// Возвращает "ok" (восстановлено), "none" (бэкапа нет — чистый старт) или "error" (сбой, можно повторить).
+ async function tryRestoreFromTelegram() {
+-  if (!BACKUP_CHAT_ID) return false;
++  if (!BACKUP_CHAT_ID) return "none";
+ 
+   try {
+     const chat = await tgApi("getChat", { chat_id: BACKUP_CHAT_ID });
+@@ -793,7 +848,7 @@
+ 
+     if (!doc || !String(chat.pinned_message.caption || "").startsWith(BACKUP_TAG)) {
+       console.warn("Закреплённого бэкапа рулетки в Telegram нет, стартуем с пустой базой.");
+-      return false;
++      return "none";
+     }
+ 
+     const file = await tgApi("getFile", { file_id: doc.file_id });
+@@ -809,16 +864,17 @@
+     dirty = false;
+ 
+     console.warn(`Данные восстановлены из бэкапа Telegram: пользователей ${Object.keys(db.users).length}, товаров ${shopDb.products.length}`);
+-    return true;
++    return "ok";
+   } catch (e) {
+     console.error("restore error:", e.message);
+-    return false;
++    return "error";
+   }
+ }
+ 
+ // ручное восстановление (админ присылает файл через бота: /restore)
+ function restoreFromObject(snap) {
+   applyBackup(snap);
++  backupBlocked = "";
+   backupState.restored = true;
+   dirty = true;
+ }
+@@ -1001,49 +1057,57 @@
+ };
+ 
+ function serveStatic(req, res) {
++  let p;
++  try {
++    p = decodeURIComponent(req.url.split("?")[0]);
++  } catch {
++    res.writeHead(400);
++    return res.end();
++  }
+ 
+-  let p =
+-    decodeURIComponent(
+-      req.url.split("?")[0]
+-    );
++  if (p.includes("\0")) {
++    res.writeHead(400);
++    return res.end();
++  }
+ 
+-  // Разрешаем главную страницу, отдельную страницу магазина,
+-  // игровые assets и загруженные фотографии товаров.
++  // Разрешены: главная, страница магазина, assets/ и фото товаров.
+   if (p === "/" || p === "") p = "/index.html";
+-  if (!(p === "/index.html" || p === "/shop.html" || p.startsWith("/assets/") || p.startsWith("/product-images/"))) {
+-    p = "/index.html";
+-  }
+ 
+-  let root = path.resolve(__dirname);
+-  let rel = p;
++  let root, rel;
+ 
+-  // фото товаров лежат в SHOP_IMAGES_DIR (может быть на постоянном диске)
+-  if (p.startsWith("/product-images/")) {
++  if (p === "/index.html" || p === "/shop.html") {
++    root = path.resolve(__dirname);
++    rel = p;
++  } else if (p.startsWith("/assets/")) {
++    // корень — только папка assets, а не весь проект (иначе /assets/../data.json)
++    root = path.resolve(__dirname, "assets");
++    rel = p.slice("/assets".length);
++  } else if (p.startsWith("/product-images/")) {
+     root = path.resolve(SHOP_IMAGES_DIR);
+     rel = p.slice("/product-images".length);
++  } else {
++    root = path.resolve(__dirname);
++    rel = "/index.html";
+   }
+ 
+   const file = path.resolve(root, "." + rel);
++  const ext = path.extname(file).toLowerCase();
+ 
+-  if (file !== root && !file.startsWith(root + path.sep)) {
++  if (!file.startsWith(root + path.sep) || !MIME[ext]) {
++    console.warn("static: заблокирован путь", JSON.stringify(req.url.slice(0, 120)));
+     res.writeHead(403);
+     return res.end();
+   }
+ 
+   fs.readFile(file, (err, buf) => {
+-
+     if (err) {
+       res.writeHead(404);
+       return res.end("Not found");
+     }
+ 
+     res.writeHead(200, {
+-      "Content-Type":
+-        MIME[
+-          path.extname(file)
+-            .toLowerCase()
+-        ] ||
+-        "application/octet-stream"
++      "Content-Type": MIME[ext],
++      "X-Content-Type-Options": "nosniff"
+     });
+ 
+     res.end(buf);
+@@ -1124,7 +1188,7 @@
+           req.method === "POST" &&
+           url === "/internal/precheckout"
+         ) {
+-          if (req.headers["x-secret"] !== WEBHOOK_SECRET) {
++          if (!internalOk(req)) {
+             return send(res, 403, { error: "forbidden" });
+           }
+ 
+@@ -1148,8 +1212,7 @@
+         ) {
+ 
+           if (
+-            req.headers["x-secret"] !==
+-            WEBHOOK_SECRET
++            !internalOk(req)
+           ) {
+             return send(
+               res,
+@@ -1164,8 +1227,13 @@
+           const b =
+             await readBody(req);
+ 
+-          if (!b.userId) {
+-            return send(res, 400, { error: "userId required" });
++          if (!/^[1-9]\d{0,19}$/.test(String(b.userId || ""))) {
++            return send(res, 400, { error: "bad userId" });
++          }
++
++          // Без chargeId дедупликации нет — такой платёж принять нельзя.
++          if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 128) {
++            return send(res, 400, { error: "chargeId required" });
+           }
+ 
+           const d =
+@@ -1196,7 +1264,8 @@
+           d.paidCredits++;
+           logPayment(b.userId, b.chargeId);
+ 
+-          save();
++          save(true);
++          backupSoon();
+ 
+           return send(
+             res,
+@@ -1210,7 +1279,7 @@
+         // ---------- Служебные эндпоинты для основного бота ----------
+ 
+         if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout") {
+-          if (req.headers["x-secret"] !== WEBHOOK_SECRET) {
++          if (!internalOk(req)) {
+             return send(res, 403, { error: "forbidden" });
+           }
+ 
+@@ -1262,6 +1331,10 @@
+ 
+           if (!u) return;
+ 
++          if (rateLimited("inv:" + u.id, 5, 60000)) {
++            return send(res, 429, { error: "Слишком часто. Подождите минуту." });
++          }
++
+           const payload =
+             `spin:${u.id}:${crypto.randomBytes(6).toString("hex")}`;
+ 
+@@ -1800,7 +1873,8 @@
+     d.paidCredits++;
+     logPayment(id, sp.telegram_payment_charge_id);
+ 
+-    save();
++    save(true);
++    backupSoon();
+ 
+     console.log(
+       `Оплата: user ${id}, charge ${sp.telegram_payment_charge_id}`
+@@ -1813,7 +1887,17 @@
+ async function startServer() {
+   // Если диск пуст (например, Render пересоздал контейнер) — восстанавливаемся из бэкапа в Telegram.
+   if (loadedFrom === "none" && dbIsEmpty()) {
+-    await tryRestoreFromTelegram();
++    let r = "error";
++    for (const wait of [0, 2000, 5000, 10000]) {
++      if (wait) await new Promise(res => setTimeout(res, wait));
++      r = await tryRestoreFromTelegram();
++      if (r !== "error") break;
++    }
++    if (r === "error") {
++      backupBlocked = "Восстановление из Telegram не удалось: автобэкапы отключены, чтобы не затереть закреплённый бэкап. Перезапустите сервис или сделайте /restore.";
++      backupState.error = backupBlocked;
++      console.error(backupBlocked);
++    }
+   }
+ 
+   server.listen(
+@@ -1893,7 +1977,7 @@
+ for (const sig of ["SIGTERM", "SIGINT"]) {
+   process.on(sig, async () => {
+     try {
+-      save();
++      flushSave();
+       await Promise.race([doBackup(true), new Promise(r => setTimeout(r, 6000))]);
+     } catch {}
+     process.exit(0);
