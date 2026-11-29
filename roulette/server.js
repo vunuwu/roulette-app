@@ -74,13 +74,13 @@ const FREE_PRIZES = [
   {
     name: "Пусто",
     desc: "В этот раз ничего не выпало",
-    chance: 88.56,
+    chance: 89.27,
     imageIndex: 0
   },
   {
     name: "1–5 скинов",
     desc: "+ доступ к почте",
-    chance: 0.57,
+    chance: 0,
     imageIndex: 1
   },
   {
@@ -104,13 +104,13 @@ const FREE_PRIZES = [
   {
     name: "30 скинов",
     desc: "+ доступ к почте",
-    chance: 0.1,
+    chance: 0,
     imageIndex: 5
   },
   {
     name: "100 скинов",
     desc: "+ доступ к почте",
-    chance: 0.04,
+    chance: 0,
     imageIndex: 6
   }
 ];
