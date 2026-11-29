@@ -115,8 +115,15 @@ const FREE_PRIZES = [
   }
 ];
 
-// ВАЖНО: таблицу платных призов поставьте свою.
-const PAID_PRIZES = FREE_PRIZES;
+// Платные и подаренные крутки. Сумма шансов: 100.
+const PAID_CHANCES = {
+  "Пусто": 89.27,
+  "20–50 скинов": 2.22
+};
+const PAID_PRIZES = FREE_PRIZES.map(p => ({
+  ...p,
+  chance: PAID_CHANCES[p.name] ?? p.chance
+}));
 
 function pick(prizes) {
   const roll = crypto.randomInt(0, 10000) / 100;
@@ -228,8 +235,10 @@ function flushSave() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   try {
     writeAtomic(DATA_FILE, JSON.stringify(db));
+    return true;
   } catch (e) {
     console.error("save error", e.message);
+    return false;
   }
 }
 
@@ -703,9 +712,19 @@ let backupBlocked = "";
 let backupSoonTimer = null;
 
 // Бэкап вскоре после платежа: окно потери данных — секунды, а не BACKUP_MINUTES.
+let backupSoonAt = 0;
 function backupSoon(ms = 5000) {
-  if (!BACKUP_CHAT_ID || backupSoonTimer) return;
-  backupSoonTimer = setTimeout(() => { backupSoonTimer = null; doBackup(false); }, ms);
+  if (!BACKUP_CHAT_ID) return;
+  const at = Date.now() + ms;
+  // более срочный запрос (платёж) заменяет уже запланированный поздний
+  if (backupSoonTimer && backupSoonAt <= at) return;
+  clearTimeout(backupSoonTimer);
+  backupSoonAt = at;
+  backupSoonTimer = setTimeout(async () => {
+    backupSoonTimer = null;
+    const r = await doBackup(false);
+    if (!r.ok && !backupBlocked) backupSoon(15000); // занят или ошибка: повторить
+  }, ms);
 }
 
 function collectImages() {
@@ -1242,12 +1261,20 @@ const server =
           const d =
             user(b.userId);
 
+          // База не восстановлена после перезапуска: не принимаем оплату,
+          // бот оставит её в очереди и повторит позже.
+          if (backupBlocked) {
+            return send(res, 503, { error: "storage not ready" });
+          }
+
           if (
             b.chargeId &&
             d.payments.includes(
               b.chargeId
             )
           ) {
+            // подтверждаем только то, что реально записано на диск
+            if (!flushSave()) return send(res, 500, { error: "save failed" });
             return send(
               res,
               200,
@@ -1267,8 +1294,12 @@ const server =
           d.paidCredits++;
           logPayment(b.userId, b.chargeId);
 
-          save(true);
+          const saved = flushSave();
+          dirty = true;
           backupSoon();
+
+          // не 200: бот повторит, повтор не начислит вторую крутку
+          if (!saved) return send(res, 500, { error: "save failed" });
 
           return send(
             res,
@@ -1284,6 +1315,14 @@ const server =
         if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout") {
           if (!internalOk(req)) {
             return send(res, 403, { error: "forbidden" });
+          }
+
+          // зачисленные платежи (для сверки с Telegram)
+          if (req.method === "GET" && url === "/internal/charges") {
+            if (backupBlocked) return send(res, 503, { error: "storage not ready" });
+            return send(res, 200, {
+              charges: Object.values(db.users).flatMap(d => d.payments || [])
+            });
           }
 
           // статистика для /admin
@@ -1333,6 +1372,10 @@ const server =
             authUser(req, res);
 
           if (!u) return;
+
+          if (backupBlocked) {
+            return send(res, 503, { error: "Оплата временно недоступна, попробуйте позже." });
+          }
 
           if (rateLimited("inv:" + u.id, 5, 60000)) {
             return send(res, 429, { error: "Слишком часто. Подождите минуту." });
@@ -1603,7 +1646,10 @@ const server =
                 isAdmin(u),
 
               bonusSpins:
-                user(u.id).bonusSpins || 0
+                user(u.id).bonusSpins || 0,
+
+              paidCredits:
+                user(u.id).paidCredits || 0
             }
           );
         }
