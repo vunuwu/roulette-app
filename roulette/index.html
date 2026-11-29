@@ -68,6 +68,36 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 .rules .chance-label{display:flex;align-items:center;gap:8px}
 .rules .chance-label:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--dot);flex:none}
 .rules .chance-value{font-variant-numeric:tabular-nums;color:#e6f3ff}
+[hidden]{display:none!important}
+.menu-btn{margin-top:10px;background:rgba(190,225,255,.08);color:var(--ink);border:1.5px solid var(--line);font-size:15px}
+.prize-time{display:block;color:#a9d4f5;font-size:12px;font-weight:400;margin:4px 0}
+.sheet{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:calc(18px + env(safe-area-inset-top,0px)) 16px calc(30px + env(safe-area-inset-bottom,0px))}
+.sheet-inner{max-width:420px;margin:0 auto}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+.sheet-head h2{margin:0;font-size:21px}
+.sheet button{width:auto;padding:9px 13px;font-size:13px}
+.sheet .tab-btn.active{color:#fff}
+#giftSpin{background:linear-gradient(105deg,#1f7a68,#35b394);color:#fff;font-size:15px;margin-bottom:10px}
+#giftSpin:disabled{opacity:.55;cursor:default}
+.grant{border:1px solid var(--line);border-radius:13px;padding:12px;margin-bottom:12px}
+.grant h3{margin:0 0 9px;font-size:15px}
+.grant-form{display:flex;gap:6px}
+.grant input{min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:#0b1b2e;color:var(--ink);font:inherit}
+#grantTarget{flex:1}
+#grantCount{width:70px}
+.sheet #grantButton{width:100%;margin-top:8px;background:linear-gradient(105deg,#2467b0,#4aa8ea);color:#fff}
+#grantStatus{font-size:13px;color:#bfe6ff;margin-top:8px;overflow-wrap:anywhere}
+.grant summary{font-size:13px;color:var(--mute);margin-top:9px;cursor:pointer}
+#grantLog{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+#grantLog div{padding:6px 0;border-bottom:1px solid var(--line)}
+.sheet .row-grant{margin-top:7px;padding:6px 10px;font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(66px,1fr));gap:6px;margin-bottom:12px;text-align:center}
+.stats div{border:1px solid var(--line);border-radius:10px;padding:8px 2px;font-size:11px;color:var(--mute)}
+.stats b{display:block;font-size:18px;color:var(--ink)}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#adminSearch{width:100%;margin-bottom:10px;padding:11px;border:1px solid var(--line);border-radius:10px;background:#0b1b2e;color:var(--ink);font:inherit}
+.inventory-user{font-size:12px;color:#bfe6ff;margin-top:4px;overflow-wrap:anywhere}
+#adminMore{display:block;margin:12px auto 0}
 @media(max-width:360px){main{padding-left:15px;padding-right:15px}.reel-wrap{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important}}
 </style>
@@ -89,6 +119,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
     <div class="pointer"></div>
   </div>
 
+  <button id="giftSpin" hidden></button>
   <button id="freeSpin" disabled>🎁 Бесплатная прокрутка</button>
   <button id="spin">Крутить за 100 ⭐</button>
 
@@ -99,6 +130,8 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
   <section class="tab-panel active" id="roulettePanel">
     <div id="result" aria-live="polite"></div>
     <div id="cooldown"></div>
+    <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
+    <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
   </section>
 
   <div class="sub" style="margin-top:14px;font-size:11px">
@@ -106,21 +139,59 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
   </div>
 </main>
 
+<div class="sheet" id="inventorySheet" role="dialog" aria-modal="true" aria-labelledby="inventoryTitle" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <h2 id="inventoryTitle">🎒 Инвентарь</h2>
+      <button class="tab-btn" data-close>✕ Закрыть</button>
+    </div>
+    <div class="inventory-list" id="inventoryList" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="sheet" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <h2 id="adminTitle">🛠 История круток</h2>
+      <button class="tab-btn" data-close>✕ Закрыть</button>
+    </div>
+    <div class="grant">
+      <h3>🎁 Выдать крутки</h3>
+      <div class="grant-form">
+        <input id="grantTarget" placeholder="ID или @username" aria-label="ID или @username" autocomplete="off">
+        <input id="grantCount" type="number" min="-100" max="100" step="1" value="1" aria-label="Количество круток">
+      </div>
+      <button class="tab-btn" id="grantButton">Выдать</button>
+      <div id="grantStatus" aria-live="polite"></div>
+      <details><summary>Последние выдачи (число с минусом забирает крутки)</summary><div id="grantLog"></div></details>
+    </div>
+    <div class="stats" id="adminStats"></div>
+    <div class="filters" id="adminFilters">
+      <button class="tab-btn active" data-filter="all">Все</button>
+      <button class="tab-btn" data-filter="wins">С призом</button>
+      <button class="tab-btn" data-filter="paid">Платные</button>
+      <button class="tab-btn" data-filter="free">Бесплатные</button>
+      <button class="tab-btn" data-filter="gift">Выданные</button>
+      <button class="tab-btn" id="adminRefresh">↻ Обновить</button>
+    </div>
+    <input id="adminSearch" type="search" placeholder="Поиск: ID, имя или @username" aria-label="Поиск по пользователю">
+    <div class="inventory-list" id="adminList" aria-live="polite"></div>
+    <button class="tab-btn" id="adminMore" hidden>Показать ещё</button>
+  </div>
+</div>
+
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
 <script>
 const tg = window.Telegram?.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 
-const API_BASE = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get("api");
-    if (q) localStorage.setItem("honestitg_api", q);
-    return (q || localStorage.getItem("honestitg_api") || "").replace(/\/$/, "");
-  } catch {
-    return "";
-  }
-})();
+// Сервер находится на том же адресе, что и страница.
+// Адрес нельзя менять через ссылку: иначе на чужой сервер уйдут данные входа.
+const API_BASE = "";
+
+// удаляем адрес, который могли сохранить раньше
+try { localStorage.removeItem("honestitg_api"); } catch {}
 
 function apiFetch(path, opts = {}) {
   opts.headers = Object.assign(
@@ -149,6 +220,8 @@ const freeButton = document.getElementById("freeSpin");
 
 let isSpinning = false;
 let freeMsLeft = 0;
+let giftSpins = 0;
+const giftButton = document.getElementById("giftSpin");
 
 function addPhoto(src, alt) {
   const img = document.createElement("img");
@@ -182,6 +255,10 @@ function updateFreeButton() {
     freeMsLeft > 0
       ? "Бесплатная прокрутка через " + fmtLeft(freeMsLeft)
       : "🎁 Бесплатная прокрутка";
+
+  giftButton.hidden = giftSpins <= 0;
+  giftButton.disabled = isSpinning;
+  giftButton.textContent = "🎉 Крутить подаренную (" + giftSpins + ")";
 }
 
 function setBusy(busy, label) {
@@ -308,10 +385,7 @@ spinButton.addEventListener("click", async () => {
     if (prize.name === "Пусто") {
       resultBox.textContent = "В этот раз без приза. Спасибо за участие!";
     } else {
-      resultBox.innerHTML =
-        `<b>${escapeHtml(prize.name)}</b><br>` +
-        `${escapeHtml(prize.desc)}<br>` +
-        `<span style="color:var(--mute);font-size:13px">Для получения приза напишите менеджеру.</span>`;
+      showWin(prize);
     }
 
     if (tg?.HapticFeedback) {
@@ -327,13 +401,13 @@ spinButton.addEventListener("click", async () => {
 });
 
 const FREE_PRIZES = [
-  {name:"Пусто",desc:"В этот раз ничего не выпало",chance:73,imageIndex:0},
-  {name:"1–5 скинов",desc:"+ доступ к почте",chance:15,imageIndex:1},
-  {name:"10–20 скинов",desc:"без доступа к почте",chance:6,imageIndex:2},
-  {name:"20–50 скинов",desc:"без доступа к почте",chance:3,imageIndex:3},
-  {name:"100–150 скинов",desc:"без доступа к почте",chance:2,imageIndex:4},
-  {name:"30 скинов",desc:"+ доступ к почте",chance:0.9,imageIndex:5},
-  {name:"100 скинов",desc:"+ доступ к почте",chance:0.1,imageIndex:6}
+  {name:"Пусто",desc:"В этот раз ничего не выпало",chance:88.56,imageIndex:0},
+  {name:"1–5 скинов",desc:"+ доступ к почте",chance:1.11,imageIndex:1},
+  {name:"10–20 скинов",desc:"без доступа к почте",chance:7,imageIndex:2},
+  {name:"20–50 скинов",desc:"без доступа к почте",chance:2.22,imageIndex:3},
+  {name:"100–150 скинов",desc:"без доступа к почте",chance:0.74,imageIndex:4},
+  {name:"30 скинов",desc:"+ доступ к почте",chance:0.33,imageIndex:5},
+  {name:"100 скинов",desc:"+ доступ к почте",chance:0.04,imageIndex:6}
 ];
 
 const FREE_KEY = "honestitg_free_spin_last";
@@ -372,6 +446,8 @@ async function loadFreeStatus() {
     if (data && (response.ok || response.status === 401)) {
       freeServerMode = true;
       freeMsLeft = response.ok ? Number(data.msLeft || 0) : 0;
+      adminButton.hidden = !(response.ok && data.isAdmin);
+      giftSpins = response.ok ? Number(data.bonusSpins || 0) : 0;
     }
   } catch {}
 
@@ -441,10 +517,7 @@ freeButton.addEventListener("click", async () => {
     if (prize.name === "Пусто") {
       resultBox.textContent = "В этот раз без приза. Приходи завтра!";
     } else {
-      resultBox.innerHTML =
-        `<b>${escapeHtml(prize.name)}</b><br>` +
-        `${escapeHtml(prize.desc)}<br>` +
-        `<span style="color:var(--mute);font-size:13px">Для получения приза напишите менеджеру.</span>`;
+      showWin(prize);
     }
 
     if (tg?.HapticFeedback) {
@@ -457,6 +530,56 @@ freeButton.addEventListener("click", async () => {
     spinButton.disabled = false;
     updateFreeButton();
   }
+});
+
+giftButton.addEventListener("click", async () => {
+  if (isSpinning || giftSpins <= 0) return;
+
+  resultBox.textContent = "";
+  setBusy(true, "Крутим…");
+
+  try {
+    const response = await apiFetch("/api/gift-spin", {
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "X-Telegram-Init-Data":initData()
+      },
+      body:JSON.stringify({})
+    });
+
+    const prize = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(prize.error || "Не удалось запустить прокрутку.");
+    }
+
+    giftSpins = Number(prize.bonusSpins || 0);
+    updateFreeButton();
+
+    await animateToPhoto(prize.imageIndex ?? 0);
+
+    if (prize.name === "Пусто") {
+      resultBox.textContent = "В этот раз без приза.";
+    } else {
+      showWin(prize);
+    }
+
+    if (tg?.HapticFeedback) {
+      tg.HapticFeedback.notificationOccurred("success");
+    }
+  } catch (error) {
+    showError(error.message || "Что-то пошло не так.");
+    // остаток мог измениться, уточняем у сервера
+    await loadFreeStatus();
+  } finally {
+    setBusy(false);
+  }
+});
+
+// Выданные крутки появляются, когда пользователь возвращается в рулетку.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !isSpinning) loadFreeStatus();
 });
 
 setInterval(() => {
@@ -477,6 +600,288 @@ function escapeHtml(value) {
     "'":"&#39;"
   }[c]));
 }
+
+// ---------- Инвентарь и админ-меню ----------
+
+const inventoryButton = document.getElementById("inventoryButton");
+const inventorySheet = document.getElementById("inventorySheet");
+const inventoryList = document.getElementById("inventoryList");
+const adminButton = document.getElementById("adminButton");
+const adminSheet = document.getElementById("adminSheet");
+const adminList = document.getElementById("adminList");
+const adminStats = document.getElementById("adminStats");
+const adminSearch = document.getElementById("adminSearch");
+const adminMore = document.getElementById("adminMore");
+
+// Время показывается в часовом поясе устройства.
+function fmtDate(t) {
+  if (!t) return "время неизвестно";
+  return new Date(t).toLocaleString("ru-RU", {
+    day:"2-digit", month:"2-digit", year:"numeric",
+    hour:"2-digit", minute:"2-digit", second:"2-digit"
+  });
+}
+
+function typeName(type) {
+  return type === "paid" ? "платная" : type === "gift" ? "выданная" : "бесплатная";
+}
+
+function showWin(prize) {
+  // t приходит с сервера; без сервера берём время устройства
+  resultBox.innerHTML =
+    `<b>${escapeHtml(prize.name)}</b><br>` +
+    `${escapeHtml(prize.desc)}<br>` +
+    `<span class="prize-time">🕒 Выбито: ${escapeHtml(fmtDate(prize.t || Date.now()))}</span>` +
+    `<span style="color:var(--mute);font-size:13px">Для получения приза напишите менеджеру.</span>`;
+
+  // без сервера инвентаря нет
+  if (prize.t) inventoryButton.hidden = false;
+}
+
+async function getJson(path) {
+  const response = await apiFetch(path, {
+    headers: {"X-Telegram-Init-Data": initData()}
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    throw new Error(data?.error || "Не удалось загрузить данные.");
+  }
+  return data;
+}
+
+function emptyBlock(text) {
+  return `<div class="inventory-empty">${escapeHtml(text)}</div>`;
+}
+
+// Если призы уже есть, кнопка видна и после повторного открытия рулетки.
+async function checkInventory() {
+  if (!initData()) return;
+  try {
+    const data = await getJson("/api/inventory");
+    if (data.items.length) inventoryButton.hidden = false;
+  } catch {}
+}
+
+async function openInventory() {
+  inventorySheet.hidden = false;
+  inventoryList.innerHTML = emptyBlock("Загружаем…");
+
+  try {
+    const { items } = await getJson("/api/inventory");
+
+    inventoryList.innerHTML = items.length
+      ? items.map(item =>
+          `<div class="inventory-item">` +
+            `<img src="${PHOTOS[item.imageIndex] || PHOTOS[0]}" alt="">` +
+            `<div class="inventory-main">` +
+              `<div class="inventory-name">${escapeHtml(item.prize)}</div>` +
+              `<div class="inventory-desc">${escapeHtml(item.desc)}</div>` +
+              `<div class="inventory-date">🕒 Выбито: ${escapeHtml(fmtDate(item.t))} · ${typeName(item.type)}</div>` +
+            `</div>` +
+          `</div>`
+        ).join("")
+      : emptyBlock("Инвентарь пока пуст.");
+  } catch (error) {
+    inventoryList.innerHTML = emptyBlock(error.message);
+  }
+}
+
+let adminFilter = "all";
+let adminOffset = 0;
+let adminRequest = 0;
+
+function adminRow(s) {
+  const who = [s.name, s.username ? "@" + s.username : "", "ID " + s.userId]
+    .filter(Boolean).join(" · ");
+  const win = s.prize !== "Пусто";
+
+  return `<div class="inventory-item"><div class="inventory-main">` +
+    `<div class="inventory-name">${win ? "🏆 " : ""}${escapeHtml(s.prize)}</div>` +
+    (win ? `<div class="inventory-desc">${escapeHtml(s.desc)}</div>` : "") +
+    `<div class="inventory-user">👤 ${escapeHtml(who)}</div>` +
+    `<div class="inventory-date">🕒 ${escapeHtml(fmtDate(s.t))} · ${typeName(s.type)}</div>` +
+    `<button class="tab-btn row-grant" data-user="${escapeHtml(s.userId)}">🎁 Выдать крутки</button>` +
+  `</div></div>`;
+}
+
+async function loadAdmin(append = false) {
+  const request = ++adminRequest;
+
+  if (!append) {
+    adminOffset = 0;
+    adminList.innerHTML = emptyBlock("Загружаем…");
+    adminMore.hidden = true;
+  }
+  adminMore.disabled = true;
+
+  try {
+    const params = new URLSearchParams({
+      filter: adminFilter,
+      q: adminSearch.value,
+      offset: adminOffset
+    });
+    const data = await getJson("/api/admin/history?" + params);
+
+    // пришёл ответ на устаревший запрос
+    if (request !== adminRequest) return;
+
+    adminStats.innerHTML = [
+      ["Всего", data.stats.total],
+      ["С призом", data.stats.wins],
+      ["Платных", data.stats.paid],
+      ["Бесплатных", data.stats.free],
+      ["Выданных", data.stats.gift]
+    ].map(([label, value]) => `<div><b>${Number(value)}</b>${label}</div>`).join("");
+
+    if (!append) adminList.innerHTML = "";
+    adminList.insertAdjacentHTML("beforeend", data.items.map(adminRow).join(""));
+    if (!data.found) adminList.innerHTML = emptyBlock("Круток не найдено.");
+
+    adminOffset += data.items.length;
+    adminMore.hidden = adminOffset >= data.found;
+  } catch (error) {
+    if (request !== adminRequest) return;
+    if (append) showAlert(error.message);
+    else adminList.innerHTML = emptyBlock(error.message);
+  } finally {
+    adminMore.disabled = false;
+  }
+}
+
+function showAlert(message) {
+  if (tg?.initData && tg.showAlert) tg.showAlert(message);
+  else alert(message);
+}
+
+// ---------- Выдача круток ----------
+
+const grantTarget = document.getElementById("grantTarget");
+const grantCount = document.getElementById("grantCount");
+const grantButton = document.getElementById("grantButton");
+const grantStatus = document.getElementById("grantStatus");
+const grantLog = document.getElementById("grantLog");
+
+function whoLabel(p) {
+  return [p.name, p.username ? "@" + p.username : "", "ID " + p.userId]
+    .filter(Boolean).join(" · ");
+}
+
+async function loadGrants() {
+  try {
+    const { grants } = await getJson("/api/admin/grant");
+    grantLog.innerHTML = grants.length
+      ? grants.map(g =>
+          `<div><b>${g.count > 0 ? "+" : ""}${Number(g.count)}</b> → ${escapeHtml(whoLabel(g))}<br>` +
+          `${escapeHtml(fmtDate(g.t))} · сейчас осталось: ${Number(g.balance)}</div>`
+        ).join("")
+      : "<div>Выдач ещё не было.</div>";
+  } catch (error) {
+    grantLog.textContent = error.message;
+  }
+}
+
+function askConfirm(message) {
+  if (tg?.initData && tg.showConfirm && tg.isVersionAtLeast?.("6.2")) {
+    return new Promise(resolve => tg.showConfirm(message, resolve));
+  }
+  return Promise.resolve(confirm(message));
+}
+
+grantButton.addEventListener("click", async () => {
+  const target = grantTarget.value.trim();
+  const count = Number(grantCount.value);
+
+  if (!target || !Number.isInteger(count) || !count || Math.abs(count) > 100) {
+    grantStatus.textContent = "Укажите ID или @username и целое число от 1 до 100 (с минусом, чтобы забрать).";
+    return;
+  }
+
+  // кнопка блокируется сразу, чтобы двойное нажатие не выдало крутки дважды
+  grantButton.disabled = true;
+
+  try {
+    const question = count > 0
+      ? `Выдать круток: ${count}. Кому: ${target}?`
+      : `Забрать круток: ${-count}. У кого: ${target}?`;
+
+    if (!(await askConfirm(question))) return;
+
+    grantStatus.textContent = "Отправляем…";
+
+    const response = await apiFetch("/api/admin/grant", {
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "X-Telegram-Init-Data":initData()
+      },
+      body:JSON.stringify({ target, count })
+    });
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(data.error || "Не удалось выдать крутки.");
+    }
+
+    grantStatus.textContent =
+      `✅ ${data.changed > 0 ? "Выдано" : "Забрано"}: ${Math.abs(data.changed)}. ` +
+      `${whoLabel(data)}. Всего доступно: ${data.balance}.` +
+      (data.known ? "" : " ⚠️ Этот ID ещё не открывал рулетку, проверьте, нет ли опечатки.");
+    grantTarget.value = "";
+
+    // себе выданные крутки показываем сразу
+    loadFreeStatus();
+  } catch (error) {
+    grantStatus.textContent = "Ошибка: " + error.message +
+      " Перед повтором проверьте «Последние выдачи».";
+  } finally {
+    grantButton.disabled = false;
+    loadGrants();
+  }
+});
+
+adminList.addEventListener("click", event => {
+  const button = event.target.closest("[data-user]");
+  if (!button) return;
+  grantTarget.value = button.dataset.user;
+  grantStatus.textContent = "";
+  adminSheet.scrollTo({ top:0, behavior:"smooth" });
+});
+
+inventoryButton.addEventListener("click", openInventory);
+
+adminButton.addEventListener("click", () => {
+  adminSheet.hidden = false;
+  loadAdmin();
+  loadGrants();
+});
+
+document.querySelectorAll("[data-close]").forEach(button =>
+  button.addEventListener("click", () => {
+    button.closest(".sheet").hidden = true;
+  })
+);
+
+document.querySelectorAll("[data-filter]").forEach(button =>
+  button.addEventListener("click", () => {
+    adminFilter = button.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach(b =>
+      b.classList.toggle("active", b === button)
+    );
+    loadAdmin();
+  })
+);
+
+document.getElementById("adminRefresh").addEventListener("click", () => loadAdmin());
+adminMore.addEventListener("click", () => loadAdmin(true));
+
+let searchTimer;
+adminSearch.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadAdmin(), 350);
+});
+
+checkInventory();
 
 cooldownBox.textContent = "Оплата через Telegram Stars";
 </script>
