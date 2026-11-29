@@ -35,43 +35,43 @@ const FREE_PRIZES = [
   {
     name: "Пусто",
     desc: "В этот раз ничего не выпало",
-    chance: 73,
+    chance: 88.56,
     imageIndex: 0
   },
   {
     name: "1–5 скинов",
     desc: "+ доступ к почте",
-    chance: 15,
+    chance: 1.11,
     imageIndex: 1
   },
   {
     name: "10–20 скинов",
     desc: "без доступа к почте",
-    chance: 6,
+    chance: 7,
     imageIndex: 2
   },
   {
     name: "20–50 скинов",
     desc: "без доступа к почте",
-    chance: 3,
+    chance: 2.22,
     imageIndex: 3
   },
   {
     name: "100–150 скинов",
     desc: "без доступа к почте",
-    chance: 2,
+    chance: 0.74,
     imageIndex: 4
   },
   {
     name: "30 скинов",
     desc: "+ доступ к почте",
-    chance: 0.9,
+    chance: 0.33,
     imageIndex: 5
   },
   {
     name: "100 скинов",
     desc: "+ доступ к почте",
-    chance: 0.1,
+    chance: 0.04,
     imageIndex: 6
   }
 ];
@@ -162,6 +162,199 @@ function isValidSpinInvoice(userId, currency, amount, payload) {
     Number(amount) === SPIN_PRICE &&
     String(payload || "").startsWith(`spin:${userId}:`)
   );
+}
+
+// ---------- История круток ----------
+
+// Запоминает имя и username, чтобы админ мог найти пользователя.
+// Возвращает true, если данные изменились.
+function rememberProfile(u) {
+  const d = user(u.id);
+  const name = [u.first_name, u.last_name].filter(Boolean).join(" ");
+  const username = u.username || "";
+
+  if (d.name === name && d.username === username) return false;
+
+  d.name = name;
+  d.username = username;
+  return true;
+}
+
+// ---------- Выдача круток админом ----------
+
+const MAX_GRANT = 100;
+
+// target: числовой Telegram ID или @username.
+// count: положительное число выдаёт крутки, отрицательное забирает.
+function grantSpins(adminId, target, count) {
+  const value = String(target || "").trim();
+  const fail = (status, error) => ({ status, body: { error } });
+
+  if (!Number.isInteger(count) || count === 0 || Math.abs(count) > MAX_GRANT) {
+    return fail(400, `Количество: целое число от 1 до ${MAX_GRANT} (с минусом, чтобы забрать).`);
+  }
+
+  let id;
+
+  if (/^[1-9]\d{0,19}$/.test(value)) {
+    id = value;
+  } else {
+    const username = value.replace(/^@/, "").toLowerCase();
+
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      return fail(400, "Укажите числовой ID или @username.");
+    }
+
+    const matches = Object.keys(db.users).filter(
+      k => String(db.users[k].username || "").toLowerCase() === username
+    );
+
+    if (!matches.length) {
+      return fail(404, "Такой @username не найден. Пусть пользователь откроет рулетку, или укажите его числовой ID.");
+    }
+
+    // username в Telegram можно передать другому человеку
+    if (matches.length > 1) {
+      return fail(409, "Этот @username записан у нескольких пользователей. Укажите числовой ID.");
+    }
+
+    id = matches[0];
+  }
+
+  const known = Object.prototype.hasOwnProperty.call(db.users, id);
+
+  if (!known && count < 0) {
+    return fail(404, "Пользователь не найден.");
+  }
+
+  const d = user(id);
+  const before = d.bonusSpins || 0;
+  d.bonusSpins = Math.max(0, before + count);
+  const changed = d.bonusSpins - before;
+
+  if (!changed) {
+    return fail(409, "У пользователя нет выданных круток.");
+  }
+
+  if (!Array.isArray(db.grants)) db.grants = [];
+
+  db.grants.push({
+    t: Date.now(),
+    adminId: String(adminId),
+    userId: id,
+    count: changed
+  });
+
+  save();
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      userId: id,
+      name: d.name || "",
+      username: d.username || "",
+      changed,
+      balance: d.bonusSpins,
+      // false: по этому ID ещё никто не заходил, возможна опечатка
+      known
+    }
+  };
+}
+
+function recentGrants() {
+  return (db.grants || [])
+    .slice(-20)
+    .reverse()
+    .map(g => {
+      const d = db.users[g.userId] || {};
+      return {
+        ...g,
+        name: d.name || "",
+        username: d.username || "",
+        balance: d.bonusSpins || 0
+      };
+    });
+}
+
+// Записывает крутку в историю и возвращает приз вместе со временем выпадения.
+// Имя и username сохраняются, чтобы админ видел, кто крутил.
+function recordSpin(u, type, prize) {
+  const d = user(u.id);
+  const t = Date.now();
+
+  rememberProfile(u);
+
+  if (!Array.isArray(d.history)) d.history = [];
+
+  d.history.push({
+    t,
+    type,
+    prize: prize.name,
+    desc: prize.desc,
+    imageIndex: prize.imageIndex
+  });
+
+  save();
+
+  return { ...prize, t };
+}
+
+function isAdmin(u) {
+  return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID);
+}
+
+// Все крутки всех пользователей, новые сверху.
+function adminHistory(params) {
+  const filter = params.get("filter") || "all";
+  const query = (params.get("q") || "").trim().replace(/^@/, "").toLowerCase();
+  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+  const LIMIT = 50;
+
+  const all = [];
+
+  for (const [id, d] of Object.entries(db.users)) {
+    for (const h of Array.isArray(d.history) ? d.history : []) {
+      if (!h) continue;
+      all.push({
+        userId: id,
+        name: d.name || "",
+        username: d.username || "",
+        t: h.t,
+        type: h.type,
+        prize: h.prize,
+        desc: h.desc || ""
+      });
+    }
+  }
+
+  const isWin = s => Boolean(s.prize && s.prize !== "Пусто");
+
+  const stats = {
+    total: all.length,
+    wins: all.filter(isWin).length,
+    paid: all.filter(s => s.type === "paid").length,
+    free: all.filter(s => s.type === "free").length,
+    gift: all.filter(s => s.type === "gift").length
+  };
+
+  const found = all
+    .filter(s =>
+      filter === "wins" ? isWin(s) :
+      ["paid", "free", "gift"].includes(filter) ? s.type === filter :
+      true
+    )
+    .filter(s =>
+      !query ||
+      [s.userId, s.name, s.username].some(v => v.toLowerCase().includes(query))
+    )
+    .sort((a, b) => b.t - a.t);
+
+  return {
+    stats,
+    found: found.length,
+    items: found.slice(offset, offset + LIMIT)
+  };
 }
 
 // ---------- Telegram ----------
@@ -645,21 +838,10 @@ const server =
           const prize =
             pick(PAID_PRIZES);
 
-          d.history.push({
-            t: Date.now(),
-            type: "paid",
-            prize: prize.name,
-            desc: prize.desc,
-            imageIndex:
-              prize.imageIndex
-          });
-
-          save();
-
           return send(
             res,
             200,
-            prize
+            recordSpin(u, "paid", prize)
           );
         }
 
@@ -740,6 +922,56 @@ const server =
           );
         }
 
+        // ---------- Прокрутка, выданная админом ----------
+
+        if (
+          req.method === "POST" &&
+          url === "/api/gift-spin"
+        ) {
+
+          const u =
+            authUser(req, res);
+
+          if (!u) return;
+
+          const d =
+            user(u.id);
+
+          if (!(d.bonusSpins > 0)) {
+            return send(res, 409, {
+              error: "У вас нет выданных круток.",
+              bonusSpins: 0
+            });
+          }
+
+          d.bonusSpins--;
+
+          // выданная крутка разыгрывается по таблице платной
+          const prize =
+            recordSpin(u, "gift", pick(PAID_PRIZES));
+
+          return send(res, 200, {
+            ...prize,
+            bonusSpins: d.bonusSpins
+          });
+        }
+
+        // ---------- Админ: выдача круток ----------
+
+        if (url === "/api/admin/grant" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+
+          if (req.method === "GET") {
+            return send(res, 200, { grants: recentGrants() });
+          }
+
+          const b = await readBody(req);
+          const result = grantSpins(u.id, b.target, Number(b.count));
+          return send(res, result.status, result.body);
+        }
+
         // ---------- Статус бесплатной прокрутки ----------
 
         if (
@@ -752,6 +984,8 @@ const server =
             authUser(req, res);
 
           if (!u) return;
+
+          if (rememberProfile(u)) save();
 
           const left =
             Math.max(
@@ -770,8 +1004,39 @@ const server =
             200,
             {
               msLeft:
-                left
+                left,
+
+              isAdmin:
+                isAdmin(u),
+
+              bonusSpins:
+                user(u.id).bonusSpins || 0
             }
+          );
+        }
+
+        // ---------- Админ: история круток ----------
+
+        if (
+          req.method === "GET" &&
+          url === "/api/admin/history"
+        ) {
+
+          const u =
+            authUser(req, res);
+
+          if (!u) return;
+
+          if (!isAdmin(u)) {
+            return send(res, 403, { error: "Нет доступа." });
+          }
+
+          return send(
+            res,
+            200,
+            adminHistory(
+              new URL(req.url, "http://localhost").searchParams
+            )
           );
         }
 
@@ -823,21 +1088,10 @@ const server =
           const prize =
             pick(FREE_PRIZES);
 
-          d.history.push({
-            t: Date.now(),
-            type: "free",
-            prize: prize.name,
-            desc: prize.desc,
-            imageIndex:
-              prize.imageIndex
-          });
-
-          save();
-
           return send(
             res,
             200,
-            prize
+            recordSpin(u, "free", prize)
           );
         }
 
