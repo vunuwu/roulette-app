@@ -29,7 +29,7 @@ label{display:block;font-size:13px;font-weight:700;margin:11px 0}input,textarea{
 </main>
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
-const API_BASE=(new URLSearchParams(location.search).get("api")||location.origin).replace(/\/$/,"");
+const API_BASE=location.origin;
 const api=(path,options={})=>fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),"X-Telegram-Init-Data":tg?.initData||""}});
 const imageUrl=(path)=>path?(path.startsWith("http")?path:API_BASE+path):"";
 const $=id=>document.getElementById(id);let products=[],imagesData=[];
