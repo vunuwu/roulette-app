@@ -213,6 +213,7 @@ function saveShop() {
   try {
     writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2));
     dirty = true;
+    backupSoon(30000);
   } catch (e) {
     console.error("shop save error", e.message);
     throw e;
@@ -347,6 +348,7 @@ function grantSpins(adminId, target, count) {
   });
 
   save(true);
+  backupSoon(30000);
 
   return {
     status: 200,
@@ -397,6 +399,7 @@ function recordSpin(u, type, prize) {
   });
 
   save(true);
+  backupSoon(30000);
 
   return { ...prize, t };
 }
