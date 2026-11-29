@@ -1254,7 +1254,7 @@ const server =
           }
 
           // Без chargeId дедупликации нет — такой платёж принять нельзя.
-          if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 128) {
+          if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 512) {
             return send(res, 400, { error: "chargeId required" });
           }
 
