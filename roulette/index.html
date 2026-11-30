@@ -98,6 +98,17 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 #adminSearch{width:100%;margin-bottom:10px;padding:11px;border:1px solid var(--line);border-radius:10px;background:#0b1b2e;color:var(--ink);font:inherit}
 .inventory-user{font-size:12px;color:#bfe6ff;margin-top:4px;overflow-wrap:anywhere}
 #adminMore{display:block;margin:12px auto 0}
+.ulookup{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px}
+.ulookup h3{margin:0 0 8px;font-size:15px}
+.ulookup-form{display:flex;gap:6px}
+.ulookup-form input{flex:1;min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px;background:#0b1b2e;color:var(--ink);font:inherit}
+#userStatus{font-size:13px;color:#bfe6ff;margin-top:8px;overflow-wrap:anywhere}
+.ucard{margin-top:10px;font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.ucard .uname{font-size:16px;color:var(--ink);font-weight:700}
+.ucard .uprizes{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px}
+.ucard .uprizes span{border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:12px;color:var(--ink)}
+.ucands{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+#userMore{display:block;margin:12px auto 0}
 @media(max-width:360px){main{padding-left:15px;padding-right:15px}.reel-wrap{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important}}
 </style>
@@ -165,6 +176,26 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
       <div id="grantStatus" aria-live="polite"></div>
       <details><summary>Последние выдачи (число с минусом забирает крутки)</summary><div id="grantLog"></div></details>
     </div>
+    <div class="ulookup">
+      <h3>🔎 История пользователя</h3>
+      <div class="ulookup-form">
+        <input id="userQuery" type="search" placeholder="@username или ID" aria-label="Username пользователя" autocomplete="off" autocapitalize="off">
+        <button class="tab-btn" id="userFind">Найти</button>
+      </div>
+      <div id="userStatus" aria-live="polite"></div>
+      <div id="userCard" class="ucard" hidden></div>
+      <div class="filters" id="userFilters" hidden>
+        <button class="tab-btn active" data-ufilter="all">Все</button>
+        <button class="tab-btn" data-ufilter="wins">С призом</button>
+        <button class="tab-btn" data-ufilter="empty">Пусто</button>
+        <button class="tab-btn" data-ufilter="paid">Платные</button>
+        <button class="tab-btn" data-ufilter="free">Бесплатные</button>
+        <button class="tab-btn" data-ufilter="gift">Выданные</button>
+      </div>
+      <div class="inventory-list" id="userList" aria-live="polite"></div>
+      <button class="tab-btn" id="userMore" hidden>Показать ещё</button>
+    </div>
+    <h3 style="margin:4px 0 10px;font-size:15px">📋 Все крутки</h3>
     <div class="stats" id="adminStats"></div>
     <div class="filters" id="adminFilters">
       <button class="tab-btn active" data-filter="all">Все</button>
@@ -698,7 +729,8 @@ function adminRow(s) {
     (win ? `<div class="inventory-desc">${escapeHtml(s.desc)}</div>` : "") +
     `<div class="inventory-user">👤 ${escapeHtml(who)}</div>` +
     `<div class="inventory-date">🕒 ${escapeHtml(fmtDate(s.t))} · ${typeName(s.type)}</div>` +
-    `<button class="tab-btn row-grant" data-user="${escapeHtml(s.userId)}">🎁 Выдать крутки</button>` +
+    `<button class="tab-btn row-grant" data-user="${escapeHtml(s.userId)}">🎁 Выдать крутки</button> ` +
+    `<button class="tab-btn row-grant" data-lookup="${escapeHtml(s.userId)}">📜 История</button>` +
   `</div></div>`;
 }
 
@@ -844,6 +876,156 @@ adminList.addEventListener("click", event => {
   grantTarget.value = button.dataset.user;
   grantStatus.textContent = "";
   adminSheet.scrollTo({ top:0, behavior:"smooth" });
+});
+
+// ---------- История одного пользователя ----------
+
+const userQuery = document.getElementById("userQuery");
+const userFind = document.getElementById("userFind");
+const userStatus = document.getElementById("userStatus");
+const userCard = document.getElementById("userCard");
+const userFilters = document.getElementById("userFilters");
+const userList = document.getElementById("userList");
+const userMore = document.getElementById("userMore");
+
+let userFilter = "all";
+let userOffset = 0;
+let userRequest = 0;
+let userCurrent = "";
+
+function userReset() {
+  userCard.hidden = true;
+  userFilters.hidden = true;
+  userCard.innerHTML = "";
+  userList.innerHTML = "";
+  userMore.hidden = true;
+}
+
+function userRow(s) {
+  const win = s.prize !== "Пусто";
+  return `<div class="inventory-item"><div class="inventory-main">` +
+    `<div class="inventory-name">${win ? "🏆 " : "▫️ "}${escapeHtml(s.prize)}</div>` +
+    (win && s.desc ? `<div class="inventory-desc">${escapeHtml(s.desc)}</div>` : "") +
+    `<div class="inventory-date">🕒 ${escapeHtml(fmtDate(s.t))} · ${typeName(s.type)}</div>` +
+  `</div></div>`;
+}
+
+function userCardHtml(data) {
+  const u = data.user, st = data.stats;
+  const title = [u.name, u.username ? "@" + u.username : ""].filter(Boolean).join(" · ") || "Без имени";
+  const rate = st.total ? Math.round(st.wins / st.total * 100) : 0;
+
+  return `<div class="uname">👤 ${escapeHtml(title)}</div>` +
+    `<div>ID ${escapeHtml(u.userId)}</div>` +
+    (u.lastSpin ? `<div>Последняя крутка: ${escapeHtml(fmtDate(u.lastSpin))}</div>` : "") +
+    `<div>Баланс: выданных ${Number(u.bonusSpins)} · купленных ${Number(u.paidCredits)}</div>` +
+    `<div class="stats" style="margin-top:10px">` +
+      [["Всего", st.total], ["С призом", st.wins], ["Платных", st.paid], ["Бесплатных", st.free], ["Выданных", st.gift]]
+        .map(([l, v]) => `<div><b>${Number(v)}</b>${l}</div>`).join("") +
+    `</div>` +
+    `<div>Шанс выигрыша: ${rate}%</div>` +
+    (data.prizes.length
+      ? `<div class="uprizes">${data.prizes.map(p => `<span>${escapeHtml(p.name)} × ${Number(p.count)}</span>`).join("")}</div>`
+      : "") +
+    `<button class="tab-btn row-grant" data-user="${escapeHtml(u.userId)}">🎁 Выдать крутки</button>`;
+}
+
+async function loadUser(append = false) {
+  const q = (append ? userCurrent : userQuery.value).trim();
+  if (!q) { userStatus.textContent = "Введите @username или ID."; return; }
+
+  const request = ++userRequest;
+
+  if (!append) {
+    userOffset = 0;
+    userCurrent = q;
+    userStatus.textContent = "Ищем…";
+    userReset();
+  }
+  userMore.disabled = true;
+  userFind.disabled = true;
+
+  try {
+    const params = new URLSearchParams({ q, filter: userFilter, offset: userOffset });
+    const data = await getJson("/api/admin/user?" + params);
+    if (request !== userRequest) return;
+
+    if (data.candidates) {
+      userStatus.textContent = "Найдено несколько — выберите:";
+      userCard.hidden = false;
+      userCard.innerHTML = `<div class="ucands">` + data.candidates.map(c =>
+        `<button class="tab-btn" data-lookup="${escapeHtml(c.userId)}">` +
+        escapeHtml([c.name, c.username ? "@" + c.username : "", "ID " + c.userId].filter(Boolean).join(" · ")) +
+        `</button>`).join("") + `</div>` +
+        (data.more ? `<div>…и ещё ${Number(data.more)}. Уточните запрос.</div>` : "");
+      return;
+    }
+
+    userCurrent = data.user.userId; // дальше листаем по точному ID
+    userStatus.textContent = "";
+
+    if (!append) {
+      userCard.hidden = false;
+      userCard.innerHTML = userCardHtml(data);
+      userFilters.hidden = false;
+      userList.innerHTML = "";
+    }
+
+    userList.insertAdjacentHTML("beforeend", data.items.map(userRow).join(""));
+    if (!data.found) userList.innerHTML = emptyBlock("Круток не найдено.");
+
+    userOffset += data.items.length;
+    userMore.hidden = userOffset >= data.found;
+  } catch (error) {
+    if (request !== userRequest) return;
+    if (append) showAlert(error.message);
+    else { userStatus.textContent = error.message; userReset(); }
+  } finally {
+    userMore.disabled = false;
+    userFind.disabled = false;
+  }
+}
+
+function lookupUser(value) {
+  userQuery.value = value;
+  userFilter = "all";
+  document.querySelectorAll("[data-ufilter]").forEach(b =>
+    b.classList.toggle("active", b.dataset.ufilter === "all")
+  );
+  loadUser();
+}
+
+userFind.addEventListener("click", () => loadUser());
+userQuery.addEventListener("keydown", event => {
+  if (event.key === "Enter") loadUser();
+});
+userMore.addEventListener("click", () => loadUser(true));
+
+document.querySelectorAll("[data-ufilter]").forEach(button =>
+  button.addEventListener("click", () => {
+    userFilter = button.dataset.ufilter;
+    document.querySelectorAll("[data-ufilter]").forEach(b =>
+      b.classList.toggle("active", b === button)
+    );
+    userQuery.value = userCurrent || userQuery.value;
+    loadUser();
+  })
+);
+
+adminSheet.addEventListener("click", event => {
+  const button = event.target.closest("[data-lookup]");
+  if (!button) return;
+  lookupUser(button.dataset.lookup);
+  adminSheet.scrollTo({ top: 0, behavior: "smooth" });
+});
+
+// карточка пользователя: кнопка «Выдать крутки»
+userCard.addEventListener("click", event => {
+  const button = event.target.closest("[data-user]");
+  if (!button) return;
+  grantTarget.value = button.dataset.user;
+  grantStatus.textContent = "";
+  adminSheet.scrollTo({ top: 0, behavior: "smooth" });
 });
 
 inventoryButton.addEventListener("click", openInventory);
