@@ -482,6 +482,99 @@ function adminHistory(params) {
   };
 }
 
+// История одного пользователя: поиск по @username или числовому ID.
+// Точное совпадение username открывает пользователя сразу,
+// иначе возвращается список похожих.
+function adminUser(params) {
+  const raw = (params.get("q") || "").trim();
+  const filter = params.get("filter") || "all";
+  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+  const LIMIT = 30;
+  const fail = (status, error) => ({ status, body: { error } });
+
+  const query = raw.replace(/^@/, "").toLowerCase();
+  if (!query) return fail(400, "Введите @username или ID.");
+
+  const ids = Object.keys(db.users);
+  let id = null;
+
+  if (/^[1-9]\d{0,19}$/.test(query) && db.users[query]) {
+    id = query;
+  } else {
+    const exact = ids.filter(k => String(db.users[k].username || "").toLowerCase() === query);
+
+    if (exact.length === 1) {
+      id = exact[0];
+    } else {
+      const list = exact.length
+        ? exact
+        : ids.filter(k => {
+            const d = db.users[k];
+            return [k, d.name || "", d.username || ""].some(v => String(v).toLowerCase().includes(query));
+          });
+
+      if (!list.length) return fail(404, "Пользователь не найден. Он должен хотя бы раз открыть рулетку.");
+
+      return {
+        status: 200,
+        body: {
+          candidates: list.slice(0, 10).map(k => ({
+            userId: k,
+            name: db.users[k].name || "",
+            username: db.users[k].username || ""
+          })),
+          more: Math.max(0, list.length - 10)
+        }
+      };
+    }
+  }
+
+  const d = db.users[id];
+  const hist = (Array.isArray(d.history) ? d.history : []).filter(Boolean);
+  const isWin = h => Boolean(h.prize && h.prize !== "Пусто");
+
+  const prizes = {};
+  for (const h of hist) if (isWin(h)) prizes[h.prize] = (prizes[h.prize] || 0) + 1;
+
+  const found = hist
+    .filter(h =>
+      filter === "wins" ? isWin(h) :
+      filter === "empty" ? !isWin(h) :
+      ["paid", "free", "gift"].includes(filter) ? h.type === filter :
+      true
+    )
+    .sort((a, b) => b.t - a.t);
+
+  return {
+    status: 200,
+    body: {
+      user: {
+        userId: id,
+        name: d.name || "",
+        username: d.username || "",
+        firstSeen: d.firstSeen || 0,
+        lastSpin: hist.length ? Math.max(...hist.map(h => h.t || 0)) : 0,
+        bonusSpins: d.bonusSpins || 0,
+        paidCredits: d.paidCredits || 0
+      },
+      stats: {
+        total: hist.length,
+        wins: hist.filter(isWin).length,
+        paid: hist.filter(h => h.type === "paid").length,
+        free: hist.filter(h => h.type === "free").length,
+        gift: hist.filter(h => h.type === "gift").length
+      },
+      prizes: Object.entries(prizes)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, count]) => ({ name, count })),
+      found: found.length,
+      items: found.slice(offset, offset + LIMIT).map(h => ({
+        t: h.t, type: h.type, prize: h.prize, desc: h.desc || ""
+      }))
+    }
+  };
+}
+
 // ---------- Журнал оплат ----------
 
 function logPayment(userId, chargeId) {
@@ -1689,6 +1782,20 @@ const server =
               new URL(req.url, "http://localhost").searchParams
             )
           );
+        }
+
+        // ---------- Админ: история одного пользователя ----------
+
+        if (
+          req.method === "GET" &&
+          url === "/api/admin/user"
+        ) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+
+          const result = adminUser(new URL(req.url, "http://localhost").searchParams);
+          return send(res, result.status, result.body);
         }
 
         // ---------- Бесплатная прокрутка ----------
