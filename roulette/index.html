@@ -142,6 +142,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
     <div id="result" aria-live="polite"></div>
     <div id="cooldown"></div>
     <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
+    <button id="historyButton" class="menu-btn">📜 История круток</button>
     <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
   </section>
 
@@ -157,6 +158,17 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
       <button class="tab-btn" data-close>✕ Закрыть</button>
     </div>
     <div class="inventory-list" id="inventoryList" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="sheet" id="historySheet" role="dialog" aria-modal="true" aria-labelledby="historyTitle" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-head">
+      <h2 id="historyTitle">📜 История круток</h2>
+      <button class="tab-btn" data-close>✕ Закрыть</button>
+    </div>
+    <div class="inventory-list" id="historyList" aria-live="polite"></div>
+    <button class="tab-btn" id="historyMore" style="margin-top:10px" hidden>Показать ещё</button>
   </div>
 </div>
 
@@ -1060,6 +1072,59 @@ adminSearch.addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => loadAdmin(), 350);
 });
+
+// ---------- Общая история круток (ники без юзернеймов) ----------
+const historyButton = document.getElementById("historyButton");
+const historySheet = document.getElementById("historySheet");
+const historyList = document.getElementById("historyList");
+const historyMore = document.getElementById("historyMore");
+let historyOffset = 0;
+let historyBusy = false;
+
+function historyRow(s) {
+  const win = s.prize && s.prize !== "Пусто";
+  return `<div class="inventory-item">` +
+    `<img src="${PHOTOS[s.imageIndex] || PHOTOS[0]}" alt="">` +
+    `<div class="inventory-main">` +
+      `<div class="inventory-name">${win ? "🏆 " : ""}${escapeHtml(s.prize)}</div>` +
+      (win && s.desc ? `<div class="inventory-desc">${escapeHtml(s.desc)}</div>` : "") +
+      `<div class="inventory-user">👤 ${escapeHtml(s.name || "Игрок")}</div>` +
+      `<div class="inventory-date">🕒 ${escapeHtml(fmtDate(s.t))}</div>` +
+    `</div></div>`;
+}
+
+async function loadHistory(append = false) {
+  if (historyBusy) return;
+  historyBusy = true;
+  if (!append) {
+    historyOffset = 0;
+    historyList.innerHTML = emptyBlock("Загружаем…");
+  }
+
+  try {
+    const data = await getJson("/api/public-history?offset=" + historyOffset);
+    const html = data.items.map(historyRow).join("");
+
+    if (!append) {
+      historyList.innerHTML = html || emptyBlock("Пока никто не крутил.");
+    } else {
+      historyList.insertAdjacentHTML("beforeend", html);
+    }
+
+    historyOffset += data.items.length;
+    historyMore.hidden = !data.hasMore;
+  } catch (error) {
+    if (!append) historyList.innerHTML = emptyBlock(error.message);
+  } finally {
+    historyBusy = false;
+  }
+}
+
+historyButton.addEventListener("click", () => {
+  historySheet.hidden = false;
+  loadHistory();
+});
+historyMore.addEventListener("click", () => loadHistory(true));
 
 checkInventory();
 
