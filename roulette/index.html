@@ -48,6 +48,15 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 #freeSpin:disabled{opacity:.55;cursor:default}
 #result{min-height:48px;margin-top:14px;font-size:15px;font-weight:600;color:#e3f1ff}
 #cooldown{display:inline-block;color:var(--mute);font-size:12px;margin-top:2px;padding:6px 12px;border:1px solid var(--line);border-radius:30px;background:rgba(190,225,255,.04)}
+.ticker{display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 13px;text-align:left;cursor:pointer;border:1.5px solid #7fbfee;border-radius:14px;background:linear-gradient(145deg,rgba(36,80,127,.55),rgba(17,35,59,.85));box-shadow:0 0 16px rgba(74,168,234,.28),inset 0 1px 0 rgba(255,255,255,.08);min-height:44px}
+.ticker[hidden]{display:none}
+.ticker:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
+.ticker-icon{flex:none;font-size:17px}
+.ticker-body{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;transition:opacity .35s ease}
+.ticker-body.fade{opacity:0}
+.ticker-text{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:700;color:var(--ink)}
+.ticker-time{flex:none;font-size:11px;color:var(--mute)}
+.ticker-arrow{flex:none;color:#7fbfee;font-size:18px;line-height:1}
 .tabs{display:flex;gap:8px;margin:18px 0 12px}
 .tab-btn{width:50%;padding:11px 12px;border:1px solid var(--line);background:rgba(190,225,255,.04);color:var(--mute);border-radius:12px;font-size:14px}
 .tab-btn.active{background:linear-gradient(105deg,#2467b0,#4aa8ea);color:#fff;border-color:#7fbfee}
@@ -118,6 +127,15 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 <canvas id="snow" aria-hidden="true"></canvas>
 
 <main>
+  <div class="ticker" id="ticker" role="button" tabindex="0" aria-label="Последние выигрыши, открыть историю круток" hidden>
+    <span class="ticker-icon">🏆</span>
+    <div class="ticker-body" id="tickerBody">
+      <span class="ticker-text" id="tickerText"></span>
+      <span class="ticker-time" id="tickerTime"></span>
+    </div>
+    <span class="ticker-arrow">›</span>
+  </div>
+
   <div class="spin-caption">Зимний сезон</div>
   <h1>Рулетка <span>honestiTG</span></h1>
   <div class="sub">Одна прокрутка — 100 ⭐ Telegram Stars</div>
@@ -1119,6 +1137,69 @@ async function loadHistory(append = false) {
     historyBusy = false;
   }
 }
+
+// ---------- Полоска последних выигрышей над рулеткой ----------
+const ticker = document.getElementById("ticker");
+const tickerBody = document.getElementById("tickerBody");
+const tickerText = document.getElementById("tickerText");
+const tickerTime = document.getElementById("tickerTime");
+let tickerItems = [];
+let tickerIndex = 0;
+let tickerTimer = null;
+
+function fmtAgo(t) {
+  const min = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  if (min < 1) return "только что";
+  if (min < 60) return min + " мин назад";
+  const h = Math.floor(min / 60);
+  if (h < 24) return h + " ч назад";
+  return Math.floor(h / 24) + " дн назад";
+}
+
+function showTickerItem() {
+  const s = tickerItems[tickerIndex];
+  tickerText.textContent = `${s.name || "Игрок"} выбил ${s.prize}`;
+  tickerTime.textContent = fmtAgo(s.t);
+}
+
+async function loadTicker() {
+  if (!initData()) return;
+
+  try {
+    const data = await getJson("/api/public-history?wins=1&limit=10");
+    tickerItems = data.items || [];
+  } catch {
+    tickerItems = [];
+  }
+
+  clearInterval(tickerTimer);
+
+  if (!tickerItems.length) {
+    ticker.hidden = true;
+    return;
+  }
+
+  tickerIndex = 0;
+  showTickerItem();
+  ticker.hidden = false;
+
+  if (tickerItems.length > 1) {
+    tickerTimer = setInterval(() => {
+      tickerBody.classList.add("fade");
+      setTimeout(() => {
+        tickerIndex = (tickerIndex + 1) % tickerItems.length;
+        showTickerItem();
+        tickerBody.classList.remove("fade");
+      }, 350);
+    }, 4500);
+  }
+}
+
+ticker.addEventListener("click", () => historyButton.click());
+ticker.addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); historyButton.click(); }
+});
+loadTicker();
 
 historyButton.addEventListener("click", () => {
   historySheet.hidden = false;
