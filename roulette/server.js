@@ -648,6 +648,15 @@ function publicSpinList() {
 
 function publicHistory(params) {
   const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+
+  // wins=1: только выигрыши за последние 7 дней (для полоски наверху рулетки)
+  if (params.get("wins") === "1") {
+    const from = Date.now() - 7 * 24 * 3600e3;
+    const limit = Math.min(30, Math.max(1, Math.floor(Number(params.get("limit")) || 10)));
+    const wins = publicSpinList().filter(x => x.prize !== "Пусто" && x.t >= from);
+    return { total: wins.length, items: wins.slice(0, limit), hasMore: false };
+  }
+
   const LIMIT = 30;
   const list = publicSpinList();
 
@@ -2006,6 +2015,11 @@ const server =
           product.description = description;
           product.price = price;
           product.quantity = quantity;
+          // Раздел магазина: "stock" — в наличии, "random" — рандом-аккаунты.
+          // Если клиент раздел не прислал (старая версия страницы), сохраняем прежний.
+          product.category = b.category === "random" ? "random"
+            : b.category === "stock" ? "stock"
+            : (product.category === "random" ? "random" : "stock");
           product.active = true;
           product.updatedAt = Date.now();
 
