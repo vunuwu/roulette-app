@@ -12,6 +12,8 @@
 //   ADMIN_ID        Telegram ID админа (рулетка-админка, /admin в боте, куда уходят бэкапы)
 //   BACKUP_CHAT_ID  куда слать бэкап данных (по умолчанию ADMIN_ID)
 //   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
+//   FREE_NOTIFY     0 — не слать уведомления «бесплатная прокрутка снова доступна» (по умолчанию включено)
+//   ROULETTE_MINIAPP_URL  адрес Mini App для кнопки в уведомлении (по умолчанию PUBLIC_URL/roulette)
 //   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
 
 const http = require("http");
@@ -196,6 +198,8 @@ function loadJsonWithBackup(file, validate) {
   return null;
 }
 
+let freeNotifyFromNew = false;
+
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
   if (!Array.isArray(x.grants)) x.grants = [];
@@ -204,6 +208,9 @@ function normalizeDb(x) {
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
   if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
   if (!Array.isArray(x.bot.eids)) x.bot.eids = [];
+  // Уведомления «бесплатная крутка снова доступна» действуют только для тех, у кого
+  // кулдаун закончился ПОСЛЕ этого момента: так при первом запуске никто не получит лавину сообщений.
+  if (!Number.isFinite(x.freeNotifyFrom)) { x.freeNotifyFrom = Date.now(); freeNotifyFromNew = true; }
   return x;
 }
 
@@ -572,6 +579,68 @@ function adminUser(params) {
         t: h.t, type: h.type, prize: h.prize, desc: h.desc || ""
       }))
     }
+  };
+}
+
+// ---------- Общая история круток (видна всем пользователям) ----------
+// Показываем только отображаемое имя из профиля Telegram. Без @username, ID и контактов:
+// из имени вырезаются @-упоминания и ссылки, которые люди иногда пишут в профиле.
+// Админская история (adminHistory / adminUser) не затронута и остаётся как была.
+
+function publicNick(d) {
+  const clean = String(d.name || "")
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
+    .replace(/(?:t|telegram)\.me\/\S*/gi, "")
+    .replace(/@[A-Za-z0-9_]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!clean) return "Игрок";
+
+  const chars = Array.from(clean);
+  return chars.length > 24 ? chars.slice(0, 24).join("") + "…" : clean;
+}
+
+let publicCache = { at: 0, list: [] };
+
+function publicSpinList() {
+  const now = Date.now();
+  if (now - publicCache.at < 5000) return publicCache.list;
+
+  const all = [];
+
+  for (const d of Object.values(db.users)) {
+    const nick = publicNick(d);
+
+    for (const h of Array.isArray(d.history) ? d.history : []) {
+      if (!h || !h.t || !h.prize) continue;
+
+      const win = h.prize !== "Пусто";
+
+      all.push({
+        t: h.t,
+        name: nick,
+        prize: h.prize,
+        desc: win ? (h.desc || "") : "",
+        imageIndex: h.imageIndex ?? 0
+      });
+    }
+  }
+
+  all.sort((a, b) => b.t - a.t);
+  publicCache = { at: now, list: all };
+  return all;
+}
+
+function publicHistory(params) {
+  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+  const LIMIT = 30;
+  const list = publicSpinList();
+
+  return {
+    total: list.length,
+    items: list.slice(offset, offset + LIMIT),
+    hasMore: offset + LIMIT < list.length
   };
 }
 
@@ -1441,6 +1510,12 @@ const server =
             return send(res, r.status, r.body);
           }
 
+          // проверка и рассылка «бесплатная крутка снова доступна» (бот дёргает его по таймеру,
+          // это же будит сервер, если хостинг его усыпил)
+          if (url === "/internal/notify-free") {
+            return send(res, 200, await processFreeNotifications());
+          }
+
           // бэкап прямо сейчас
           if (req.method === "POST" && url === "/internal/backup") {
             const r = await doBackup(true);
@@ -1853,6 +1928,23 @@ const server =
           );
         }
 
+        // ---------- Общая история круток ----------
+
+        if (req.method === "GET" && url === "/api/public-history") {
+          const u = authUser(req, res);
+          if (!u) return;
+
+          if (rateLimited("ph:" + u.id, 30, 60000)) {
+            return send(res, 429, { error: "Слишком часто. Подождите минуту." });
+          }
+
+          return send(
+            res,
+            200,
+            publicHistory(new URL(req.url, "http://localhost").searchParams)
+          );
+        }
+
         // ---------- Каталог магазина ----------
 
         if (url === "/api/shop-products" && req.method === "GET") {
@@ -2050,6 +2142,103 @@ async function handleUpdate(update) {
   }
 }
 
+// ---------- Уведомления: бесплатная прокрутка снова доступна ----------
+// Раз в минуту смотрим, у кого закончился 24-часовой кулдаун, и шлём сообщение от бота.
+// Отправка один раз на каждый цикл: d.freeNotified хранит время бесплатной крутки,
+// за которую уже отправили уведомление. Новым пользователям (lastFree = 0) ничего не шлём.
+// FREE_NOTIFY=0 отключает рассылку.
+
+const FREE_NOTIFY = process.env.FREE_NOTIFY !== "0";
+const MINIAPP_URL = (
+  process.env.ROULETTE_MINIAPP_URL || (PUBLIC_URL ? `${PUBLIC_URL}/roulette` : "")
+).replace(/\/$/, "");
+const FREE_NOTIFY_TEXT =
+  "🎁 Бесплатная прокрутка снова доступна!\n\nЗаходите в рулетку и испытайте удачу 🎰";
+const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+let notifyBusy = false;
+
+async function processFreeNotifications() {
+  if (!FREE_NOTIFY) return { ok: true, disabled: true };
+  if (notifyBusy) return { ok: true, busy: true };
+  if (backupBlocked) return { ok: false, error: "storage not ready" };
+
+  notifyBusy = true;
+  const result = { ok: true, sent: 0, dropped: 0, pending: 0 };
+
+  try {
+    const now = Date.now();
+    const due = [];
+
+    for (const [id, d] of Object.entries(db.users)) {
+      if (!(d.lastFree > 0)) continue;
+      if (d.freeNotified === d.lastFree) continue;            // за этот цикл уже писали
+      if (now - d.lastFree < FREE_MS) continue;               // кулдаун ещё идёт
+      if (d.lastFree + FREE_MS < db.freeNotifyFrom) continue; // закончился до включения функции
+      due.push([id, d]);
+    }
+
+    due.sort((a, b) => a[1].lastFree - b[1].lastFree);
+    result.pending = due.length;
+
+    let changed = false;
+
+    for (const [id, d] of due.slice(0, 150)) {
+      const cycle = d.lastFree;
+
+      try {
+        const body = { chat_id: id, text: FREE_NOTIFY_TEXT };
+
+        if (MINIAPP_URL) {
+          body.reply_markup = {
+            inline_keyboard: [[{ text: "🎰 Открыть рулетку", web_app: { url: MINIAPP_URL } }]]
+          };
+        }
+
+        await tgApi("sendMessage", body);
+        d.freeNotified = cycle;
+        d.freeNotifyTries = 0;
+        result.sent++;
+        changed = true;
+      } catch (e) {
+        const msg = String(e.message || "");
+
+        if (/blocked|deactivated|chat not found|forbidden|peer_id_invalid/i.test(msg)) {
+          // пользователь заблокировал бота или удалил аккаунт: повторять бессмысленно
+          d.freeNotified = cycle;
+          result.dropped++;
+          changed = true;
+        } else {
+          d.freeNotifyTries = (d.freeNotifyTries || 0) + 1;
+
+          if (d.freeNotifyTries >= 5) {
+            d.freeNotified = cycle;
+            d.freeNotifyTries = 0;
+            result.dropped++;
+          }
+
+          changed = true;
+          console.error("free notify error:", id, msg);
+
+          // упёрлись в лимит Telegram: остальных отправим на следующем проходе
+          if (/too many requests|retry after/i.test(msg)) break;
+        }
+      }
+
+      await sleepMs(60); // ~16 сообщений в секунду, лимит Telegram — 30
+    }
+
+    if (changed) save();
+  } catch (e) {
+    console.error("processFreeNotifications:", e.message);
+    result.ok = false;
+    result.error = e.message;
+  } finally {
+    notifyBusy = false;
+  }
+
+  return result;
+}
+
 // ---------- Запуск ----------
 
 async function startServer() {
@@ -2134,6 +2323,15 @@ async function startServer() {
     setTimeout(() => { doBackup(false); }, 60 * 1000).unref();
   } else {
     console.warn("ADMIN_ID/BACKUP_CHAT_ID не задан: бэкап и автовосстановление через Telegram выключены.");
+  }
+
+  // При первом запуске фиксируем момент включения уведомлений на диск.
+  if (freeNotifyFromNew) flushSave();
+
+  if (FREE_NOTIFY) {
+    console.log("Уведомления о бесплатной прокрутке включены.");
+    setInterval(() => { processFreeNotifications(); }, 60 * 1000).unref();
+    setTimeout(() => { processFreeNotifications(); }, 30 * 1000).unref();
   }
 
   if (!process.env.DATA_DIR && !process.env.DATA_FILE) {
