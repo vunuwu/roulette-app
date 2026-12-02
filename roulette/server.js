@@ -12,6 +12,7 @@
 //   ADMIN_ID        Telegram ID админа (рулетка-админка, /admin в боте, куда уходят бэкапы)
 //   BACKUP_CHAT_ID  куда слать бэкап данных (по умолчанию ADMIN_ID)
 //   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
+//   SHOP_EDITOR_IDS Telegram ID людей, которым можно управлять товарами магазина (через запятую)
 //   FREE_NOTIFY     0 — не слать уведомления «бесплатная прокрутка снова доступна» (по умолчанию включено)
 //   ROULETTE_MINIAPP_URL  адрес Mini App для кнопки в уведомлении (по умолчанию PUBLIC_URL/roulette)
 //   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
@@ -430,6 +431,19 @@ function recordSpin(u, type, prize) {
   backupSoon(30000);
 
   return { ...prize, t };
+}
+
+// Редакторы магазина: ADMIN_ID + Telegram ID из SHOP_EDITOR_IDS (через запятую или пробел).
+// Могут добавлять, менять и удалять товары, но не получают доступ к админке рулетки.
+const SHOP_EDITOR_IDS = new Set(
+  String(process.env.SHOP_EDITOR_IDS || "")
+    .split(/[\s,;]+/)
+    .filter(x => /^[1-9]\d{0,19}$/.test(x))
+);
+
+function canEditShop(u) {
+  const id = String(u.id);
+  return Boolean((ADMIN_ID && id === ADMIN_ID) || SHOP_EDITOR_IDS.has(id));
 }
 
 function isAdmin(u) {
@@ -1956,14 +1970,14 @@ const server =
             .sort((a, b) => Number(b.id) - Number(a.id));
           return send(res, 200, {
             products,
-            isAdmin: Boolean(ADMIN_ID && String(u.id) === ADMIN_ID)
+            isAdmin: canEditShop(u)
           });
         }
 
         if (url === "/api/shop-products" && req.method === "POST") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!ADMIN_ID || String(u.id) !== ADMIN_ID) {
+          if (!canEditShop(u)) {
             return send(res, 403, { error: "Нет доступа к управлению магазином." });
           }
 
