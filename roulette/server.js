@@ -35,6 +35,7 @@ const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-d
 const SHOP_STOCK_FILE = process.env.SHOP_STOCK_FILE || path.join(DATA_DIR, "shop-stock-data.json");
 const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
 const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
+const SHOP_CHANNEL_ID = String(process.env.SHOP_CHANNEL_ID || "@honestistore");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
 const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
 const SPIN_PRICE_DEFAULT = 100;  // стартовая цена, если админ ещё ни разу её не менял
@@ -1287,6 +1288,41 @@ async function tgApi(method, body) {
   return data.result;
 }
 
+// Очередь хранится в каталоге магазина и входит в существующий бэкап Telegram.
+let restockSending = false;
+function enqueueRestock(product, added, available) {
+  if (!Array.isArray(shopDb.restockNotifications)) shopDb.restockNotifications = [];
+  shopDb.restockNotifications.push({
+    id: crypto.randomUUID(), name: String(product.name || "Аккаунт").slice(0, 120),
+    category: product.category === "random" ? "random" : "stock",
+    added, available
+  });
+  saveShop();
+  void sendRestockNotifications();
+}
+
+async function sendRestockNotifications() {
+  if (restockSending) return;
+  restockSending = true;
+  try {
+    while (Array.isArray(shopDb.restockNotifications) && shopDb.restockNotifications.length) {
+      const item = shopDb.restockNotifications[0];
+      const section = item.category === "random" ? "🎲 Рандом-аккаунты" : "📦 Аккаунты в наличии";
+      await tgApi("sendMessage", {
+        chat_id: SHOP_CHANNEL_ID,
+        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Наличие магазина» в нашем боте.`
+      });
+      // Удаляем только отправленное событие, даже если каталог восстановили во время запроса.
+      shopDb.restockNotifications = (shopDb.restockNotifications || []).filter(x => x.id !== item.id);
+      saveShop();
+    }
+  } catch (e) {
+    console.error("Не удалось отправить пополнение в канал:", e.message);
+  } finally {
+    restockSending = false;
+  }
+}
+
 // ---------- Проверка initData ----------
 
 function verifyInitData(initData) {
@@ -2251,9 +2287,15 @@ const server =
             if (!Number.isSafeInteger(price) || price < 0 || price > 1000000 || (auto && price === 0)) {
               return send(res, 400, { error: "Укажите целую цену от 1 до 1000000 Stars для авто-выдачи." });
             }
+            const wasAuto = st.auto;
             st.auto = auto;
             st.priceStars = price;
             saveShopStock();
+            const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
+            if (!wasAuto && auto && product && product.category === "random" && stockAvailable(productId) > 0) {
+              try { enqueueRestock(product, stockAvailable(productId), stockAvailable(productId)); }
+              catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
+            }
             return send(res, 200, { ok: true, auto: st.auto, priceStars: st.priceStars });
           }
 
@@ -2276,6 +2318,11 @@ const server =
               });
             }
             saveShopStock();
+            const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
+            if (product && product.category === "random" && st.auto) {
+              try { enqueueRestock(product, lines.length, stockAvailable(productId)); }
+              catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
+            }
             return send(res, 200, { ok: true, added: lines.length, available: stockAvailable(productId) });
           }
 
@@ -2358,6 +2405,7 @@ const server =
           if (!name) return send(res, 400, { error: "Укажите название товара." });
 
           let product = shopDb.products.find(p => Number(p.id) === Number(b.id));
+          const oldQuantity = product && product.active !== false ? Number(product.quantity) || 0 : 0;
           if (!product) {
             product = { id: Date.now() + crypto.randomInt(1, 1000), image: "", createdAt: Date.now() };
             shopDb.products.push(product);
@@ -2402,6 +2450,11 @@ const server =
           }
 
           saveShop();
+          const autoStock = shopStock[String(product.id)];
+          if (!(autoStock && autoStock.auto) && quantity > oldQuantity) {
+            try { enqueueRestock(product, quantity - oldQuantity, quantity); }
+            catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
+          }
           return send(res, 200, { ok: true, product });
         }
 
@@ -2734,6 +2787,9 @@ async function startServer() {
 
   // При первом запуске фиксируем момент включения уведомлений на диск.
   if (freeNotifyFromNew) flushSave();
+
+  setInterval(() => { void sendRestockNotifications(); }, 60 * 1000).unref();
+  setTimeout(() => { void sendRestockNotifications(); }, 5000).unref();
 
   if (FREE_NOTIFY) {
     console.log("Уведомления о бесплатной прокрутке включены.");
