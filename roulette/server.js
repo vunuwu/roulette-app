@@ -30,6 +30,9 @@ const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : __d
 const DATA_FILE = process.env.DATA_FILE || path.join(DATA_DIR, "data.json");
 const ADMIN_ID = String(process.env.ADMIN_ID || "");
 const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-data.json");
+// Склад аккаунтов для авто-выдачи (рандом-товары). Отдельный файл: логины/пароли сюда
+// не попадают ни в один публичный ответ API, видны только через admin-эндпоинты.
+const SHOP_STOCK_FILE = process.env.SHOP_STOCK_FILE || path.join(DATA_DIR, "shop-stock-data.json");
 const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
 const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
@@ -166,6 +169,22 @@ let db = {
 
 // Отдельное постоянное хранилище каталога магазина.
 let shopDb = { products: [] };
+let shopStock = {}; // { [productId]: { auto, priceStars, items:[{id,cred,status,soldTo,soldToName,soldAt,chargeId}], processedCharges:[] } }
+
+function stockOf(productId) {
+  const key = String(productId);
+  if (!shopStock[key] || typeof shopStock[key] !== "object") {
+    shopStock[key] = { auto: false, priceStars: 0, items: [], processedCharges: [] };
+  }
+  const s = shopStock[key];
+  if (!Array.isArray(s.items)) s.items = [];
+  if (!Array.isArray(s.processedCharges)) s.processedCharges = [];
+  return s;
+}
+
+function stockAvailable(productId) {
+  return stockOf(productId).items.filter(it => it.status === "available").length;
+}
 
 let dirty = false;          // данные менялись после последнего бэкапа в Telegram
 let loadedFrom = "none";    // откуда загрузились: file | bak | none
@@ -222,6 +241,9 @@ function normalizeDb(x) {
 
   const rs = loadJsonWithBackup(SHOP_DATA_FILE, v => v && Array.isArray(v.products));
   if (rs) shopDb = rs.value;
+
+  const rk = loadJsonWithBackup(SHOP_STOCK_FILE, v => v && typeof v === "object");
+  if (rk) shopStock = rk.value;
 }
 
 function writeAtomic(file, text) {
@@ -243,6 +265,17 @@ function saveShop() {
     backupSoon(30000);
   } catch (e) {
     console.error("shop save error", e.message);
+    throw e;
+  }
+}
+
+function saveShopStock() {
+  try {
+    writeAtomic(SHOP_STOCK_FILE, JSON.stringify(shopStock, null, 2));
+    dirty = true;
+    backupSoon(30000);
+  } catch (e) {
+    console.error("shop stock save error", e.message);
     throw e;
   }
 }
@@ -293,6 +326,114 @@ function isValidSpinInvoice(userId, currency, amount, payload) {
     Number(amount) === SPIN_PRICE &&
     String(payload || "").startsWith(`spin:${userId}:`)
   );
+}
+
+// Счёт на покупку рандом-аккаунта: "buyacc:<productId>:<userId>:<priceStars>:<rand>"
+function parseAccPayload(payload) {
+  const m = /^buyacc:(\d+):(\d+):(\d+):[0-9a-f]+$/.exec(String(payload || ""));
+  if (!m) return null;
+  return { productId: m[1], userId: m[2], price: Number(m[3]) };
+}
+
+function isValidAccInvoice(userId, currency, amount, payload) {
+  const acc = parseAccPayload(payload);
+  if (!acc) return { ok: false };
+  const st = shopStock[acc.productId];
+  const ok =
+    currency === "XTR" &&
+    String(acc.userId) === String(userId) &&
+    Number(amount) === acc.price &&
+    Boolean(st && st.auto && Number(st.priceStars) === acc.price);
+  if (!ok) return { ok: false, acc };
+  if (stockAvailable(acc.productId) <= 0) {
+    return { ok: false, acc, reason: "sold_out" };
+  }
+  return { ok: true, acc };
+}
+
+// Экранирование для sendMessage с parse_mode HTML
+function escTg(v) {
+  return String(v ?? "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+// Выдаёт купленный аккаунт после оплаты, либо возвращает звёзды, если товар
+// успели раскупить (двое одновременно оплачивали последний экземпляр).
+async function deliverAccPurchase(acc, from, chargeId) {
+  const st = stockOf(acc.productId);
+
+  // Тот же платёж уже обработан (Telegram иногда повторяет update) — не выдаём дважды.
+  if (st.processedCharges.includes(chargeId)) return;
+
+  const product = shopDb.products.find(p => String(p.id) === acc.productId);
+  const item = st.items.find(it => it.status === "available");
+
+  if (!item) {
+    st.processedCharges.push(chargeId);
+    saveShopStock();
+    console.error(`Переплата за раскупленный товар ${acc.productId}, пытаемся вернуть Stars пользователю ${from.id}`);
+
+    let refunded = false;
+    try {
+      await tgApi("refundStarPayment", { user_id: from.id, telegram_payment_charge_id: chargeId });
+      refunded = true;
+    } catch (e) {
+      console.error("refundStarPayment error:", e.message);
+    }
+
+    try {
+      await tgApi("sendMessage", {
+        chat_id: from.id,
+        text: refunded
+          ? "😔 Этот аккаунт успели купить на долю секунды раньше вас. Stars уже возвращены — проверьте баланс. Попробуйте другой товар или напишите менеджеру @honestitg."
+          : "😔 Этот аккаунт успели купить раньше вас, а автоматический возврат Stars не удался. Мы вернём оплату вручную — напишите менеджеру @honestitg и укажите, что покупали «" +
+            (product?.name || "аккаунт") + "»."
+      });
+    } catch {}
+
+    if (ADMIN_ID) {
+      tgApi("sendMessage", {
+        chat_id: ADMIN_ID,
+        text: `⚠️ Переплата за раскупленный товар «${product?.name || acc.productId}» от пользователя ${from.id}. Возврат Stars: ${refunded ? "выполнен автоматически" : "НЕ удался, нужно вернуть вручную!"} charge_id: ${chargeId}`
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  item.status = "sold";
+  item.soldTo = from.id;
+  item.soldToName = from.username ? `@${from.username}` : (from.first_name || "");
+  item.soldAt = Date.now();
+  item.chargeId = chargeId;
+  st.processedCharges.push(chargeId);
+  saveShopStock();
+
+  const name = product?.name || "аккаунт";
+  let deliveredToBuyer = true;
+
+  try {
+    await tgApi("sendMessage", {
+      chat_id: from.id,
+      text:
+        `✅ Оплата получена! Ваш товар «${escTg(name)}»:\n\n<code>${escTg(item.cred)}</code>\n\n` +
+        "Сохраните данные сразу — это сообщение больше нигде не продублируется. " +
+        "Если что-то не подходит, напишите менеджеру @honestitg.",
+      parse_mode: "HTML"
+    });
+  } catch (e) {
+    deliveredToBuyer = false;
+    console.error("deliverAccPurchase: не удалось отправить покупателю", from.id, e.message);
+  }
+
+  if (ADMIN_ID) {
+    tgApi("sendMessage", {
+      chat_id: ADMIN_ID,
+      text:
+        `🎲 Продан рандом-аккаунт «${escTg(name)}» пользователю ${from.id}${item.soldToName ? " (" + escTg(item.soldToName) + ")" : ""}.\n` +
+        `Осталось на складе: ${stockAvailable(acc.productId)}.` +
+        (deliveredToBuyer ? "" : `\n⚠️ Покупателю не удалось отправить данные в личку (заблокировал бота?). Данные: <code>${escTg(item.cred)}</code>`),
+      parse_mode: "HTML"
+    }).catch(() => {});
+  }
 }
 
 // ---------- История круток ----------
@@ -947,6 +1088,7 @@ function buildBackup() {
     at: Date.now(),
     db,
     shop: shopDb,
+    stock: shopStock,
     images,
     imagesSkipped: skipped
   };
@@ -1044,9 +1186,11 @@ function applyBackup(snap) {
 
   db = normalizeDb(snap.db);
   shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
+  shopStock = snap.stock && typeof snap.stock === "object" ? snap.stock : {};
 
   save(true);
   try { writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2)); } catch (e) { console.error(e.message); }
+  try { writeAtomic(SHOP_STOCK_FILE, JSON.stringify(shopStock, null, 2)); } catch (e) { console.error(e.message); }
 
   if (snap.images && typeof snap.images === "object") {
     fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
@@ -1507,9 +1651,50 @@ const server =
           );
         }
 
+        // ---------- Подтверждение покупки рандом-аккаунта от основного бота ----------
+        // Основной бот шлёт это после successful_payment с payload "buyacc:...",
+        // мы забираем аккаунт со склада (или возвращаем Stars, если он уже раскуплен)
+        // и сами пишем покупателю и админу в личку.
+
+        if (req.method === "POST" && url === "/internal/shop-deliver") {
+          if (!internalOk(req)) {
+            return send(res, 403, { error: "forbidden" });
+          }
+
+          if (backupBlocked) {
+            return send(res, 503, { error: "storage not ready" });
+          }
+
+          const b = await readBody(req);
+
+          if (!/^[1-9]\d{0,19}$/.test(String(b.userId || ""))) {
+            return send(res, 400, { error: "bad userId" });
+          }
+          if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 512) {
+            return send(res, 400, { error: "chargeId required" });
+          }
+
+          const acc = parseAccPayload(b.payload);
+          if (!acc || String(acc.userId) !== String(b.userId)) {
+            return send(res, 400, { error: "bad payload" });
+          }
+
+          try {
+            await deliverAccPurchase(
+              acc,
+              { id: Number(b.userId), username: b.username || "", first_name: b.firstName || "" },
+              b.chargeId
+            );
+            return send(res, 200, { ok: true });
+          } catch (e) {
+            console.error("shop-deliver error:", e.message);
+            return send(res, 500, { error: "delivery failed" });
+          }
+        }
+
         // ---------- Служебные эндпоинты для основного бота ----------
 
-        if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout") {
+        if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout" && url !== "/internal/shop-deliver") {
           if (!internalOk(req)) {
             return send(res, 403, { error: "forbidden" });
           }
@@ -1976,11 +2161,137 @@ const server =
           const products = shopDb.products
             .filter(p => p && p.active !== false)
             .slice()
-            .sort((a, b) => Number(b.id) - Number(a.id));
+            .sort((a, b) => Number(b.id) - Number(a.id))
+            .map(p => {
+              const st = shopStock[String(p.id)];
+              if (!st || !st.auto) return p;
+              // Для авто-выдачи количество — это реальный остаток на складе,
+              // а не поле quantity из формы (оно не используется для таких товаров).
+              return { ...p, auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) };
+            });
           return send(res, 200, {
             products,
             isAdmin: canEditShop(u)
           });
+        }
+
+        // ---------- Склад аккаунтов для авто-выдачи (только админ/редактор) ----------
+
+        if (url === "/api/shop-stock" && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к складу." });
+
+          const productId = String(new URL(req.url, "http://localhost").searchParams.get("productId") || "");
+          if (!productId) return send(res, 400, { error: "Не указан товар." });
+
+          const st = stockOf(productId);
+          return send(res, 200, {
+            auto: Boolean(st.auto),
+            priceStars: Number(st.priceStars) || 0,
+            available: st.items.filter(it => it.status === "available"),
+            sold: st.items
+              .filter(it => it.status === "sold")
+              .slice()
+              .sort((a, b) => (b.soldAt || 0) - (a.soldAt || 0))
+          });
+        }
+
+        if (url === "/api/shop-stock" && req.method === "POST") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к складу." });
+
+          const b = await readBody(req);
+          const productId = String(b.productId || "");
+          if (!productId) return send(res, 400, { error: "Не указан товар." });
+          const st = stockOf(productId);
+
+          if (b.action === "config") {
+            st.auto = Boolean(b.auto);
+            st.priceStars = Math.max(0, Math.min(1000000, Math.floor(Number(b.priceStars) || 0)));
+            if (st.auto && st.priceStars <= 0) {
+              return send(res, 400, { error: "Укажите цену в Stars для авто-выдачи." });
+            }
+            saveShopStock();
+            return send(res, 200, { ok: true, auto: st.auto, priceStars: st.priceStars });
+          }
+
+          if (b.action === "add") {
+            const lines = String(b.lines || "")
+              .split("\n")
+              .map(x => x.trim())
+              .filter(Boolean)
+              .slice(0, 300);
+            if (!lines.length) return send(res, 400, { error: "Добавьте хотя бы одну строку." });
+            if (st.items.length + lines.length > 2000) {
+              return send(res, 400, { error: "Слишком много записей на складе одного товара." });
+            }
+            for (const cred of lines) {
+              st.items.push({
+                id: Date.now() + crypto.randomInt(1, 100000),
+                cred: cred.slice(0, 500),
+                status: "available",
+                addedAt: Date.now()
+              });
+            }
+            saveShopStock();
+            return send(res, 200, { ok: true, added: lines.length, available: stockAvailable(productId) });
+          }
+
+          if (b.action === "remove") {
+            const id = Number(b.id);
+            const before = st.items.length;
+            // Проданные записи — это история продаж, их не удаляем.
+            st.items = st.items.filter(it => !(Number(it.id) === id && it.status === "available"));
+            if (st.items.length === before) return send(res, 404, { error: "Запись не найдена или уже продана." });
+            saveShopStock();
+            return send(res, 200, { ok: true });
+          }
+
+          return send(res, 400, { error: "Неизвестное действие." });
+        }
+
+        // ---------- Счёт на покупку рандом-аккаунта (авто-выдача) ----------
+
+        if (url === "/api/shop-invoice" && req.method === "POST") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Оплата временно недоступна, попробуйте позже." });
+          if (rateLimited("shopinv:" + u.id, 5, 60000)) {
+            return send(res, 429, { error: "Слишком часто. Подождите минуту." });
+          }
+
+          const b = await readBody(req);
+          const productId = String(b.productId || "");
+          const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
+          if (!product) return send(res, 404, { error: "Товар не найден." });
+
+          const st = shopStock[productId];
+          if (!st || !st.auto || !(Number(st.priceStars) > 0)) {
+            return send(res, 400, { error: "Для этого товара нет автоматической покупки." });
+          }
+          if (stockAvailable(productId) <= 0) {
+            return send(res, 400, { error: "Товар закончился на складе." });
+          }
+
+          const price = Number(st.priceStars);
+          const payload = `buyacc:${productId}:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
+
+          try {
+            const invoiceUrl = await tgApi("createInvoiceLink", {
+              title: String(product.name || "Аккаунт").slice(0, 32),
+              description: "Автоматическая выдача данных сразу после оплаты.",
+              payload,
+              provider_token: "",
+              currency: "XTR",
+              prices: [{ label: "Покупка", amount: price }]
+            });
+            return send(res, 200, { invoiceUrl });
+          } catch (e) {
+            console.error("shop-invoice error:", e.message);
+            return send(res, 500, { error: "Ошибка создания счёта: " + e.message });
+          }
         }
 
         if (url === "/api/shop-products" && req.method === "POST") {
@@ -2104,12 +2415,20 @@ async function handleUpdate(update) {
     const q =
       update.pre_checkout_query;
 
-    const ok = isValidSpinInvoice(
-      q.from.id,
-      q.currency,
-      q.total_amount,
-      q.invoice_payload
-    );
+    const acc = parseAccPayload(q.invoice_payload);
+
+    let ok, errorMessage;
+
+    if (acc) {
+      const check = isValidAccInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload);
+      ok = check.ok;
+      errorMessage = check.reason === "sold_out"
+        ? "Этот товар уже раскупили, оплата отменена."
+        : "Неверный счёт";
+    } else {
+      ok = isValidSpinInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload);
+      errorMessage = "Неверный счёт";
+    }
 
     await tgApi(
       "answerPreCheckoutQuery",
@@ -2126,8 +2445,7 @@ async function handleUpdate(update) {
 
             ok: false,
 
-            error_message:
-              "Неверный счёт"
+            error_message: errorMessage
           }
     );
 
@@ -2139,6 +2457,27 @@ async function handleUpdate(update) {
       ?.successful_payment;
 
   if (sp) {
+
+    const payload = sp.invoice_payload || "";
+    const acc = parseAccPayload(payload);
+
+    if (acc) {
+      await deliverAccPurchase(acc, update.message.from, sp.telegram_payment_charge_id);
+      return;
+    }
+
+    if (!payload.startsWith("spin:")) {
+      // Платёж списан, но ни под один известный вид счёта не подходит —
+      // лучше не начислять наугад, а разобраться вручную.
+      console.error("successful_payment: неизвестный payload", payload, "user", update.message.from.id);
+      if (ADMIN_ID) {
+        tgApi("sendMessage", {
+          chat_id: ADMIN_ID,
+          text: `⚠️ Оплата Stars с неизвестным payload «${payload}» от пользователя ${update.message.from.id}, charge_id: ${sp.telegram_payment_charge_id}. Нужно разобраться вручную.`
+        }).catch(() => {});
+      }
+      return;
+    }
 
     const id =
       update.message.from.id;
