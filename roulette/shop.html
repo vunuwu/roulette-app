@@ -16,6 +16,14 @@ a.back{color:#c4e6ff;text-decoration:none;border:1px solid var(--line);padding:9
 label{display:block;font-size:13px;font-weight:700;margin:11px 0}input,textarea,select{display:block;width:100%;margin-top:6px;padding:11px;border:1px solid var(--line);border-radius:10px;background:#0b1b2e;color:var(--ink);font:inherit}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}button{border:0;border-radius:10px;padding:11px 14px;background:linear-gradient(100deg,#2467b0,#4aa8ea);color:white;font:inherit;font-weight:700;cursor:pointer}
 .actions{display:flex;gap:8px;margin-top:12px}.actions button{flex:1}.delete{background:#713b49}.preview{display:none;max-width:100%;max-height:220px;object-fit:contain;margin:8px auto;border-radius:10px}
+.stockbox{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px;background:rgba(190,225,255,.06)}
+.stockbox label{display:flex;align-items:center;gap:8px;font-weight:600}
+.stockbox label input[type=checkbox]{width:auto;margin:0}
+.stockbox .counts{font-size:13px;color:var(--mute);margin:6px 0}
+.stockbox textarea{font-family:monospace;font-size:13px}
+.autobuy{width:100%;margin-top:12px;padding:13px;background:linear-gradient(100deg,#9b7a1f,#e0b23f);color:#231703}
+.autobuy[disabled]{opacity:.55;cursor:not-allowed;background:rgba(190,225,255,.1);color:var(--mute)}
+.autobuy+.mgr-row{margin-top:8px}
 .shop-tabs{display:flex;gap:8px;margin:0 0 16px}.shop-tab{flex:1;padding:12px 8px;background:rgba(190,225,255,.08);border:1px solid var(--line);color:#c5d9e9}.shop-tab.active{background:linear-gradient(100deg,#2467b0,#4aa8ea);border-color:transparent;color:#fff}
 .status{font-size:13px;margin-top:10px;color:#bfe6ff}
 .top-left{display:flex;align-items:center;gap:10px}.back{display:inline-flex;align-items:center;color:#d7edff;text-decoration:none;border:1px solid var(--line);padding:9px 13px;border-radius:10px;background:rgba(10,25,44,.45);white-space:nowrap}
@@ -41,7 +49,21 @@ label{display:block;font-size:13px;font-weight:700;margin:11px 0}input,textarea,
 <label>Название<input id="name" maxlength="120" placeholder="Название товара"></label>
 <label>Описание<textarea id="description" rows="3" maxlength="2000" placeholder="Описание и характеристики"></textarea></label>
 <div class="grid"><label>Цена<input id="price" maxlength="60" placeholder="500 ₽"></label><label>Количество<input id="quantity" type="number" min="0" max="1000000" value="1"></label></div>
-<button id="save">Сохранить товар</button> <button id="cancel" class="delete" hidden>Отмена</button><div id="status" class="status"></div></section>
+<button id="save">Сохранить товар</button> <button id="cancel" class="delete" hidden>Отмена</button><div id="status" class="status"></div>
+<div id="stockBox" class="stockbox" hidden>
+  <h3 style="margin:0 0 8px;font-size:15px">⚡ Авто-выдача рандом-аккаунтов</h3>
+  <div id="stockNeedSave" class="muted" style="font-size:13px" hidden>Сначала сохраните товар кнопкой выше — после этого здесь появится управление складом.</div>
+  <div id="stockManage" hidden>
+    <label><input type="checkbox" id="stockAuto"> Включить авто-выдачу (оплата Stars, данные уходят сразу)</label>
+    <label>Цена в Stars<input id="stockPrice" type="number" min="1" max="1000000" placeholder="100"></label>
+    <button type="button" id="stockSaveCfg">💾 Сохранить настройки</button>
+    <div class="counts" id="stockCounts"></div>
+    <label>Добавить аккаунты на склад — по одному в строке (например, login:password)<textarea id="stockLines" rows="4" placeholder="login1:pass1&#10;login2:pass2"></textarea></label>
+    <button type="button" id="stockAddBtn">➕ Добавить на склад</button>
+    <div id="stockStatus" class="status"></div>
+  </div>
+</div>
+</section>
 </main>
 <div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div></div></div><div id="toast" class="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script>
@@ -70,11 +92,50 @@ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 async function load(){const host=$("products");try{if(!tg?.initData)throw Error("Откройте каталог через кнопку «Наличие магазина» в Telegram.");if(!API_BASE)throw Error("Не настроен адрес API магазина.");const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];window.__isAdmin=!!d.isAdmin;$("admin").hidden=!d.isAdmin;const list=visible();if(!list.length){host.innerHTML=`<div class="empty">${tab==="random"?"В разделе «Рандом» пока ничего нет.":"В разделе «В наличии» пока нет товаров."}</div>`;openFromLink();return}
 host.innerHTML=list.map(p=>{const imgs=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));return `<article class="card clickable" data-id="${p.id}" tabindex="0" role="button">${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img src="${esc(imageUrl(im))}" alt="Фото ${i+1}" onclick="this.closest('.gallery').querySelector('.gallery-main').src=this.src">`).join("")}</div>`:""}</div>`:'<div style="height:130px;display:grid;place-items:center;font-size:42px">🛍️</div>'}<div class="body"><h2>${esc(p.name)}</h2>${p.description?`<p class="desc clamp">${esc(p.description)}</p>`:""}<div class="more">Подробнее →</div><div class="meta"><span class="price">${esc(p.price||"Цена по запросу")}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div>${d.isAdmin?`<div class="actions"><button onclick="edit(${p.id})">Изменить</button><button class="delete" onclick="removeProduct(${p.id})">Удалить</button></div>`:""}</div></article>`}).join("");
 openFromLink()}catch(e){host.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
-window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value=p.id;$("category").value=catOf(p);$("name").value=p.name;$("description").value=p.description;$("price").value=p.price;$("quantity").value=p.quantity;imagesData=[];$("photo").value="";const currentImages=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));$("photoPreviews").innerHTML=currentImages.map(src=>`<img src="${esc(imageUrl(src))}" alt="Текущее фото">`).join("");$("formTitle").textContent="✏️ Изменить товар";$("cancel").hidden=false;window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})};
-function reset(){["pid","name","description","price"].forEach(id=>$(id).value="");$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent=""}
+window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value=p.id;$("category").value=catOf(p);$("name").value=p.name;$("description").value=p.description;$("price").value=p.price;$("quantity").value=p.quantity;imagesData=[];$("photo").value="";const currentImages=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));$("photoPreviews").innerHTML=currentImages.map(src=>`<img src="${esc(imageUrl(src))}" alt="Текущее фото">`).join("");$("formTitle").textContent="✏️ Изменить товар";$("cancel").hidden=false;refreshStockBox();window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})};
+
+// ===== Склад аккаунтов для авто-выдачи (только раздел «Рандом») =====
+function refreshStockBox(){
+  const cat=$("category").value,pid=Number($("pid").value||0);
+  $("stockBox").hidden=(cat!=="random");
+  if(cat!=="random")return;
+  $("stockNeedSave").hidden=!!pid;
+  $("stockManage").hidden=!pid;
+  if(pid)loadStock(pid);
+}
+async function loadStock(pid){
+  $("stockCounts").textContent="Загружаем…";
+  try{
+    const r=await api("/api/shop-stock?productId="+pid);const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки склада");
+    $("stockAuto").checked=!!d.auto;$("stockPrice").value=d.priceStars||"";
+    $("stockCounts").textContent=`📦 Доступно: ${d.available.length} · ✅ Продано: ${d.sold.length}`;
+  }catch(e){$("stockCounts").textContent="Ошибка: "+e.message}
+}
+$("category").addEventListener("change",refreshStockBox);
+$("stockSaveCfg").onclick=async()=>{
+  const pid=Number($("pid").value||0);if(!pid)return;
+  $("stockStatus").textContent="Сохраняем…";
+  try{
+    const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:pid,action:"config",auto:$("stockAuto").checked,priceStars:Number($("stockPrice").value||0)})});
+    const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения");
+    $("stockStatus").textContent="Настройки сохранены";loadStock(pid);await load()
+  }catch(e){$("stockStatus").textContent="Ошибка: "+e.message}
+};
+$("stockAddBtn").onclick=async()=>{
+  const pid=Number($("pid").value||0);if(!pid)return;
+  const lines=$("stockLines").value;
+  if(!lines.trim()){$("stockStatus").textContent="Введите хотя бы одну строку.";return}
+  $("stockStatus").textContent="Добавляем…";
+  try{
+    const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:pid,action:"add",lines})});
+    const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка добавления");
+    $("stockLines").value="";$("stockStatus").textContent=`Добавлено: ${d.added}`;loadStock(pid);await load()
+  }catch(e){$("stockStatus").textContent="Ошибка: "+e.message}
+};
+function reset(){["pid","name","description","price"].forEach(id=>$(id).value="");$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent="";refreshStockBox()}
 $("cancel").onclick=reset;
 $("photo").onchange=async e=>{const files=Array.from(e.target.files||[]);if(files.length>7){alert("Можно выбрать не более 7 фото за раз.");e.target.value="";return}if(files.some(f=>!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>3*1024*1024)){alert("Каждое фото должно быть JPG, PNG или WEBP и не больше 3 МБ.");e.target.value="";return}try{imagesData=await Promise.all(files.map(f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})));$("photoPreviews").innerHTML=imagesData.map(src=>`<img src="${src}" alt="Предпросмотр">`).join("")}catch(err){alert("Не удалось прочитать фотографии.");e.target.value="";imagesData=[]}};
-$("save").onclick=async()=>{const payload={id:Number($("pid").value||0),category:$("category").value,name:$("name").value,description:$("description").value,price:$("price").value,quantity:Number($("quantity").value||0),imagesData};$("status").textContent="Сохраняем…";try{const r=await api("/api/shop-products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения");reset();$("status").textContent="Сохранено";await load()}catch(e){$("status").textContent="Ошибка: "+e.message}};
+$("save").onclick=async()=>{const payload={id:Number($("pid").value||0),category:$("category").value,name:$("name").value,description:$("description").value,price:$("price").value,quantity:Number($("quantity").value||0),imagesData};const wasRandom=payload.category==="random";$("status").textContent="Сохраняем…";try{const r=await api("/api/shop-products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения");const savedId=d.product?.id;await load();if(wasRandom&&savedId){$("status").textContent="Сохранено";window.edit(savedId)}else{reset();$("status").textContent="Сохранено"}}catch(e){$("status").textContent="Ошибка: "+e.message}};
 window.removeProduct=async id=>{if(!confirm("Удалить товар?"))return;try{const r=await api("/api/shop-products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",id})});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка удаления");await load()}catch(e){alert(e.message)}};
 // ===== Детали товара + копирование ссылки =====
 const imgsOf=p=>Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]);
@@ -82,9 +143,10 @@ let openedId=null,toastT;
 function toast(t){const el=$("toast");el.textContent=t;el.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("show"),2000)}
 async function copyText(t){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch{}
 try{const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0;top:0";document.body.appendChild(a);a.focus();a.select();const ok=document.execCommand("copy");a.remove();return ok}catch{return false}}
-function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id);
-$("mContent").innerHTML=`${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img class="${i?"":"active"}" src="${esc(imageUrl(im))}" alt="Фото ${i+1}">`).join("")}</div>`:""}</div>`:'<div style="height:140px;display:grid;place-items:center;font-size:56px">🛍️</div>'}<div class="body"><h2>${esc(p.name)}</h2>${p.description?`<p class="desc">${esc(p.description)}</p>`:""}<div class="meta"><span class="price">${esc(p.price||"Цена по запросу")}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><div class="mgr-row"><button class="mgr" id="mgrBtn">💬 Купить — написать менеджеру @${MANAGER_USERNAME}</button><button class="mgr-copy" id="mgrCopy" aria-label="Скопировать ссылку на менеджера" title="Скопировать ссылку на менеджера">📋</button></div><button class="copy" id="copyBtn">🔗 Скопировать ссылку на оффер</button><div class="linkbox">${esc(link)}</div></div>`;
+function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id),isAuto=!!p.auto;
+$("mContent").innerHTML=`${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img class="${i?"":"active"}" src="${esc(imageUrl(im))}" alt="Фото ${i+1}">`).join("")}</div>`:""}</div>`:'<div style="height:140px;display:grid;place-items:center;font-size:56px">🛍️</div>'}<div class="body"><h2>${esc(p.name)}</h2>${p.description?`<p class="desc">${esc(p.description)}</p>`:""}<div class="meta"><span class="price">${isAuto?p.priceStars+" ⭐":esc(p.price||"Цена по запросу")}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div>${isAuto?`<button class="autobuy" id="autoBuyBtn" ${p.quantity>0?"":"disabled"}>${p.quantity>0?`⚡ Купить автоматически — ${p.priceStars} ⭐`:"❌ Нет в наличии"}</button>`:""}<div class="mgr-row"><button class="mgr" id="mgrBtn">💬 ${isAuto?"Написать менеджеру":"Купить — написать менеджеру"} @${MANAGER_USERNAME}</button><button class="mgr-copy" id="mgrCopy" aria-label="Скопировать ссылку на менеджера" title="Скопировать ссылку на менеджера">📋</button></div><button class="copy" id="copyBtn">🔗 Скопировать ссылку на оффер</button><div class="linkbox">${esc(link)}</div></div>`;
 $("copyBtn").onclick=async e=>{const b=e.currentTarget,ok=await copyText(link);b.textContent=ok?"✅ Ссылка скопирована":"Выделите и скопируйте ссылку ниже";b.classList.toggle("ok",ok);if(ok)toast("Ссылка скопирована");setTimeout(()=>{b.textContent="🔗 Скопировать ссылку на оффер";b.classList.remove("ok")},2200)};
+if(isAuto&&p.quantity>0){$("autoBuyBtn").onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Создаём счёт…";try{const r=await api("/api/shop-invoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:p.id})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось создать счёт");if(!tg?.openInvoice)throw Error("Откройте магазин внутри Telegram, чтобы оплатить.");tg.openInvoice(d.invoiceUrl,status=>{if(status==="paid"){toast("Оплата получена! Проверьте личные сообщения от бота.");closeProduct();setTimeout(load,1500)}else{b.disabled=false;b.textContent=`⚡ Купить автоматически — ${p.priceStars} ⭐`;if(status==="failed")toast("Оплата не прошла.")}})}catch(err){b.disabled=false;b.textContent=`⚡ Купить автоматически — ${p.priceStars} ⭐`;toast(err.message)}}}
 $("mgrBtn").onclick=()=>openTgLink(managerChatLink(p,link));
 $("mgrCopy").onclick=async e=>{const b=e.currentTarget,ok=await copyText(MANAGER_LINK);b.textContent=ok?"✅":"📋";b.classList.toggle("ok",ok);toast(ok?"Ссылка на менеджера скопирована":"Скопируйте вручную: "+MANAGER_LINK);setTimeout(()=>{b.textContent="📋";b.classList.remove("ok")},2200)};
 $("mContent").querySelectorAll(".gallery-thumbs img").forEach(t=>t.onclick=()=>{$("mContent").querySelector(".gallery-main").src=t.src;$("mContent").querySelectorAll(".gallery-thumbs img").forEach(x=>x.classList.toggle("active",x===t))});
