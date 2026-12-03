@@ -323,10 +323,11 @@ function user(id) {
 
 // Проверка счёта перед оплатой (общая для своего вебхука и для основного бота)
 function isValidSpinInvoice(userId, currency, amount, payload) {
-  return (
-    currency === "XTR" &&
-    Number(amount) === db.spinPrice &&
-    String(payload || "").startsWith(`spin:${userId}:`)
+  const match = /^spin:(\d+):(?:(\d+):)?([0-9a-f]+)$/.exec(String(payload || ""));
+  return Boolean(
+    match && match[1] === String(userId) && currency === "XTR" &&
+    Number.isSafeInteger(Number(amount)) && Number(amount) > 0 &&
+    (match[2] === undefined || Number(match[2]) === Number(amount))
   );
 }
 
@@ -812,13 +813,13 @@ function publicHistory(params) {
 
 // ---------- Журнал оплат ----------
 
-function logPayment(userId, chargeId) {
+function logPayment(userId, chargeId, amount) {
   if (!Array.isArray(db.payLog)) db.payLog = [];
   db.payLog.push({
     t: Date.now(),
     userId: String(userId),
     chargeId: chargeId || "",
-    amount: db.spinPrice
+    amount: Number.isSafeInteger(Number(amount)) && Number(amount) > 0 ? Number(amount) : 0
   });
 }
 
@@ -1635,7 +1636,7 @@ const server =
           }
 
           d.paidCredits++;
-          logPayment(b.userId, b.chargeId);
+          logPayment(b.userId, b.chargeId, b.amount);
 
           const saved = flushSave();
           dirty = true;
@@ -1771,8 +1772,9 @@ const server =
             return send(res, 429, { error: "Слишком часто. Подождите минуту." });
           }
 
+          const price = db.spinPrice;
           const payload =
-            `spin:${u.id}:${crypto.randomBytes(6).toString("hex")}`;
+            `spin:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
 
           try {
 
@@ -1798,7 +1800,7 @@ const server =
                         "Прокрутка",
 
                       amount:
-                        db.spinPrice
+                        price
                     }
                   ]
                 }
@@ -2524,7 +2526,7 @@ async function handleUpdate(update) {
     );
 
     d.paidCredits++;
-    logPayment(id, sp.telegram_payment_charge_id);
+    logPayment(id, sp.telegram_payment_charge_id, sp.total_amount);
 
     save(true);
     backupSoon();
