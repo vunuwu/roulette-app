@@ -37,7 +37,7 @@ const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "prod
 const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
 const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
-const SPIN_PRICE = 100;
+const SPIN_PRICE_DEFAULT = 100;  // стартовая цена, если админ ещё ни разу её не менял
 const FREE_MS = 24 * 60 * 60 * 1000;
 
 if (!BOT_TOKEN || !WEBHOOK_SECRET) {
@@ -231,6 +231,8 @@ function normalizeDb(x) {
   // Уведомления «бесплатная крутка снова доступна» действуют только для тех, у кого
   // кулдаун закончился ПОСЛЕ этого момента: так при первом запуске никто не получит лавину сообщений.
   if (!Number.isFinite(x.freeNotifyFrom)) { x.freeNotifyFrom = Date.now(); freeNotifyFromNew = true; }
+  // Цену можно менять из админки («🛠 Админ-меню» → «Цена крутки»), без перезапуска сервера.
+  x.spinPrice = Math.max(1, Math.min(100000, Math.floor(Number(x.spinPrice) || SPIN_PRICE_DEFAULT)));
   return x;
 }
 
@@ -323,7 +325,7 @@ function user(id) {
 function isValidSpinInvoice(userId, currency, amount, payload) {
   return (
     currency === "XTR" &&
-    Number(amount) === SPIN_PRICE &&
+    Number(amount) === db.spinPrice &&
     String(payload || "").startsWith(`spin:${userId}:`)
   );
 }
@@ -816,7 +818,7 @@ function logPayment(userId, chargeId) {
     t: Date.now(),
     userId: String(userId),
     chargeId: chargeId || "",
-    amount: SPIN_PRICE
+    amount: db.spinPrice
   });
 }
 
@@ -995,7 +997,7 @@ function computeStats() {
       wins: totalWins,
       winRate: spins.length ? totalWins / spins.length : 0,
       payments: totalPayments,
-      stars: totalPayments * SPIN_PRICE,
+      stars: db.payLog.reduce((a, p) => a + (Number(p.amount) || 0), 0),
       paidUnused,
       bonusOutstanding: bonusOut,
       grantsTotal: db.grants.reduce((a, g) => a + (g.count > 0 ? g.count : 0), 0),
@@ -1796,7 +1798,7 @@ const server =
                         "Прокрутка",
 
                       amount:
-                        SPIN_PRICE
+                        db.spinPrice
                     }
                   ]
                 }
@@ -2037,9 +2039,33 @@ const server =
                 user(u.id).bonusSpins || 0,
 
               paidCredits:
-                user(u.id).paidCredits || 0
+                user(u.id).paidCredits || 0,
+
+              spinPrice:
+                db.spinPrice
             }
           );
+        }
+
+        // ---------- Админ: изменить цену платной крутки ----------
+
+        if (req.method === "POST" && url === "/api/admin/spin-price") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+
+          const b = await readBody(req);
+          const price = Math.floor(Number(b.price));
+
+          if (!(price >= 1) || price > 100000) {
+            return send(res, 400, { error: "Цена должна быть от 1 до 100000 ⭐." });
+          }
+
+          db.spinPrice = price;
+          save(true);
+          backupSoon();
+
+          return send(res, 200, { ok: true, spinPrice: db.spinPrice });
         }
 
         // ---------- Админ: история круток ----------
