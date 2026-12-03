@@ -138,7 +138,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 
   <div class="spin-caption">Зимний сезон</div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <div class="sub">Одна прокрутка — 100 ⭐ Telegram Stars</div>
+  <div class="sub">Одна прокрутка — <span id="priceSub">100</span> ⭐ Telegram Stars</div>
 
   <div class="reel-wrap">
     <div class="reel-frame photo-reel">
@@ -165,7 +165,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
   </section>
 
   <div class="sub" style="margin-top:14px;font-size:11px">
-    Оплата проходит через Telegram Stars. Стоимость одной прокрутки — 100 ⭐
+    Оплата проходит через Telegram Stars. Стоимость одной прокрутки — <span id="priceRules">100</span> ⭐
   </div>
 </main>
 
@@ -195,6 +195,14 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
     <div class="sheet-head">
       <h2 id="adminTitle">🛠 История круток</h2>
       <button class="tab-btn" data-close>✕ Закрыть</button>
+    </div>
+    <div class="grant">
+      <h3>💲 Цена крутки</h3>
+      <div class="grant-form">
+        <input id="priceInput" type="number" min="1" max="100000" step="1" aria-label="Цена крутки в Stars">
+        <button class="tab-btn" id="priceSaveButton">Сохранить</button>
+      </div>
+      <div id="priceStatus" aria-live="polite"></div>
     </div>
     <div class="grant">
       <h3>🎁 Выдать крутки</h3>
@@ -332,9 +340,15 @@ function setBusy(busy, label) {
   updateFreeButton();
 }
 
+function setSpinLabel() {
+  if (typeof spinButton !== "undefined" && spinButton && !spinButton.disabled) {
+    spinButton.textContent = spinLabel();
+  }
+}
+
 function spinLabel() {
   if (paidSpins > 0) return "Крутить оплаченную (" + paidSpins + ")";
-  return awaitingPayment ? "Проверить оплату" : "Крутить за 100 ⭐";
+  return awaitingPayment ? "Проверить оплату" : "Крутить за " + spinPrice + " ⭐";
 }
 
 function showError(message) {
@@ -481,7 +495,7 @@ spinButton.addEventListener("click", async () => {
       tg.HapticFeedback.notificationOccurred("success");
     }
 
-    cooldownBox.textContent = "Прокрутка оплачена · 100 ⭐";
+    cooldownBox.textContent = "Прокрутка оплачена · " + spinPrice + " ⭐";
   } catch (error) {
     showError(error.message || "Что-то пошло не так.");
   } finally {
@@ -492,6 +506,18 @@ spinButton.addEventListener("click", async () => {
 
 const FREE_MS = 24 * 60 * 60 * 1000;
 let freeServerMode = false;
+
+let spinPrice = 100; // актуальное значение подтягивается с сервера, это только значение по умолчанию до первой загрузки
+
+function applySpinPrice(price) {
+  if (!(Number(price) > 0)) return;
+  spinPrice = Number(price);
+  document.getElementById("priceSub").textContent = spinPrice;
+  document.getElementById("priceRules").textContent = spinPrice;
+  const priceInput = document.getElementById("priceInput");
+  if (priceInput && document.activeElement !== priceInput) priceInput.value = spinPrice;
+  setSpinLabel();
+}
 
 async function loadFreeStatus() {
   freeServerMode = false;
@@ -512,6 +538,7 @@ async function loadFreeStatus() {
         paidSpins = Number(data.paidCredits || 0);
         if (paidSpins > 0) awaitingPayment = false;
       }
+      if (response.ok) applySpinPrice(data.spinPrice);
     }
   } catch {}
 
@@ -817,6 +844,43 @@ function showAlert(message) {
 
 const grantTarget = document.getElementById("grantTarget");
 const grantCount = document.getElementById("grantCount");
+const priceInput = document.getElementById("priceInput");
+const priceSaveButton = document.getElementById("priceSaveButton");
+const priceStatus = document.getElementById("priceStatus");
+
+priceSaveButton.addEventListener("click", async () => {
+  const price = Math.floor(Number(priceInput.value));
+
+  if (!(price >= 1) || price > 100000) {
+    priceStatus.textContent = "Введите целое число от 1 до 100000.";
+    return;
+  }
+
+  priceSaveButton.disabled = true;
+  priceStatus.textContent = "Сохраняем…";
+
+  try {
+    const response = await apiFetch("/api/admin/spin-price", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Telegram-Init-Data": initData()
+      },
+      body: JSON.stringify({ price })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Не удалось сохранить цену.");
+
+    applySpinPrice(data.spinPrice);
+    priceStatus.textContent = "Сохранено: " + data.spinPrice + " ⭐";
+  } catch (error) {
+    priceStatus.textContent = error.message;
+  } finally {
+    priceSaveButton.disabled = false;
+  }
+});
+
 const grantButton = document.getElementById("grantButton");
 const grantStatus = document.getElementById("grantStatus");
 const grantLog = document.getElementById("grantLog");
