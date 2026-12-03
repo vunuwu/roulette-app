@@ -346,7 +346,7 @@ function isValidAccInvoice(userId, currency, amount, payload) {
     currency === "XTR" &&
     String(acc.userId) === String(userId) &&
     Number(amount) === acc.price &&
-    Boolean(st && st.auto && Number(st.priceStars) === acc.price);
+    Boolean(st && st.auto && acc.price > 0);
   if (!ok) return { ok: false, acc };
   if (stockAvailable(acc.productId) <= 0) {
     return { ok: false, acc, reason: "sold_out" };
@@ -361,14 +361,23 @@ function escTg(v) {
 
 // Выдаёт купленный аккаунт после оплаты, либо возвращает звёзды, если товар
 // успели раскупить (двое одновременно оплачивали последний экземпляр).
+const deliveryInFlight = new Map();
 async function deliverAccPurchase(acc, from, chargeId) {
+  if (deliveryInFlight.has(chargeId)) return deliveryInFlight.get(chargeId);
+  const task = deliverAccPurchaseOnce(acc, from, chargeId);
+  deliveryInFlight.set(chargeId, task);
+  try { return await task; } finally { deliveryInFlight.delete(chargeId); }
+}
+
+async function deliverAccPurchaseOnce(acc, from, chargeId) {
   const st = stockOf(acc.productId);
 
   // Тот же платёж уже обработан (Telegram иногда повторяет update) — не выдаём дважды.
-  if (st.processedCharges.includes(chargeId)) return;
+  let item = st.items.find(it => it.chargeId === chargeId && it.deliveryPending);
+  if (st.processedCharges.includes(chargeId) && !item) return;
 
   const product = shopDb.products.find(p => String(p.id) === acc.productId);
-  const item = st.items.find(it => it.status === "available");
+  if (!item) item = st.items.find(it => it.status === "available");
 
   if (!item) {
     st.processedCharges.push(chargeId);
@@ -407,7 +416,8 @@ async function deliverAccPurchase(acc, from, chargeId) {
   item.soldToName = from.username ? `@${from.username}` : (from.first_name || "");
   item.soldAt = Date.now();
   item.chargeId = chargeId;
-  st.processedCharges.push(chargeId);
+  item.deliveryPending = true;
+  if (!st.processedCharges.includes(chargeId)) st.processedCharges.push(chargeId);
   saveShopStock();
 
   const name = product?.name || "аккаунт";
@@ -427,6 +437,11 @@ async function deliverAccPurchase(acc, from, chargeId) {
     console.error("deliverAccPurchase: не удалось отправить покупателю", from.id, e.message);
   }
 
+  if (deliveredToBuyer) {
+    item.deliveryPending = false;
+    saveShopStock();
+  }
+
   if (ADMIN_ID) {
     tgApi("sendMessage", {
       chat_id: ADMIN_ID,
@@ -437,6 +452,7 @@ async function deliverAccPurchase(acc, from, chargeId) {
       parse_mode: "HTML"
     }).catch(() => {});
   }
+  if (!deliveredToBuyer) throw new Error("delivery message failed");
 }
 
 // ---------- История круток ----------
@@ -1532,16 +1548,10 @@ const server =
           const update =
             await readBody(req);
 
+          // Telegram повторит update при ошибке доставки.
+          await handleUpdate(update);
           res.writeHead(200);
           res.end("ok");
-
-          handleUpdate(update)
-            .catch(e =>
-              console.error(
-                "update error",
-                e.message
-              )
-            );
 
           return;
         }
@@ -2236,11 +2246,13 @@ const server =
           const st = stockOf(productId);
 
           if (b.action === "config") {
-            st.auto = Boolean(b.auto);
-            st.priceStars = Math.max(0, Math.min(1000000, Math.floor(Number(b.priceStars) || 0)));
-            if (st.auto && st.priceStars <= 0) {
-              return send(res, 400, { error: "Укажите цену в Stars для авто-выдачи." });
+            const auto = Boolean(b.auto);
+            const price = Number(b.priceStars);
+            if (!Number.isSafeInteger(price) || price < 0 || price > 1000000 || (auto && price === 0)) {
+              return send(res, 400, { error: "Укажите целую цену от 1 до 1000000 Stars для авто-выдачи." });
             }
+            st.auto = auto;
+            st.priceStars = price;
             saveShopStock();
             return send(res, 200, { ok: true, auto: st.auto, priceStars: st.priceStars });
           }
