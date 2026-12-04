@@ -429,6 +429,7 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
       chat_id: from.id,
       text:
         `✅ Оплата получена! Ваш товар «${escTg(name)}»:\n\n<code>${escTg(item.cred)}</code>\n\n` +
+        (product?.withEmail ? escTg(product.emailNotice || "📹 Перед входом на аккаунт начните видеозапись.\nЕсли пароль Epic Games не подходит, попробуйте сбросить его через почту аккаунта.") + "\n\n" : "") +
         "Сохраните данные сразу — это сообщение больше нигде не продублируется. " +
         "Если что-то не подходит, напишите менеджеру @honestitg.",
       parse_mode: "HTML"
@@ -447,7 +448,7 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
     tgApi("sendMessage", {
       chat_id: ADMIN_ID,
       text:
-        `🎲 Продан рандом-аккаунт «${escTg(name)}» пользователю ${from.id}${item.soldToName ? " (" + escTg(item.soldToName) + ")" : ""}.\n` +
+        `🔑 Продан аккаунт «${escTg(name)}» пользователю ${from.id}${item.soldToName ? " (" + escTg(item.soldToName) + ")" : ""}.\n` +
         `Осталось на складе: ${stockAvailable(acc.productId)}.` +
         (deliveredToBuyer ? "" : `\n⚠️ Покупателю не удалось отправить данные в личку (заблокировал бота?). Данные: <code>${escTg(item.cred)}</code>`),
       parse_mode: "HTML"
@@ -2414,11 +2415,13 @@ const server =
           product.description = description;
           product.price = price;
           product.quantity = quantity;
+          if (typeof b.withEmail === "boolean") product.withEmail = b.withEmail;
+          if (typeof b.emailNotice === "string") product.emailNotice = b.emailNotice.trim().slice(0, 1000);
           // Раздел магазина: "stock" — в наличии, "random" — рандом-аккаунты.
           // Если клиент раздел не прислал (старая версия страницы), сохраняем прежний.
-          product.category = b.category === "random" ? "random"
+          product.category = b.category === "full" ? "full" : b.category === "random" ? "random"
             : b.category === "stock" ? "stock"
-            : (product.category === "random" ? "random" : "stock");
+            : (["random", "full"].includes(product.category) ? product.category : "stock");
           product.active = true;
           product.updatedAt = Date.now();
 
