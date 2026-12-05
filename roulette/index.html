@@ -46,8 +46,17 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 #freeSpin{background:rgba(190,225,255,.05);color:var(--gold);border:1.5px solid #7fbfee;margin-bottom:10px;font-size:15px}
 #freeSpin:not(:disabled):active{transform:scale(.985);filter:brightness(.96)}
 #freeSpin:disabled{opacity:.55;cursor:default}
-#result{min-height:48px;margin-top:14px;font-size:15px;font-weight:600;color:#e3f1ff}
+#result{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:13px;background:rgba(17,35,59,.85);font-size:15px;font-weight:600;color:#e3f1ff}
+#result:empty{display:none}
 #cooldown{display:inline-block;color:var(--mute);font-size:12px;margin-top:2px;padding:6px 12px;border:1px solid var(--line);border-radius:30px;background:rgba(190,225,255,.04)}
+#cooldown:empty{display:none}
+.spin-actions{padding:16px;border:1px solid var(--line);border-radius:18px;background:rgba(17,35,59,.8);text-align:left}
+.spin-actions h2{margin:0 0 4px;font-size:16px}
+.spin-actions p{margin:0 0 12px;color:var(--mute);font-size:12px}
+.spin-actions .paid-note{margin:12px 0 7px}
+.navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
+.navigation .menu-btn,.navigation a{display:flex;align-items:center;justify-content:center;min-height:48px;margin:0;padding:10px;color:var(--ink);font-size:13px;text-align:center;text-decoration:none;background:rgba(190,225,255,.08);border:1px solid var(--line);border-radius:12px}
+.navigation #adminButton{grid-column:1/-1}
 .ticker{display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 13px;text-align:left;cursor:pointer;border:1.5px solid #7fbfee;border-radius:14px;background:linear-gradient(145deg,rgba(36,80,127,.55),rgba(17,35,59,.85));box-shadow:0 0 16px rgba(74,168,234,.28),inset 0 1px 0 rgba(255,255,255,.08);min-height:44px}
 .ticker[hidden]{display:none}
 .ticker:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
@@ -138,7 +147,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 
   <div class="spin-caption">Зимний сезон</div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <div class="sub">Одна прокрутка — <span id="priceSub">100</span> ⭐ Telegram Stars</div>
+  <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">100</span> ⭐</div>
 
   <div class="reel-wrap">
     <div class="reel-frame photo-reel">
@@ -148,20 +157,24 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
     <div class="pointer"></div>
   </div>
 
-  <button id="giftSpin" hidden></button>
-  <button id="freeSpin" disabled>🎁 Бесплатная прокрутка</button>
-  <button id="spin">Крутить за 100 ⭐</button>
-
-  <div style="margin:18px 0 12px">
-    <a href="shop.html" class="tab-btn" style="display:block;width:auto;text-align:center;text-decoration:none;color:var(--ink)">🛒 Наличие магазина</a>
+  <div class="spin-actions">
+    <h2>Выбери прокрутку</h2>
+    <p>Бесплатная доступна раз в 24 часа.</p>
+    <button id="giftSpin" hidden></button>
+    <button id="freeSpin" disabled>🎁 Бесплатная прокрутка</button>
+    <p class="paid-note">Платная прокрутка · оплата через Telegram Stars</p>
+    <button id="spin">Крутить за 100 ⭐</button>
   </div>
 
   <section class="tab-panel active" id="roulettePanel">
     <div id="result" aria-live="polite"></div>
     <div id="cooldown"></div>
-    <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
-    <button id="historyButton" class="menu-btn">📜 История круток</button>
-    <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
+    <nav class="navigation" aria-label="Разделы рулетки">
+      <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
+      <button id="historyButton" class="menu-btn">📜 История круток</button>
+      <a href="shop.html">🛒 Магазин</a>
+      <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
+    </nav>
   </section>
 
   <div class="sub" style="margin-top:14px;font-size:11px">
