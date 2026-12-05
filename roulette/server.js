@@ -1185,6 +1185,7 @@ async function doBackup(force) {
       }
     } catch (e) {
       console.error("pin backup error:", e.message);
+      throw new Error("Не удалось закрепить резервную копию: " + e.message);
     }
 
     backupState.at = Date.now();
