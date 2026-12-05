@@ -81,7 +81,7 @@ const FREE_PRIZES = [
   {
     name: "Пусто",
     desc: "В этот раз ничего не выпало",
-    chance: 90.74,
+    chance: 95.37,
     imageIndex: 0
   },
   {
@@ -93,19 +93,19 @@ const FREE_PRIZES = [
   {
     name: "10–20 скинов",
     desc: "без доступа к почте",
-    chance: 8.11,
+    chance: 4.05,
     imageIndex: 2
   },
   {
     name: "20–50 скинов",
     desc: "без доступа к почте",
-    chance: 0.75,
+    chance: 0.38,
     imageIndex: 3
   },
   {
     name: "100–150 скинов",
     desc: "без доступа к почте",
-    chance: 0.4,
+    chance: 0.2,
     imageIndex: 4
   },
   {
@@ -124,9 +124,10 @@ const FREE_PRIZES = [
 
 // Платные крутки. Сумма шансов: 100.
 const PAID_CHANCES = {
-  "Пусто": 88.38,
-  "10–20 скинов": 9,
-  "20–50 скинов": 2.22
+  "Пусто": 87.38,
+  "10–20 скинов": 10,
+  "20–50 скинов": 2.22,
+  "100–150 скинов": 0.4
 };
 const PAID_PRIZES = FREE_PRIZES.map(p => ({
   ...p,
