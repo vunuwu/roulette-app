@@ -61,6 +61,8 @@ label{display:block;font-size:13px;font-weight:700;margin:11px 0}input,textarea,
 .category-help{background:linear-gradient(110deg,rgba(34,77,99,.82),rgba(17,35,59,.85));border-color:rgba(150,220,225,.25)}
 @media(prefers-reduced-motion:reduce){.holiday-lights span,.products.tab-changing,.category-help.tab-changing{animation:none}.card.clickable,.shop-tab{transition:none}}
 @media(max-width:420px){.shop-tabs{gap:5px}.shop-tab{padding:10px 4px;font-size:12px}.top h1{font-size:25px}}
+
+.announcement{position:relative;text-align:left;margin:0 0 16px;padding:15px 46px 15px 16px;border:1px solid rgba(166,220,255,.4);border-radius:16px;background:linear-gradient(135deg,rgba(38,94,139,.96),rgba(17,35,59,.97));box-shadow:0 8px 24px rgba(0,8,24,.3);color:#eef6ff}.announcement strong{display:block;margin-bottom:6px;color:#c9eaff}.announcement p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.announcement button{position:absolute;top:8px;right:8px;width:34px;height:34px;padding:0;border:1px solid rgba(190,225,255,.25);border-radius:10px;background:rgba(10,25,44,.55);color:#fff;font-size:18px;cursor:pointer}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <div class="top"><div><div class="top-left"><a class="back" href="/">← К рулетке</a><span class="muted">honestiTG</span></div><div class="holiday-greeting">🎄 Новогоднее настроение</div><h1>🛒 Магазин</h1><div class="muted">Выберите раздел и откройте товар, чтобы узнать подробности</div></div></div>
@@ -214,5 +216,26 @@ load();
 </script>
 <script>
 (()=>{const c=document.getElementById("snow");if(!c||matchMedia("(prefers-reduced-motion:reduce)").matches)return;const x=c.getContext("2d");let w,h,d=Math.min(devicePixelRatio||1,2),flakes=[];function resize(){w=innerWidth;h=innerHeight;c.width=w*d;c.height=h*d;x.setTransform(d,0,0,d,0,0);if(!flakes.length)for(let i=0;i<65;i++)flakes.push({x:Math.random()*w,y:Math.random()*h,r:.7+Math.random()*2,s:.35+Math.random()*.8,p:Math.random()*6.28})}resize();addEventListener("resize",resize);function draw(){x.clearRect(0,0,w,h);for(const f of flakes){f.y+=f.s;f.p+=.01;f.x+=Math.sin(f.p)*.25;if(f.y>h+5){f.y=-5;f.x=Math.random()*w}x.beginPath();x.arc(f.x,f.y,f.r,0,Math.PI*2);x.fillStyle="rgba(235,246,255,.72)";x.fill()}requestAnimationFrame(draw)}draw()})();
+</script>
+
+<script>
+(async()=>{
+  const tg=window.Telegram?.WebApp;
+  if(!tg?.initData)return;
+  try{
+    const response=await fetch('/api/announcement',{headers:{'X-Telegram-Init-Data':tg.initData}});
+    if(!response.ok)return;
+    const item=(await response.json()).announcement;
+    if(!item || typeof item.id!=='string' || typeof item.text!=='string')return;
+    const key='honesti-announcement-dismissed';
+    try{if(localStorage.getItem(key)===item.id)return}catch{}
+    const box=document.createElement('section');box.className='announcement';box.setAttribute('aria-label','Объявление');
+    const title=document.createElement('strong');title.textContent='📣 Объявление';
+    const content=document.createElement('p');content.textContent=item.text;
+    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Закрыть объявление');
+    close.onclick=()=>{try{localStorage.setItem(key,item.id)}catch{}box.remove()};
+    box.append(title,content,close);document.querySelector('main').prepend(box);
+  }catch{}
+})();
 </script>
 </body></html>
