@@ -1792,6 +1792,28 @@ const server =
             return send(res, 200, computeStats());
           }
 
+          // Получатели рассылки: пользователи бота и рулетки, без повторов.
+          if (req.method === "GET" && url === "/internal/broadcast-users") {
+            const ids = [...new Set([...Object.keys(db.bot.users), ...Object.keys(db.users)])]
+              .filter(id => /^[1-9]\d{0,19}$/.test(id));
+            return send(res, 200, { users: ids });
+          }
+
+          if (req.method === "POST" && url === "/internal/announcement") {
+            if (backupBlocked) return send(res, 503, { error: "storage not ready" });
+            const b = await readBody(req);
+            const text = typeof b.text === "string" ? b.text.trim() : "";
+            if (!text || text.length > 4096) return send(res, 400, { error: "invalid text" });
+            const previous = db.announcement;
+            db.announcement = { id: crypto.randomBytes(12).toString("hex"), text, at: Date.now() };
+            if (!save(true)) {
+              db.announcement = previous;
+              return send(res, 500, { error: "save failed" });
+            }
+            backupSoon(30000);
+            return send(res, 200, { ok: true });
+          }
+
           // события бота (старт, проверка шкафчика, открытие магазина...)
           if (req.method === "POST" && url === "/internal/track") {
             const r = trackBotEvent(await readBody(req));
@@ -2259,6 +2281,11 @@ const server =
         }
 
         // ---------- Каталог магазина ----------
+
+        if (url === "/api/announcement" && req.method === "GET") {
+          if (!authUser(req, res)) return;
+          return send(res, 200, { announcement: db.announcement || null });
+        }
 
         if (url === "/api/shop-products" && req.method === "GET") {
           const u = authUser(req, res);
