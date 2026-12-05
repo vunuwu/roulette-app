@@ -22,7 +22,7 @@ body{
   color:var(--ink);font:400 15px/1.45 "Bricolage Grotesque",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
   background:radial-gradient(ellipse at 50% 0%,#24507f 0%,#12294a 40%,var(--bg) 78%);
 }
-#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
 main{position:relative;z-index:1;isolation:isolate;max-width:420px;width:100%;padding:28px 18px 42px;text-align:center;overflow:hidden}
 main:before,main:after{content:"";position:absolute;z-index:-1;width:170px;height:170px;opacity:.22;pointer-events:none;background:radial-gradient(ellipse at center,#7cc4ff 0 8%,transparent 9%);filter:blur(26px)}
 main:before{top:130px;left:-90px}
@@ -1309,9 +1309,11 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
 (function(){
   const c = document.getElementById("snow");
 
-  if (!c || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+  if (!c) return;
+  const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
   const x = c.getContext("2d");
+  if (!x) return;
   const d = Math.min(devicePixelRatio || 1, 2);
   const f = [];
   let w, h;
@@ -1325,7 +1327,7 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
   }
 
   rs();
-  addEventListener("resize", rs);
+  addEventListener("resize", () => { rs(); if (reducedMotion) t(); });
 
   for (let i = 0; i < 55; i++) {
     f.push({
@@ -1356,7 +1358,7 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
       x.fill();
     }
 
-    requestAnimationFrame(t);
+    if (!reducedMotion) requestAnimationFrame(t);
   }
 
   t();
