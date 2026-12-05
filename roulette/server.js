@@ -34,6 +34,9 @@ const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-d
 // не попадают ни в один публичный ответ API, видны только через admin-эндпоинты.
 const SHOP_STOCK_FILE = process.env.SHOP_STOCK_FILE || path.join(DATA_DIR, "shop-stock-data.json");
 const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
+const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "";
+const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || "";
+const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || "";
 const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
 const SHOP_CHANNEL_ID = String(process.env.SHOP_CHANNEL_ID || "@honestistore");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
@@ -1476,6 +1479,31 @@ const MIME = {
     "image/webp"
 };
 
+async function uploadShopImage(bytes, mime) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(CLOUDINARY_CLOUD_NAME) || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET) {
+    throw new Error("Cloudinary не настроен: проверьте переменные окружения на сервере.");
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = "honesti-shop";
+  const signature = crypto.createHash("sha1")
+    .update(`folder=${folder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`)
+    .digest("hex");
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type: mime }), "photo");
+  form.append("api_key", CLOUDINARY_API_KEY);
+  form.append("timestamp", String(timestamp));
+  form.append("folder", folder);
+  form.append("signature", signature);
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+    method: "POST", body: form, signal: AbortSignal.timeout(30000)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || typeof result.secure_url !== "string" || !result.secure_url.startsWith("https://res.cloudinary.com/")) {
+    throw new Error("Не удалось загрузить фото в Cloudinary. Проверьте настройки и попробуйте снова.");
+  }
+  return result.secure_url;
+}
+
 function serveStatic(req, res) {
   let p;
   try {
@@ -2406,11 +2434,11 @@ const server =
           const quantity = Math.max(0, Math.min(1000000, Math.floor(Number(b.quantity) || 0)));
           if (!name) return send(res, 400, { error: "Укажите название товара." });
 
-          let product = shopDb.products.find(p => Number(p.id) === Number(b.id));
+          const existingProduct = shopDb.products.find(p => Number(p.id) === Number(b.id));
+          let product = existingProduct ? { ...existingProduct } : null;
           const oldQuantity = product && product.active !== false ? Number(product.quantity) || 0 : 0;
           if (!product) {
             product = { id: Date.now() + crypto.randomInt(1, 1000), image: "", createdAt: Date.now() };
-            shopDb.products.push(product);
           }
           product.name = name;
           product.description = description;
@@ -2434,18 +2462,21 @@ const server =
             return send(res, 400, { error: "Можно загрузить не более 7 фотографий." });
           }
           if (incomingImages.length) {
-            const savedImages = [];
-            fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
+            const decodedImages = [];
             for (const imageData of incomingImages) {
               if (typeof imageData !== "string") return send(res, 400, { error: "Некорректное фото." });
               const match = imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
               if (!match) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
-              const ext = match[1] === "jpeg" ? "jpg" : match[1];
               const bytes = Buffer.from(match[2], "base64");
               if (!bytes.length || bytes.length > 3 * 1024 * 1024) return send(res, 400, { error: "Каждое фото — максимум 3 МБ." });
-              const filename = `${product.id}-${crypto.randomBytes(5).toString("hex")}.${ext}`;
-              fs.writeFileSync(path.join(SHOP_IMAGES_DIR, filename), bytes);
-              savedImages.push(`/product-images/${filename}`);
+              decodedImages.push({ bytes, mime: `image/${match[1]}` });
+            }
+            const savedImages = [];
+            try {
+              for (const img of decodedImages) savedImages.push(await uploadShopImage(img.bytes, img.mime));
+            } catch (e) {
+              console.error("Cloudinary upload failed:", e.message);
+              return send(res, 502, { error: "Не удалось загрузить фотографии в Cloudinary. Проверьте настройки и попробуйте снова." });
             }
             product.images = savedImages;
             product.image = savedImages[0]; // совместимость со старой версией каталога
@@ -2453,6 +2484,8 @@ const server =
             product.images = [product.image];
           }
 
+          if (existingProduct) Object.assign(existingProduct, product);
+          else shopDb.products.push(product);
           saveShop();
           const autoStock = shopStock[String(product.id)];
           if (!(autoStock && autoStock.auto) && quantity > oldQuantity) {
