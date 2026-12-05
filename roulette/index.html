@@ -141,6 +141,8 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 #userMore{display:block;margin:12px auto 0}
 @media(max-width:360px){main{padding-left:15px;padding-right:15px}.reel-wrap{max-width:100%}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+.announcement{position:relative;text-align:left;margin:0 0 16px;padding:15px 46px 15px 16px;border:1px solid rgba(166,220,255,.4);border-radius:16px;background:linear-gradient(135deg,rgba(38,94,139,.96),rgba(17,35,59,.97));box-shadow:0 8px 24px rgba(0,8,24,.3);color:#eef6ff}.announcement strong{display:block;margin-bottom:6px;color:#c9eaff}.announcement p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.announcement button{position:absolute;top:8px;right:8px;width:34px;height:34px;padding:0;border:1px solid rgba(190,225,255,.25);border-radius:10px;background:rgba(10,25,44,.55);color:#fff;font-size:18px;cursor:pointer}
 </style>
 </head>
 
@@ -1361,5 +1363,26 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
 })();
 </script>
 
+
+<script>
+(async()=>{
+  const tg=window.Telegram?.WebApp;
+  if(!tg?.initData)return;
+  try{
+    const response=await fetch('/api/announcement',{headers:{'X-Telegram-Init-Data':tg.initData}});
+    if(!response.ok)return;
+    const item=(await response.json()).announcement;
+    if(!item || typeof item.id!=='string' || typeof item.text!=='string')return;
+    const key='honesti-announcement-dismissed';
+    try{if(localStorage.getItem(key)===item.id)return}catch{}
+    const box=document.createElement('section');box.className='announcement';box.setAttribute('aria-label','Объявление');
+    const title=document.createElement('strong');title.textContent='📣 Объявление';
+    const content=document.createElement('p');content.textContent=item.text;
+    const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Закрыть объявление');
+    close.onclick=()=>{try{localStorage.setItem(key,item.id)}catch{}box.remove()};
+    box.append(title,content,close);document.querySelector('main').prepend(box);
+  }catch{}
+})();
+</script>
 </body>
 </html>
