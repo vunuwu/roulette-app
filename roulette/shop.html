@@ -119,13 +119,18 @@ h1,h2,h3,button{letter-spacing:-.025em}
 .reviews-panel{margin:0 0 16px;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(135deg,rgba(25,75,79,.96),rgba(12,38,54,.97));box-shadow:0 12px 28px rgba(0,13,26,.22)}
 .reviews-panel summary,#reviewAdmin summary{cursor:pointer;font-weight:800;color:#e8f9f4}.reviews-panel summary span{font-size:12px;color:#bce2dc;font-weight:600}
 .review-item{padding:13px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.review-item strong{display:block;color:#edfafa}.review-item p{white-space:pre-wrap;margin:6px 0;color:#d6e9e9}.review-meta{font-size:12px;color:#b1d2d3}.review-stars{color:#f7d88f}.review-item button,#reviewInviteCopy,#reviewsRefresh{margin-top:8px;font-size:12px;padding:9px 12px}
+.admin-launch{width:100%;margin:0 0 15px;background:linear-gradient(110deg,#267e87,#46aba8)}
+.admin-overlay{position:fixed;inset:0;z-index:55;overflow-y:auto;padding:calc(14px + env(safe-area-inset-top,0px)) 12px calc(24px + env(safe-area-inset-bottom,0px));background:rgba(2,13,23,.93)}
+.admin-inner{max-width:700px;margin:auto}.admin-header{display:flex;align-items:center;justify-content:space-between;gap:10px}.admin-header h2{margin:0}.admin-nav{display:flex;flex-wrap:wrap;gap:8px;margin:15px 0}.admin-nav button{flex:1 1 120px;background:#204d5a}.admin-nav button.active{background:linear-gradient(110deg,#267e87,#46aba8)}.admin-overlay .admin{margin-top:0}.admin-overlay .stockbox label:not(:has(input[type=checkbox])){display:block}.admin-overlay .stockbox label input:not([type=checkbox]){width:100%}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <div class="top"><div><div class="top-left"><a class="back" href="/">← К рулетке</a><span class="muted">honestiTG</span></div><div class="holiday-greeting">🎄 Новогоднее настроение</div><h1>🛒 Магазин</h1><div class="muted">Выберите раздел и откройте товар, чтобы узнать подробности</div></div></div>
+<button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
 <div id="categoryHelp" class="category-help">Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности.</div>
 <details class="reviews-panel" id="reviewsPanel"><summary>⭐ Отзывы покупателей <span id="reviewsSummary"></span></summary><div id="reviewsList" aria-live="polite">Загружаем отзывы…</div><button type="button" id="reviewsRefresh">Обновить отзывы</button></details>
 <div id="products" class="products"><div class="empty">Загружаем каталог…</div></div>
+<div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button></div>
 <section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
 <section id="reviewAdmin" class="admin" hidden><div id="reviewInviteControls"><h2>💬 Ссылка для отзыва</h2><p class="muted">Создайте ссылку для покупателя и отправьте её ему лично. Ссылка работает один раз и только для указанного Telegram ID.</p><label>Telegram ID покупателя<input id="reviewUser" inputmode="numeric" placeholder="Например, 123456789"></label><label>Название товара<input id="reviewProduct" maxlength="120" placeholder="Что купил покупатель"></label><button type="button" id="reviewInvite">Создать ссылку</button><div id="reviewInviteStatus" class="status" aria-live="polite"></div><input id="reviewInviteLink" readonly hidden aria-label="Ссылка для отзыва"><button type="button" id="reviewInviteCopy" hidden>Скопировать ссылку</button></div><details id="reviewModerationControls"><summary>Управление отзывами</summary><div id="reviewModeration"></div></details></section>
 <section id="admin" class="admin" hidden><div id="productEditor"><details><summary>📁 Управление разделами</summary><label>Название раздела<input id="newCategoryName" maxlength="40" placeholder="Например, Подписки"></label><label>Иконка (эмодзи)<input id="newCategoryIcon" maxlength="16" placeholder="🛍️"></label><label>Подпись под названием<input id="newCategorySubtitle" maxlength="60" placeholder="Необязательно"></label><button type="button" id="addCategory">Добавить раздел</button><div id="categoryStatus" class="status"></div><div id="customCategories"></div></details><h2 id="formTitle" style="margin:12px 0">➕ Добавить товар</h2><input id="pid" type="hidden">
@@ -143,7 +148,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
   <label><input type="checkbox" id="stockAuto"> Принимать Stars и выдавать данные автоматически</label>
   <label>Цена в Stars<input id="stockPrice" type="number" min="1" max="1000000" step="1" placeholder="Например, 100"></label><button type="button" id="stockConfigSave">Сохранить настройки Stars</button>
   <div class="muted" style="font-size:12px">Сохраните настройки Stars кнопкой выше. Затем добавьте данные на склад.</div>
-  <div id="stockNeedSave" class="muted" style="font-size:13px" hidden>Сначала сохраните товар — после этого можно добавить данные на склад.</div>
+  <div id="stockNeedSave" class="muted" style="font-size:13px" hidden>Настройки и данные можно заполнить сразу. Они сохранятся вместе с товаром.</div>
   <div id="stockManage" hidden>
     <div class="counts" id="stockCounts"></div>
     <div class="muted" style="font-size:12px">Доступные данные на складе — удалите старые и добавьте новые, чтобы заменить их.</div>
@@ -152,8 +157,10 @@ h1,h2,h3,button{letter-spacing:-.025em}
     <div id="bulkAccounts"><label>Добавить аккаунты на склад — по одному в строке (например, login:password)<textarea id="stockLines" rows="4" placeholder="login1:pass1&#10;login2:pass2"></textarea></label><button type="button" id="stockAddBtn">➕ Добавить на склад</button></div>
     <div id="stockStatus" class="status"></div>
   </div>
+  <button type="button" id="quickPublish" style="width:100%;margin-top:12px">✅ Сохранить и опубликовать товар</button>
 </div>
 </section>
+</div></div>
 </main>
 <div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div></div></div><div id="toast" class="toast"></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script>
@@ -177,7 +184,12 @@ const $=id=>document.getElementById(id);let products=[],imagesData=[];
 const defaultEmailNotice="📹 Перед входом на аккаунт начните видеозапись.\nЕсли пароль Epic Games не подходит, попробуйте сбросить его через почту аккаунта.";
 $("emailNotice").value=defaultEmailNotice;
 // ===== Разделы: «В наличии» и «Рандом» =====
-let tab="stock", categories=[];
+let tab="stock", categories=[], accountAvailableId=null;
+let adminView="product", shopOwner=false;
+function showAdmin(view){adminView=view;$('adminOverlay').hidden=false;updateAdminMenu();$('adminOverlay').scrollTop=0}
+function updateAdminMenu(){const canProduct=!!window.__isAdmin||!!window.__stock,canReviews=!!window.__rights?.some(x=>x==='review_invites'||x==='review_moderation');$('adminLaunch').hidden=!(canProduct||canReviews||shopOwner);$('navProduct').hidden=!canProduct;$('navReviews').hidden=!canReviews;$('navManagers').hidden=!shopOwner;$('admin').hidden=adminView!=='product'||!canProduct;$('reviewAdmin').hidden=adminView!=='reviews'||!canReviews;$('managerAdmin').hidden=adminView!=='managers'||!shopOwner;[['navProduct','product'],['navReviews','reviews'],['navManagers','managers']].forEach(([id,view])=>$(id).classList.toggle('active',adminView===view))}
+$('adminLaunch').onclick=()=>{const view=window.__isAdmin?'product':window.__stock?'product':window.__rights?.some(x=>x==='review_invites'||x==='review_moderation')?'reviews':'managers';showAdmin(view)};
+$('adminClose').onclick=()=>{$('adminOverlay').hidden=true};$('navProduct').onclick=()=>showAdmin('product');$('navReviews').onclick=()=>showAdmin('reviews');$('navManagers').onclick=()=>showAdmin('managers');
 const catOf=p=>categories.some(c=>c.id===p.category)?p.category:"stock";
 const visible=()=>products.filter(p=>catOf(p)===tab);
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -189,10 +201,10 @@ function renderCategories(){
 }
 async function changeCategory(body){try{const r=await api('/api/shop-categories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||'Ошибка сохранения');$('categoryStatus').textContent='Сохранено.';await load();return true}catch(e){$('categoryStatus').textContent=e.message;return false}}
 $('addCategory').onclick=async()=>{if(await changeCategory({action:'add',name:$('newCategoryName').value,icon:$('newCategoryIcon').value,subtitle:$('newCategorySubtitle').value}))['newCategoryName','newCategoryIcon','newCategorySubtitle'].forEach(id=>$(id).value='')};
-async function load(){const host=$("products");try{if(!tg?.initData)throw Error("Откройте каталог через кнопку «Наличие магазина» в Telegram.");if(!API_BASE)throw Error("Не настроен адрес API магазина.");const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];categories=d.categories||[];renderCategories();window.__isAdmin=!!d.isAdmin;window.__rights=d.permissions||[];window.__stock=window.__rights.includes("stock");window.__reviewOwner=window.__rights.includes("review_moderation");const invite=window.__rights.includes("review_invites");$("admin").hidden=!d.isAdmin&&!window.__stock;$("productEditor").hidden=!d.isAdmin;$("reviewAdmin").hidden=!invite&&!window.__reviewOwner;$("reviewInviteControls").hidden=!invite;$("reviewModerationControls").hidden=!window.__reviewOwner;$("managerAdmin").hidden=!d.isOwner;if(d.isOwner&&!window.__managersLoaded){window.__managersLoaded=true;loadManagers()}const list=visible();if(!list.length){host.innerHTML=`<div class="empty">${esc("В этом разделе пока нет товаров.")}</div>`;openFromLink();return}
+async function load(){const host=$("products");try{if(!tg?.initData)throw Error("Откройте каталог через кнопку «Наличие магазина» в Telegram.");if(!API_BASE)throw Error("Не настроен адрес API магазина.");const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];categories=d.categories||[];renderCategories();window.__isAdmin=!!d.isAdmin;window.__rights=d.permissions||[];window.__stock=window.__rights.includes("stock");window.__reviewOwner=window.__rights.includes("review_moderation");const invite=window.__rights.includes("review_invites");shopOwner=!!d.isOwner;$("productEditor").hidden=!d.isAdmin;$("reviewInviteControls").hidden=!invite;$("reviewModerationControls").hidden=!window.__reviewOwner;updateAdminMenu();if(d.isOwner&&!window.__managersLoaded){window.__managersLoaded=true;loadManagers()}const list=visible();if(!list.length){host.innerHTML=`<div class="empty">${esc("В этом разделе пока нет товаров.")}</div>`;openFromLink();return}
 host.innerHTML=list.map(p=>{const imgs=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));return `<article class="card clickable" data-id="${p.id}" tabindex="0" role="button">${imgs.length?`<div class="gallery"><img class="gallery-main" loading="lazy" decoding="async" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img loading="lazy" decoding="async" src="${esc(imageUrl(im))}" alt="Фото ${i+1}" onclick="this.closest('.gallery').querySelector('.gallery-main').src=this.src">`).join("")}</div>`:""}</div>`:'<div style="height:130px;display:grid;place-items:center;font-size:42px">🛍️</div>'}<div class="body"><h2>${esc(p.name)}</h2>${p.description?`<p class="desc clamp">${esc(p.description)}</p>`:""}<div class="more">Подробнее →</div><div class="meta"><span class="price">${esc(p.price||(!p.auto?"Цена по запросу":""))}${p.auto?`${p.price?" · ":""}${p.priceStars} ⭐`:""}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><p class="purchase-info">${p.auto?"Оплата в Stars · автоматическая выдача":"Покупка через менеджера"}</p>${p.auto?`<button class="autobuy" onclick="openProduct(${Number(p.id)})">${p.quantity>0?`⭐ Купить за ${p.priceStars} Stars`:"❌ Нет в наличии"}</button>`:""}${d.isAdmin||window.__stock?`<div>ID товара: ${Number(p.id)}</div><div class="actions">${d.isAdmin?`<button onclick="edit(${p.id})">Изменить</button><button class="delete" onclick="removeProduct(${p.id})">Удалить</button>`:""}${window.__stock&&catOf(p)!=="stock"?`<button onclick="edit(${p.id})">Склад</button>`:""}</div>`:""}</div></article>`}).join("");
 openFromLink()}catch(e){host.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
-window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value=p.id;$("category").value=catOf(p);$("withEmail").checked=p.withEmail===true;$("emailNotice").value=p.emailNotice||defaultEmailNotice;$("name").value=p.name;$("description").value=p.description;$("price").value=p.price;$("quantity").value=p.quantity;imagesData=[];$("photo").value="";const currentImages=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));$("photoPreviews").innerHTML=currentImages.map(src=>`<img src="${esc(imageUrl(src))}" alt="Текущее фото">`).join("");$("formTitle").textContent="✏️ Изменить товар";$("cancel").hidden=false;refreshStockBox();window.scrollTo({top:document.body.scrollHeight,behavior:"smooth"})};
+window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value=p.id;$("category").value=catOf(p);$("withEmail").checked=p.withEmail===true;$("emailNotice").value=p.emailNotice||defaultEmailNotice;$("name").value=p.name;$("description").value=p.description;$("price").value=p.price;$("quantity").value=p.quantity;imagesData=[];$("photo").value="";const currentImages=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));$("photoPreviews").innerHTML=currentImages.map(src=>`<img src="${esc(imageUrl(src))}" alt="Текущее фото">`).join("");$("formTitle").textContent="✏️ Изменить товар";$("cancel").hidden=false;refreshStockBox();showAdmin("product")};
 
 // ===== Склад аккаунтов для авто-выдачи (только раздел «Рандом») =====
 function refreshStockBox(){
@@ -204,9 +216,10 @@ function refreshStockBox(){
   if(!window.__stock)return;
   if(cat==="stock")return;
   $("stockNeedSave").hidden=!!pid;
-  $("stockManage").hidden=!pid;
+  $("stockStatus").textContent="";accountAvailableId=null;
+  $("stockManage").hidden=!pid&&!single;$("stockConfigSave").hidden=!pid;$("accountCredentialsSave").hidden=!pid;$("quickPublish").hidden=!!pid||!window.__isAdmin;
   if(pid)loadStock(pid);
-  else { $("stockAuto").checked=false; $("stockPrice").value=""; $("stockItems").innerHTML=""; }
+  else { $("stockAuto").checked=false; $("stockPrice").value=""; $("stockItems").innerHTML=""; $("stockCounts").textContent=""; }
 }
 async function loadStock(pid){
   $("stockCounts").textContent="Загружаем…";
@@ -216,7 +229,7 @@ async function loadStock(pid){
     const r=await api("/api/shop-stock?productId="+pid);const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки склада");
     if(Number($("pid").value)!==pid || $("category").value==="stock")return;
     $("stockAuto").checked=!!d.auto;$("stockPrice").value=d.priceStars||"";
-    if(["full","accounts"].includes($("category").value)) $("accountCredentials").value=d.available.length===1?d.available[0].cred:"";
+    if(["full","accounts"].includes($("category").value)){accountAvailableId=d.available.length===1?d.available[0].id:null;$("accountCredentials").value=d.available.length===1?d.available[0].cred:"";}
     $("stockItems").innerHTML=d.available.map(item=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><code style="overflow-wrap:anywhere;flex:1">${esc(item.cred)}</code><button type="button" class="delete" onclick="removeStock(${Number(item.id)})">Удалить</button></div>`).join("");
     $("stockCounts").textContent=`📦 Доступно: ${d.available.length} · ✅ Продано: ${d.sold.length}`;
   }catch(e){$("stockCounts").textContent="Ошибка загрузки: "+e.message; if(Number($("pid").value)===pid) $("stockStatus").textContent="Обновите страницу перед изменением настроек."; return}
@@ -229,7 +242,7 @@ window.removeStock=async id=>{
 $("stockConfigSave").onclick=async()=>{const productId=Number($("pid").value),auto=$("stockAuto").checked,priceStars=Number($("stockPrice").value||0);if(!productId){$("stockStatus").textContent="Сначала выберите товар.";return}try{const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,action:"config",auto,priceStars})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить.");$("stockStatus").textContent="Настройки Stars сохранены.";await load()}catch(e){$("stockStatus").textContent=e.message}};
 $("category").addEventListener("change",refreshStockBox);
 $("accountFill").onclick=()=>{const fields=[["Логин","accountLogin"],["Пароль","accountPassword"],["Почта","accountEmail"],["Пароль от почты","accountEmailPassword"],["Дополнительно","accountExtra"]];const text=fields.map(([label,id])=>{const value=$(id).value.trim();return value?`${label}: ${value}`:""}).filter(Boolean).join("\n");if(!text){$("stockStatus").textContent="Заполните хотя бы одно поле.";return}if(text.length>2000){$("stockStatus").textContent="Данные слишком длинные: максимум 2000 символов.";return}if($("accountCredentials").value.trim()&&!confirm("Заменить текст данных аккаунта заполненными полями?"))return;$("accountCredentials").value=text;$("stockStatus").textContent="Проверьте данные и нажмите «Сохранить данные аккаунта»."};
-$("accountCredentialsSave").onclick=async()=>{const productId=Number($("pid").value),cred=$("accountCredentials").value;if(!productId)return;try{const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,action:"set-account",cred})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить данные");await loadStock(productId);await load();$("stockStatus").textContent="Данные аккаунта сохранены для этого оффера."}catch(e){$("stockStatus").textContent=e.message}};
+$("accountCredentialsSave").onclick=async()=>{const productId=Number($("pid").value),cred=$("accountCredentials").value;if(!productId)return;try{const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,action:"set-account",cred,expectedId:accountAvailableId})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить данные");await loadStock(productId);await load();$("stockStatus").textContent="Данные аккаунта сохранены для этого оффера."}catch(e){$("stockStatus").textContent=e.message}};
 $("stockAddBtn").onclick=async()=>{
   const pid=Number($("pid").value||0);if(!pid)return;
   const lines=$("stockLines").value;
@@ -242,23 +255,29 @@ $("stockAddBtn").onclick=async()=>{
   }catch(e){$("stockStatus").textContent="Ошибка: "+e.message}
 };
 function reset(){$("save").disabled=false;["pid","name","description","price"].forEach(id=>$(id).value="");$("withEmail").checked=false;$("emailNotice").value=defaultEmailNotice;$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent="";refreshStockBox()}
-$("stockClose").onclick=()=>{reset();$("stockBox").hidden=true};
+$("stockClose").onclick=()=>{reset();$("stockBox").hidden=true;$("adminOverlay").hidden=true};
+$("quickPublish").onclick=()=>$("save").click();
 $("cancel").onclick=reset;
 $("photo").onchange=async e=>{const files=Array.from(e.target.files||[]);if(files.length>7){alert("Можно выбрать не более 7 фото за раз.");e.target.value="";return}if(files.some(f=>!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>3*1024*1024)){alert("Каждое фото должно быть JPG, PNG или WEBP и не больше 3 МБ.");e.target.value="";return}try{imagesData=await Promise.all(files.map(f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})));$("photoPreviews").innerHTML=imagesData.map(src=>`<img src="${src}" alt="Предпросмотр">`).join("")}catch(err){alert("Не удалось прочитать фотографии.");e.target.value="";imagesData=[]}};
 $("save").onclick=async()=>{
   const payload={id:Number($("pid").value||0),category:$("category").value,withEmail:$("withEmail").checked,emailNotice:$("emailNotice").value.trim()||defaultEmailNotice,name:$("name").value,description:$("description").value,price:$("price").value,quantity:Number($("quantity").value||0),imagesData};
   const wasRandom=payload.category!=="stock",auto=$("stockAuto").checked,priceStars=Number($("stockPrice").value||0);
+  const single=["full","accounts"].includes(payload.category), fieldData=[["Логин","accountLogin"],["Пароль","accountPassword"],["Почта","accountEmail"],["Пароль от почты","accountEmailPassword"],["Дополнительно","accountExtra"]].map(([label,id])=>{const value=$(id).value.trim();return value?`${label}: ${value}`:""}).filter(Boolean).join("\n"), credentials=$("accountCredentials").value.trim()||fieldData;
+  if(!payload.id&&wasRandom&&window.__stock&&auto)payload.quantity=0;
   if(wasRandom&&(!Number.isSafeInteger(priceStars)||priceStars<0||priceStars>1000000||(auto&&priceStars===0))){$("status").textContent="Укажите целую цену от 1 до 1000000 Stars.";return}
+  if(single&&window.__stock&&credentials.length>2000){$("status").textContent="Данные аккаунта должны быть не длиннее 2000 символов.";return}
+  if(single&&window.__stock&&auto&&!payload.id&&!credentials){$("status").textContent="Укажите данные аккаунта для автоматической выдачи.";return}
   $("save").disabled=true;$("status").textContent="Сохраняем…";
   let savedId=0;
   try{
     const r=await api("/api/shop-products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка сохранения");
     savedId=d.product?.id;$("pid").value=savedId||"";
+    if(single&&!payload.id&&savedId&&window.__stock&&credentials){const sr=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:savedId,action:"set-account",cred:credentials,expectedId:null})});const sd=await sr.json();if(!sr.ok)throw Error(sd.error||"Не удалось сохранить данные аккаунта")}
     if(wasRandom&&savedId&&window.__stock){const cr=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:savedId,action:"config",auto,priceStars})});const cd=await cr.json();if(!cr.ok)throw Error(cd.error||"Не удалось сохранить цену Stars")}
     await load();
-    if(wasRandom&&savedId){window.edit(savedId);$("status").textContent=window.__stock?"Товар и настройки Stars сохранены. Добавьте данные на склад ниже.":"Товар сохранён."}else{reset();$("status").textContent="Сохранено"}
-  }catch(e){$("save").disabled=false;$("status").textContent=(savedId?"Товар сохранён, но настройки Stars — нет. ":"Ошибка: ")+e.message}
-  finally{if(!wasRandom||!savedId)$("save").disabled=false}
+    if(wasRandom&&savedId){window.edit(savedId);$("status").textContent=single&&credentials?"Товар и данные аккаунта сохранены.":window.__stock?"Товар сохранён. При необходимости добавьте данные на склад.":"Товар сохранён."}else{reset();$("status").textContent="Сохранено"}
+  }catch(e){if(savedId&&!payload.id){$("accountCredentialsSave").hidden=false;$("stockConfigSave").hidden=false;$("stockNeedSave").hidden=true;accountAvailableId=null;$("accountCredentials").value=credentials}$("status").textContent=(savedId?"Товар сохранён, но настройка завершена не полностью. Проверьте и сохраните данные аккаунта и настройки Stars ниже. ":"Ошибка: ")+e.message}
+  finally{$("save").disabled=false}
 };
 window.removeProduct=async id=>{if(!confirm("Удалить товар?"))return;try{const r=await api("/api/shop-products",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",id})});const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка удаления");await load()}catch(e){alert(e.message)}};
 // ===== Детали товара + копирование ссылки =====
