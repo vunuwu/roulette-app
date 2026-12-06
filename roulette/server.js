@@ -2600,6 +2600,7 @@ const server =
             if (!cred || cred.length > 2000) return send(res, 400, { error: "Укажите данные аккаунта длиной до 2000 символов." });
             const available = st.items.filter(it => it.status === "available");
             if (available.length > 1) return send(res, 400, { error: "У оффера несколько записей на складе. Удалите лишние записи перед сохранением." });
+            if (Object.prototype.hasOwnProperty.call(b, "expectedId") && (available[0]?.id ?? null) !== b.expectedId) return send(res, 409, { error: "Данные оффера изменились или аккаунт уже продан. Обновите данные перед сохранением." });
             const previous = st.items.slice();
             st.items = st.items.filter(it => it.status !== "available");
             st.items.push({ id: Date.now() + crypto.randomInt(1, 100000), cred, status: "available", addedAt: Date.now() });
