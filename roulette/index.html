@@ -143,6 +143,9 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 
 .announcement{position:relative;text-align:left;margin:0 0 16px;padding:15px 46px 15px 16px;border:1px solid rgba(166,220,255,.4);border-radius:16px;background:linear-gradient(135deg,rgba(38,94,139,.96),rgba(17,35,59,.97));box-shadow:0 8px 24px rgba(0,8,24,.3);color:#eef6ff}.announcement strong{display:block;margin-bottom:6px;color:#c9eaff}.announcement p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.announcement button{position:absolute;top:8px;right:8px;width:34px;height:34px;padding:0;border:1px solid rgba(190,225,255,.25);border-radius:10px;background:rgba(10,25,44,.55);color:#fff;font-size:18px;cursor:pointer}
+
+/* Зимний пейзаж нарисован в SVG и затемнён для читаемости интерфейса. */
+body{background:linear-gradient(180deg,rgba(5,19,37,.42),rgba(5,19,37,.7)),url("/assets/winter-landscape.svg") center center / cover no-repeat fixed #102943}
 </style>
 </head>
 
@@ -233,6 +236,12 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
       </div>
       <div id="priceStatus" aria-live="polite"></div>
     </div>
+    <div class="grant"><h3>🎯 Шансы выпадения</h3>
+      <select id="chanceType"><option value="free">Бесплатная</option><option value="paid">Платная</option><option value="gift">Выданная</option></select>
+      <div id="chanceFields"></div><button class="tab-btn" id="chanceSave">Сохранить шансы</button><div id="chanceStatus"></div></div>
+    <div class="grant"><h3>🏷 Промокоды для товаров с автооплатой</h3>
+      <div class="grant-form"><input id="promoCode" placeholder="Код (латиница)"><input id="promoProduct" type="number" placeholder="ID товара"><input id="promoPercent" type="number" min="1" max="99" placeholder="Скидка %"></div>
+      <button class="tab-btn" id="promoSave">Сохранить</button><button class="tab-btn" id="promoDelete">Удалить по коду</button><div id="promoStatus"></div><div id="promoList"></div></div>
     <div class="grant">
       <h3>🎁 Выдать крутки</h3>
       <div class="grant-form">
@@ -871,6 +880,16 @@ function showAlert(message) {
 
 // ---------- Выдача круток ----------
 
+let chanceData;
+const chanceType = document.getElementById("chanceType"), chanceFields = document.getElementById("chanceFields"), chanceStatus = document.getElementById("chanceStatus");
+function renderChances() { chanceFields.replaceChildren(); chanceData.prizes.forEach((name, i) => { const label = document.createElement("label"); label.style.display = "block"; label.textContent = name + " (%) "; const input = document.createElement("input"); input.type = "number"; input.min = 0; input.max = 100; input.step = 0.01; input.value = chanceData.chances[chanceType.value][i]; label.appendChild(input); chanceFields.appendChild(label); }); }
+async function adminPost(path, body) { const r = await apiFetch(path, { method:"POST", headers:{"Content-Type":"application/json", "X-Telegram-Init-Data":initData()}, body:JSON.stringify(body) }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Ошибка сохранения"); return d; }
+async function loadSettings() { try { chanceData = await getJson("/api/admin/chances"); renderChances(); const d = await getJson("/api/admin/promos"); document.getElementById("promoList").textContent = Object.entries(d.promos).map(([code,p]) => `${code}: товар ${p.productId}, скидка ${p.percent}%`).join("; ") || "Промокодов пока нет."; } catch(e) { chanceStatus.textContent = e.message; } }
+chanceType.onchange = () => { if (chanceData) renderChances(); };
+document.getElementById("chanceSave").onclick = async () => { try { const values = [...chanceFields.querySelectorAll("input")].map(x => x.value === "" ? null : Number(x.value)); chanceData = await adminPost("/api/admin/chances", {type:chanceType.value, values}); renderChances(); chanceStatus.textContent = "Шансы сохранены."; } catch(e) { chanceStatus.textContent = e.message; } };
+async function savePromo(action) { const status = document.getElementById("promoStatus"); try { await adminPost("/api/admin/promos", { action, code:document.getElementById("promoCode").value, productId:document.getElementById("promoProduct").value, percent:Number(document.getElementById("promoPercent").value) }); status.textContent = "Сохранено."; await loadSettings(); } catch(e) { status.textContent = e.message; } }
+document.getElementById("promoSave").onclick = () => savePromo("save"); document.getElementById("promoDelete").onclick = () => savePromo("delete");
+
 const grantTarget = document.getElementById("grantTarget");
 const grantCount = document.getElementById("grantCount");
 const priceInput = document.getElementById("priceInput");
@@ -1157,6 +1176,7 @@ adminButton.addEventListener("click", () => {
   adminSheet.hidden = false;
   loadAdmin();
   loadGrants();
+  loadSettings();
 });
 
 document.querySelectorAll("[data-close]").forEach(button =>
