@@ -138,6 +138,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
 <div class="grid"><label>Цена<input id="price" maxlength="60" placeholder="500 ₽"></label><label>Количество<input id="quantity" type="number" min="0" max="1000000" value="1"></label></div>
 <button id="save">Сохранить товар</button> <button id="cancel" class="delete" hidden>Отмена</button><div id="status" class="status"></div>
 </div><div id="stockBox" class="stockbox" hidden>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong id="stockProductName">Данные оффера</strong><button type="button" id="stockClose">Закрыть</button></div>
   <h3 style="margin:0 0 8px;font-size:15px">⚡ Авто-выдача аккаунтов</h3>
   <label><input type="checkbox" id="stockAuto"> Принимать Stars и выдавать данные автоматически</label>
   <label>Цена в Stars<input id="stockPrice" type="number" min="1" max="1000000" step="1" placeholder="Например, 100"></label><button type="button" id="stockConfigSave">Сохранить настройки Stars</button>
@@ -147,8 +148,8 @@ h1,h2,h3,button{letter-spacing:-.025em}
     <div class="counts" id="stockCounts"></div>
     <div class="muted" style="font-size:12px">Доступные данные на складе — удалите старые и добавьте новые, чтобы заменить их.</div>
     <div id="stockItems"></div>
-    <label>Добавить аккаунты на склад — по одному в строке (например, login:password)<textarea id="stockLines" rows="4" placeholder="login1:pass1&#10;login2:pass2"></textarea></label>
-    <button type="button" id="stockAddBtn">➕ Добавить на склад</button>
+    <div id="singleAccount" hidden><p class="muted">Данные привязаны только к этому офферу. После оплаты покупатель получит их в личные сообщения бота.</p><details><summary>Заполнить по полям</summary><label>Логин аккаунта<input id="accountLogin" autocomplete="off"></label><label>Пароль аккаунта<input id="accountPassword" autocomplete="off"></label><label>Почта (если есть)<input id="accountEmail" autocomplete="off"></label><label>Пароль от почты (если есть)<input id="accountEmailPassword" autocomplete="off"></label><label>Дополнительные данные<textarea id="accountExtra" rows="3"></textarea></label><button type="button" id="accountFill">Перенести в данные аккаунта</button></details><label>Данные аккаунта<textarea id="accountCredentials" rows="5" maxlength="2000" placeholder="Логин, пароль и другие данные для покупателя"></textarea></label><button type="button" id="accountCredentialsSave">Сохранить данные аккаунта</button></div>
+    <div id="bulkAccounts"><label>Добавить аккаунты на склад — по одному в строке (например, login:password)<textarea id="stockLines" rows="4" placeholder="login1:pass1&#10;login2:pass2"></textarea></label><button type="button" id="stockAddBtn">➕ Добавить на склад</button></div>
     <div id="stockStatus" class="status"></div>
   </div>
 </div>
@@ -196,6 +197,9 @@ window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value
 // ===== Склад аккаунтов для авто-выдачи (только раздел «Рандом») =====
 function refreshStockBox(){
   const cat=$("category").value,pid=Number($("pid").value||0);
+  ["accountLogin","accountPassword","accountEmail","accountEmailPassword","accountExtra"].forEach(id=>$(id).value="");
+  $("stockProductName").textContent=pid?`Данные оффера: ${products.find(p=>Number(p.id)===pid)?.name||"товар"}`:"Данные оффера";
+  const single=["full","accounts"].includes(cat);$("singleAccount").hidden=!single;$("bulkAccounts").hidden=single;$("accountCredentials").value="";
   $("stockBox").hidden=!window.__stock || cat==="stock";
   if(!window.__stock)return;
   if(cat==="stock")return;
@@ -212,6 +216,7 @@ async function loadStock(pid){
     const r=await api("/api/shop-stock?productId="+pid);const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки склада");
     if(Number($("pid").value)!==pid || $("category").value==="stock")return;
     $("stockAuto").checked=!!d.auto;$("stockPrice").value=d.priceStars||"";
+    if(["full","accounts"].includes($("category").value)) $("accountCredentials").value=d.available.length===1?d.available[0].cred:"";
     $("stockItems").innerHTML=d.available.map(item=>`<div style="display:flex;gap:8px;align-items:center;margin:6px 0"><code style="overflow-wrap:anywhere;flex:1">${esc(item.cred)}</code><button type="button" class="delete" onclick="removeStock(${Number(item.id)})">Удалить</button></div>`).join("");
     $("stockCounts").textContent=`📦 Доступно: ${d.available.length} · ✅ Продано: ${d.sold.length}`;
   }catch(e){$("stockCounts").textContent="Ошибка загрузки: "+e.message; if(Number($("pid").value)===pid) $("stockStatus").textContent="Обновите страницу перед изменением настроек."; return}
@@ -223,6 +228,8 @@ window.removeStock=async id=>{
 };
 $("stockConfigSave").onclick=async()=>{const productId=Number($("pid").value),auto=$("stockAuto").checked,priceStars=Number($("stockPrice").value||0);if(!productId){$("stockStatus").textContent="Сначала выберите товар.";return}try{const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,action:"config",auto,priceStars})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить.");$("stockStatus").textContent="Настройки Stars сохранены.";await load()}catch(e){$("stockStatus").textContent=e.message}};
 $("category").addEventListener("change",refreshStockBox);
+$("accountFill").onclick=()=>{const fields=[["Логин","accountLogin"],["Пароль","accountPassword"],["Почта","accountEmail"],["Пароль от почты","accountEmailPassword"],["Дополнительно","accountExtra"]];const text=fields.map(([label,id])=>{const value=$(id).value.trim();return value?`${label}: ${value}`:""}).filter(Boolean).join("\n");if(!text){$("stockStatus").textContent="Заполните хотя бы одно поле.";return}if(text.length>2000){$("stockStatus").textContent="Данные слишком длинные: максимум 2000 символов.";return}if($("accountCredentials").value.trim()&&!confirm("Заменить текст данных аккаунта заполненными полями?"))return;$("accountCredentials").value=text;$("stockStatus").textContent="Проверьте данные и нажмите «Сохранить данные аккаунта»."};
+$("accountCredentialsSave").onclick=async()=>{const productId=Number($("pid").value),cred=$("accountCredentials").value;if(!productId)return;try{const r=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,action:"set-account",cred})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить данные");await loadStock(productId);await load();$("stockStatus").textContent="Данные аккаунта сохранены для этого оффера."}catch(e){$("stockStatus").textContent=e.message}};
 $("stockAddBtn").onclick=async()=>{
   const pid=Number($("pid").value||0);if(!pid)return;
   const lines=$("stockLines").value;
@@ -235,6 +242,7 @@ $("stockAddBtn").onclick=async()=>{
   }catch(e){$("stockStatus").textContent="Ошибка: "+e.message}
 };
 function reset(){$("save").disabled=false;["pid","name","description","price"].forEach(id=>$(id).value="");$("withEmail").checked=false;$("emailNotice").value=defaultEmailNotice;$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent="";refreshStockBox()}
+$("stockClose").onclick=()=>{reset();$("stockBox").hidden=true};
 $("cancel").onclick=reset;
 $("photo").onchange=async e=>{const files=Array.from(e.target.files||[]);if(files.length>7){alert("Можно выбрать не более 7 фото за раз.");e.target.value="";return}if(files.some(f=>!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>3*1024*1024)){alert("Каждое фото должно быть JPG, PNG или WEBP и не больше 3 МБ.");e.target.value="";return}try{imagesData=await Promise.all(files.map(f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})));$("photoPreviews").innerHTML=imagesData.map(src=>`<img src="${src}" alt="Предпросмотр">`).join("")}catch(err){alert("Не удалось прочитать фотографии.");e.target.value="";imagesData=[]}};
 $("save").onclick=async()=>{
