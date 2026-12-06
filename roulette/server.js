@@ -148,6 +148,12 @@ const GIFT_PRIZES = FREE_PRIZES.map(p => ({
   chance: GIFT_CHANCES[p.name] ?? 0
 }));
 
+function prizeTable(type) {
+  const defaults = { free: FREE_PRIZES, paid: PAID_PRIZES, gift: GIFT_PRIZES }[type];
+  const values = db.chances?.[type];
+  return defaults.map((p, i) => ({ ...p, chance: values ? values[i] : p.chance }));
+}
+
 function pick(prizes) {
   const roll = crypto.randomInt(0, 10000) / 100;
 
@@ -228,6 +234,14 @@ let freeNotifyFromNew = false;
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
   if (!Array.isArray(x.grants)) x.grants = [];
+  if (!x.promos || typeof x.promos !== "object") x.promos = {};
+  if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
+  if (!x.promoUses || typeof x.promoUses !== "object") x.promoUses = {};
+  if (!x.chances || typeof x.chances !== "object") x.chances = {};
+  for (const type of ["free", "paid", "gift"]) {
+    const v = x.chances[type];
+    if (!Array.isArray(v) || v.length !== FREE_PRIZES.length || v.some(n => !Number.isFinite(n) || n < 0 || n > 100 || Math.abs(Math.round(n * 100) - n * 100) > 1e-7) || Math.abs(v.reduce((a,b) => a+b,0)-100) > 0.000001) delete x.chances[type];
+  }
   if (!Array.isArray(x.payLog)) x.payLog = [];
   if (!x.bot || typeof x.bot !== "object") x.bot = {};
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
@@ -338,12 +352,12 @@ function isValidSpinInvoice(userId, currency, amount, payload) {
 
 // Счёт на покупку рандом-аккаунта: "buyacc:<productId>:<userId>:<priceStars>:<rand>"
 function parseAccPayload(payload) {
-  const m = /^buyacc:(\d+):(\d+):(\d+):[0-9a-f]+$/.exec(String(payload || ""));
+  const m = /^(buyacc|buypromo):(\d+):(\d+):(\d+):[0-9a-f]+$/.exec(String(payload || ""));
   if (!m) return null;
-  return { productId: m[1], userId: m[2], price: Number(m[3]) };
+  return { productId: m[2], userId: m[3], price: Number(m[4]), promo: m[1] === "buypromo" };
 }
 
-function isValidAccInvoice(userId, currency, amount, payload) {
+function isValidAccInvoice(userId, currency, amount, payload, queryId) {
   const acc = parseAccPayload(payload);
   if (!acc) return { ok: false };
   const st = shopStock[acc.productId];
@@ -355,6 +369,20 @@ function isValidAccInvoice(userId, currency, amount, payload) {
   if (!ok) return { ok: false, acc };
   if (stockAvailable(acc.productId) <= 0) {
     return { ok: false, acc, reason: "sold_out" };
+  }
+  if (acc.promo) {
+    const invoice = db.promoInvoices[payload];
+    const key = `${acc.userId}:${acc.productId}`;
+    const promo = invoice && db.promos[invoice.code];
+    if (!promo || promo.productId !== acc.productId || Math.max(1, Math.ceil(Number(st.priceStars) * (100 - promo.percent) / 100)) !== acc.price) return { ok: false, acc };
+    if (!invoice || invoice.userId !== acc.userId || invoice.productId !== acc.productId || invoice.price !== acc.price || !queryId) return { ok: false, acc };
+    const used = db.promoUses[key];
+    if (used && (used.payload !== payload || used.queryId !== String(queryId))) return { ok: false, acc, reason: "promo_used" };
+    if (!used) {
+      db.promoUses[key] = { payload, queryId: String(queryId), code: invoice.code, at: Date.now() };
+      if (!flushSave()) { delete db.promoUses[key]; return { ok: false, acc }; }
+      dirty = true; backupSoon();
+    }
   }
   return { ok: true, acc };
 }
@@ -1638,12 +1666,7 @@ const server =
           const b = await readBody(req);
 
           return send(res, 200, {
-            ok: isValidSpinInvoice(
-              b.userId,
-              b.currency,
-              b.totalAmount,
-              b.payload
-            )
+            ok: parseAccPayload(b.payload) ? isValidAccInvoice(b.userId, b.currency, b.totalAmount, b.payload, b.queryId).ok : isValidSpinInvoice(b.userId, b.currency, b.totalAmount, b.payload)
           });
         }
 
@@ -1963,7 +1986,7 @@ const server =
           d.paidCredits--;
 
           const prize =
-            pick(PAID_PRIZES);
+            pick(prizeTable("paid"));
 
           return send(
             res,
@@ -2075,7 +2098,7 @@ const server =
 
           // выданная крутка разыгрывается по своей таблице
           const prize =
-            recordSpin(u, "gift", pick(GIFT_PRIZES));
+            recordSpin(u, "gift", pick(prizeTable("gift")));
 
           return send(res, 200, {
             ...prize,
@@ -2146,6 +2169,39 @@ const server =
                 db.spinPrice
             }
           );
+        }
+
+        if (url === "/api/admin/chances" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const b = await readBody(req), v = b.values;
+            if (!["free", "paid", "gift"].includes(b.type) || !Array.isArray(v) || v.length !== FREE_PRIZES.length || v.some(n => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 100 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-7) || Math.abs(v.reduce((a,c) => a+c, 0) - 100) > 1e-7) return send(res, 400, { error: "Укажите шансы от 0 до 100 с точностью до 0,01%; сумма должна быть 100%." });
+            const old = db.chances[b.type]; db.chances[b.type] = v;
+            if (!flushSave()) { if (old) db.chances[b.type] = old; else delete db.chances[b.type]; return send(res, 500, { error: "Не удалось сохранить." }); }
+            dirty = true; backupSoon();
+          }
+          return send(res, 200, { prizes: FREE_PRIZES.map(p => p.name), chances: Object.fromEntries(["free", "paid", "gift"].map(t => [t, prizeTable(t).map(p => p.chance)])) });
+        }
+
+        if (url === "/api/admin/promos" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const b = await readBody(req), code = String(b.code || "").trim().toUpperCase();
+            if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return send(res, 400, { error: "Код: 3–32 латинские буквы, цифры, _ или -." });
+            const previous = db.promos[code];
+            if (b.action === "delete") delete db.promos[code];
+            else {
+              const percent = Number(b.percent), productId = String(b.productId || "");
+              if (!Number.isInteger(percent) || percent < 1 || percent > 99 || !shopDb.products.some(p => String(p.id) === productId && p.active !== false) || !shopStock[productId]?.auto) return send(res, 400, { error: "Укажите скидку 1–99% и ID товара с автоматической продажей." });
+              db.promos[code] = { productId, percent };
+            }
+            if (!flushSave()) { if (previous) db.promos[code] = previous; else delete db.promos[code]; return send(res, 500, { error: "Не удалось сохранить." }); }
+            dirty = true; backupSoon();
+          }
+          return send(res, 200, { promos: db.promos });
         }
 
         // ---------- Админ: изменить цену платной крутки ----------
@@ -2254,7 +2310,7 @@ const server =
             Date.now();
 
           const prize =
-            pick(FREE_PRIZES);
+            pick(prizeTable("free"));
 
           return send(
             res,
@@ -2420,8 +2476,20 @@ const server =
             return send(res, 400, { error: "Товар закончился на складе." });
           }
 
-          const price = Number(st.priceStars);
-          const payload = `buyacc:${productId}:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
+          let price = Number(st.priceStars);
+          const code = String(b.promo || "").trim().toUpperCase();
+          if (code) {
+            const promo = db.promos[code];
+            if (!promo || promo.productId !== productId) return send(res, 400, { error: "Промокод недействителен для этого товара." });
+            if (db.promoUses[`${u.id}:${productId}`]) return send(res, 409, { error: "Вы уже использовали промокод для этого товара." });
+            price = Math.max(1, Math.ceil(price * (100 - promo.percent) / 100));
+          }
+          const payload = `${code ? "buypromo" : "buyacc"}:${productId}:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
+          if (code) {
+            db.promoInvoices[payload] = { userId: String(u.id), productId, price, code };
+            if (!flushSave()) { delete db.promoInvoices[payload]; return send(res, 500, { error: "Не удалось сохранить счёт." }); }
+            dirty = true; backupSoon();
+          }
 
           try {
             const invoiceUrl = await tgApi("createInvoiceLink", {
@@ -2578,7 +2646,7 @@ async function handleUpdate(update) {
     let ok, errorMessage;
 
     if (acc) {
-      const check = isValidAccInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload);
+      const check = isValidAccInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload, q.id);
       ok = check.ok;
       errorMessage = check.reason === "sold_out"
         ? "Этот товар уже раскупили, оплата отменена."
