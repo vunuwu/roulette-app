@@ -359,6 +359,10 @@ function isValidSpinInvoice(userId, currency, amount, payload) {
   );
 }
 
+function promoAppliesTo(promo, productId) {
+  return !!promo && (promo.allProducts === true || (Array.isArray(promo.productIds) ? promo.productIds.includes(String(productId)) : String(promo.productId) === String(productId)));
+}
+
 // Счёт на покупку рандом-аккаунта: "buyacc:<productId>:<userId>:<priceStars>:<rand>"
 function parseAccPayload(payload) {
   const m = /^(buyacc|buypromo):(\d+):(\d+):(\d+):[0-9a-f]+$/.exec(String(payload || ""));
@@ -383,7 +387,7 @@ function isValidAccInvoice(userId, currency, amount, payload, queryId) {
     const invoice = db.promoInvoices[payload];
     const key = `${acc.userId}:${acc.productId}`;
     const promo = invoice && db.promos[invoice.code];
-    if (!promo || promo.productId !== acc.productId || Math.max(1, Math.ceil(Number(st.priceStars) * (100 - promo.percent) / 100)) !== acc.price) return { ok: false, acc };
+    if (!promoAppliesTo(promo, acc.productId) || Math.max(1, Math.ceil(Number(st.priceStars) * (100 - promo.percent) / 100)) !== acc.price) return { ok: false, acc };
     if (!invoice || invoice.userId !== acc.userId || invoice.productId !== acc.productId || invoice.price !== acc.price || !queryId) return { ok: false, acc };
     const used = db.promoUses[key];
     if (used && (used.payload !== payload || used.queryId !== String(queryId))) return { ok: false, acc, reason: "promo_used" };
@@ -2262,9 +2266,10 @@ const server =
             const previous = db.promos[code];
             if (b.action === "delete") delete db.promos[code];
             else {
-              const percent = Number(b.percent), productId = String(b.productId || "");
-              if (!Number.isInteger(percent) || percent < 1 || percent > 99 || !shopDb.products.some(p => p && String(p.id) === productId && p.active !== false) || !shopStock[productId]?.auto) return send(res, 400, { error: "Укажите скидку 1–99% и выберите товар с автоматической продажей." });
-              db.promos[code] = { productId, percent };
+              const percent = Number(b.percent), allProducts = b.allProducts === true;
+              const productIds = [...new Set((Array.isArray(b.productIds) ? b.productIds : [b.productId]).filter(id => id != null && String(id) !== "").map(String))];
+              if (!Number.isInteger(percent) || percent < 1 || percent > 99 || (!allProducts && (!productIds.length || productIds.some(id => !shopDb.products.some(p => p && String(p.id) === id && p.active !== false) || !shopStock[id]?.auto)))) return send(res, 400, { error: "Укажите скидку 1–99% и выберите товары с автоматической продажей." });
+              db.promos[code] = allProducts ? { allProducts: true, percent } : { productIds, percent };
             }
             if (!flushSave()) { if (previous) db.promos[code] = previous; else delete db.promos[code]; return send(res, 500, { error: "Не удалось сохранить." }); }
             dirty = true; backupSoon();
@@ -2625,7 +2630,7 @@ const server =
           const code = String(b.promo || "").trim().toUpperCase();
           if (code) {
             const promo = db.promos[code];
-            if (!promo || promo.productId !== productId) return send(res, 400, { error: "Промокод недействителен для этого товара." });
+            if (!promoAppliesTo(promo, productId)) return send(res, 400, { error: "Промокод недействителен для этого товара." });
             if (db.promoUses[`${u.id}:${productId}`]) return send(res, 409, { error: "Вы уже использовали промокод для этого товара." });
             price = Math.max(1, Math.ceil(price * (100 - promo.percent) / 100));
           }
