@@ -187,6 +187,9 @@ button:disabled{filter:saturate(.6)}button:focus-visible,a:focus-visible{outline
 @media(max-width:360px){main{padding-left:14px;padding-right:14px}.grant-form input{flex-basis:100%}.navigation{gap:7px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 
+body[data-weather="blizzard"]{background-image:linear-gradient(180deg,rgba(30,57,78,.54),rgba(5,19,37,.75)),url("/assets/winter-landscape.svg")}
+body[data-weather="clear"]{background-image:linear-gradient(180deg,rgba(6,20,47,.25),rgba(5,19,37,.67)),url("/assets/winter-landscape.svg")}
+body[data-weather="rain"]{background-image:linear-gradient(180deg,rgba(19,38,55,.62),rgba(5,19,37,.8)),url("/assets/winter-landscape.svg")}
 /* Зимние детали и неподвижный вариант для тех, кто отключил анимацию. */
 body{font-family:"Manrope",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.005em}
 h1,h2,h3,button{letter-spacing:-.025em}
@@ -197,8 +200,8 @@ h1,h2,h3,button{letter-spacing:-.025em}
 .holiday-lights span:nth-child(3n+2){background:radial-gradient(circle at 35% 25%,#f0ffff,#93e5e4 55%,#3d9ea9);box-shadow:0 0 8px rgba(151,243,234,.65),0 0 18px rgba(125,231,225,.22)}
 .holiday-lights span:nth-child(3n){background:radial-gradient(circle at 35% 25%,#fff7ef,#efb3a7 55%,#b96f75);box-shadow:0 0 8px rgba(255,187,174,.6),0 0 18px rgba(255,161,158,.2)}
 .holiday-greeting{font-weight:700;letter-spacing:.025em}
-#snow{opacity:.78}
-@media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.62}}
+#snow{opacity:.95}
+@media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.85}}
 </style>
 </head>
 
@@ -289,6 +292,9 @@ h1,h2,h3,button{letter-spacing:-.025em}
       </div>
       <div id="priceStatus" aria-live="polite"></div>
     </div>
+    <div class="grant"><h3>🌨 Погода в магазине и рулетке</h3>
+      <label for="weatherMode">Режим погоды</label><select id="weatherMode"><option value="auto">Автоматически — каждые 2 часа</option><option value="snow">Снегопад</option><option value="blizzard">Метель</option><option value="clear">Ясная ночь</option><option value="rain">Дождь</option></select>
+      <p style="font-size:12px;color:var(--mute)">Ручной выбор действует до смены режима администратором.</p><button class="tab-btn" id="weatherSave">Сохранить погоду</button><div id="weatherStatus" aria-live="polite"></div></div>
     <div class="grant"><h3>🎯 Шансы выпадения</h3>
       <select id="chanceType"><option value="free">Бесплатная</option><option value="paid">Платная</option><option value="gift">Выданная</option></select>
       <div id="chanceFields"></div><button class="tab-btn" id="chanceSave">Сохранить шансы</button><div id="chanceStatus"></div></div>
@@ -967,6 +973,8 @@ async function loadPromoHistory() {
 }
 document.getElementById("promoHistoryRefresh").onclick = loadPromoHistory;
 
+async function loadWeatherSettings() { try { const data = await getJson("/api/weather"); document.getElementById("weatherMode").value = data.mode; } catch(e) { document.getElementById("weatherStatus").textContent = e.message; } }
+document.getElementById("weatherSave").onclick = async () => { const status = document.getElementById("weatherStatus"); try { await adminPost("/api/admin/weather", { mode:document.getElementById("weatherMode").value }); status.textContent = "Погода сохранена."; window.refreshWeather?.(); } catch(e) { status.textContent = e.message; } };
 async function savePromo(action) { const status = document.getElementById("promoStatus"); try { await adminPost("/api/admin/promos", { action, code:document.getElementById("promoCode").value, productId:document.getElementById("promoProduct").value, percent:Number(document.getElementById("promoPercent").value) }); status.textContent = "Сохранено."; await loadSettings(); } catch(e) { status.textContent = e.message; } }
 document.getElementById("promoSave").onclick = () => savePromo("save"); document.getElementById("promoDelete").onclick = () => savePromo("delete");
 
@@ -1258,6 +1266,7 @@ adminButton.addEventListener("click", () => {
   loadGrants();
   loadSettings();
   loadPromoHistory();
+  loadWeatherSettings();
 });
 
 document.querySelectorAll("[data-close]").forEach(button =>
@@ -1412,20 +1421,22 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
   const ctx = canvas?.getContext("2d");
   if (!ctx) return;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let width = 0, height = 0, flakes = [], frame = 0, previous = 0;
+  let width = 0, height = 0, flakes = [], frame = 0, previous = 0, weather = "snow";
   const random = (min, max) => min + Math.random() * (max - min);
   function resize() {
     width = innerWidth; height = innerHeight;
     const scale = Math.min(devicePixelRatio || 1, 2);
     canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const count = Math.min(75, Math.max(30, Math.round(width * height / 11000)));
-    flakes = Array.from({length: count}, () => ({x: random(0,width), y: random(0,height), r: random(.5,2.3), speed: random(10,27), phase: random(0,6.28), opacity: random(.25,.68)}));
+    const density = weather === "clear" ? 0.12 : weather === "blizzard" ? 1.5 : weather === "rain" ? 0.8 : 1;
+    const count = Math.round(Math.min(220, Math.max(110, Math.round(width * height / 3200))) * density);
+    flakes = Array.from({length: count}, () => ({x: random(0,width), y: random(0,height), r: random(.7,3.1), speed: random(10,30), phase: random(0,6.28), opacity: random(.35,.85)}));
     draw();
   }
   function draw() {
     ctx.clearRect(0,0,width,height);
     for (const flake of flakes) {
+      if (weather === "rain") { ctx.strokeStyle = `rgba(180,221,240,${flake.opacity * .6})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(flake.x,flake.y); ctx.lineTo(flake.x-3,flake.y+10); ctx.stroke(); continue; }
       ctx.beginPath(); ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(226,248,255,${flake.opacity})`; ctx.fill();
       if (flake.r > 1.7) { ctx.fillStyle = "rgba(244,255,255,.22)"; ctx.fillRect(flake.x - .4, flake.y - flake.r - 1, .8, flake.r * 2 + 2); }
@@ -1436,7 +1447,7 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
     if (motion.matches || document.hidden) { previous = 0; return; }
     const dt = previous ? Math.min((now - previous) / 1000, .05) : 0; previous = now;
     for (const flake of flakes) {
-      flake.phase += dt * .55; flake.x += Math.sin(flake.phase) * 5 * dt; flake.y += flake.speed * dt;
+      flake.phase += dt * .55; flake.x += (Math.sin(flake.phase) * 5 + (weather === "blizzard" ? 28 : weather === "rain" ? -15 : 0)) * dt; flake.y += flake.speed * (weather === "rain" ? 4 : weather === "blizzard" ? 1.6 : 1) * dt;
       if (flake.y > height + 5) { flake.y = -5; flake.x = random(0,width); }
       if (flake.x < -5) flake.x = width + 5; else if (flake.x > width + 5) flake.x = -5;
     }
@@ -1446,7 +1457,21 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
     if (frame) cancelAnimationFrame(frame); frame = 0; previous = 0; draw();
     if (!motion.matches && !document.hidden) frame = requestAnimationFrame(tick);
   }
-  resize(); addEventListener("resize", resize); document.addEventListener("visibilitychange", updateMotion);
+  async function refreshWeather() {
+    try {
+      const init = window.Telegram?.WebApp?.initData;
+      if (!init) return;
+      const response = await fetch("/api/weather", { headers: { "X-Telegram-Init-Data": init }, cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (["snow", "blizzard", "clear", "rain"].includes(data.weather) && weather !== data.weather) {
+        weather = data.weather; document.body.dataset.weather = weather; resize();
+      }
+    } catch (_) { /* При отсутствии сети сохраняем текущую погоду. */ }
+  }
+  window.refreshWeather = refreshWeather;
+  resize(); refreshWeather(); setInterval(refreshWeather, 60000);
+  addEventListener("resize", resize); document.addEventListener("visibilitychange", () => { updateMotion(); if (!document.hidden) refreshWeather(); });
   if (motion.addEventListener) motion.addEventListener("change", updateMotion); else motion.addListener?.(updateMotion);
   updateMotion();
 })();
