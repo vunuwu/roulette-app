@@ -2263,13 +2263,17 @@ const server =
             if (b.action === "delete") delete db.promos[code];
             else {
               const percent = Number(b.percent), productId = String(b.productId || "");
-              if (!Number.isInteger(percent) || percent < 1 || percent > 99 || !shopDb.products.some(p => String(p.id) === productId && p.active !== false) || !shopStock[productId]?.auto) return send(res, 400, { error: "Укажите скидку 1–99% и ID товара с автоматической продажей." });
+              if (!Number.isInteger(percent) || percent < 1 || percent > 99 || !shopDb.products.some(p => p && String(p.id) === productId && p.active !== false) || !shopStock[productId]?.auto) return send(res, 400, { error: "Укажите скидку 1–99% и выберите товар с автоматической продажей." });
               db.promos[code] = { productId, percent };
             }
             if (!flushSave()) { if (previous) db.promos[code] = previous; else delete db.promos[code]; return send(res, 500, { error: "Не удалось сохранить." }); }
             dirty = true; backupSoon();
           }
-          return send(res, 200, { promos: db.promos });
+          return send(res, 200, {
+            promos: db.promos,
+            products: shopDb.products.filter(p => p && p.active !== false && shopStock[String(p.id)]?.auto).map(p => ({ id: String(p.id), name: p.name })),
+            productNames: Object.fromEntries(shopDb.products.filter(Boolean).map(p => [String(p.id), p.name]))
+          });
         }
 
         if (url === "/api/admin/promo-history" && (req.method === "GET" || req.method === "POST")) {
