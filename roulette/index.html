@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Рулетка honestiTG</title>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <style>
 :root{
@@ -146,6 +146,59 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 
 /* Зимний пейзаж нарисован в SVG и затемнён для читаемости интерфейса. */
 body{background:linear-gradient(180deg,rgba(5,19,37,.42),rgba(5,19,37,.7)),url("/assets/winter-landscape.svg") center center / cover no-repeat fixed #102943}
+
+/* Детали зимнего интерфейса */
+:root{--line:rgba(183,221,239,.2);--mute:#b4ccda;--ink:#f2f9fa}
+main{padding-top:22px;padding-bottom:48px}
+h1{font-size:clamp(27px,7.3vw,34px);letter-spacing:-1px;text-shadow:0 3px 20px rgba(0,12,28,.4)}
+h1 span{background-image:linear-gradient(120deg,#e8fbff 5%,#8cd6eb 70%,#bdeeff)}
+.sub{line-height:1.6;color:#c2d9e2}
+.holiday-greeting{border-color:rgba(191,237,237,.28);background:rgba(13,48,65,.65);color:#c7f5e7;box-shadow:inset 0 1px rgba(255,255,255,.12),0 6px 24px rgba(0,20,32,.22);letter-spacing:.04em}
+.holiday-lights{max-width:340px;margin-bottom:21px;opacity:.86}
+.spin-caption{text-transform:uppercase;letter-spacing:.18em;font-size:10px;color:#c4e9ee;margin-bottom:8px}
+.reel-wrap{padding:6px;border:1px solid rgba(211,246,252,.3);border-radius:24px;background:linear-gradient(145deg,rgba(173,231,238,.24),rgba(30,83,107,.28));box-shadow:0 20px 45px rgba(0,12,27,.38),inset 0 1px rgba(255,255,255,.24)}
+.reel-frame{border-radius:17px;border:1px solid rgba(215,247,252,.75);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 0 26px rgba(122,212,235,.2)}
+.pointer{right:-13px;filter:drop-shadow(0 2px 7px rgba(196,242,255,.65))}
+.spin-actions,.rules,.grant,.ulookup{border:1px solid rgba(177,229,237,.22);background:linear-gradient(150deg,rgba(26,66,83,.96),rgba(11,32,52,.97));box-shadow:0 14px 34px rgba(0,13,28,.24),inset 0 1px rgba(233,255,255,.1)}
+main .spin-actions{padding:18px;border-radius:22px;background:linear-gradient(150deg,rgba(25,65,82,.96),rgba(10,31,50,.97))}
+.spin-actions h2{font-size:17px;letter-spacing:-.3px}.spin-actions p{color:#a9c7d4;line-height:1.5}
+#spin,#giftSpin,main #freeSpin{min-height:52px;border-radius:14px;box-shadow:inset 0 1px rgba(255,255,255,.24),0 7px 18px rgba(0,16,30,.2)}
+#spin{background:linear-gradient(110deg,#307ab2,#69bad8);color:#fff}
+main #freeSpin{background:linear-gradient(110deg,#1d645e,#388c83);border:1px solid rgba(171,241,220,.52);color:#f0fff9}
+#giftSpin{background:linear-gradient(110deg,#86723c,#d0af64);color:#fff}
+#result,#cooldown{border-color:rgba(170,229,234,.25);background:rgba(11,39,54,.93)}
+.navigation{gap:9px}.navigation .menu-btn,.navigation a{min-height:52px;border-radius:14px;background:linear-gradient(145deg,rgba(37,80,96,.9),rgba(13,40,58,.94));box-shadow:inset 0 1px rgba(255,255,255,.08),0 6px 14px rgba(0,13,28,.16)}
+.navigation .menu-btn:active,.navigation a:active{transform:scale(.98)}
+.ticker{border-color:rgba(173,235,231,.36);background:linear-gradient(110deg,rgba(30,89,95,.95),rgba(14,45,67,.95));box-shadow:0 8px 20px rgba(0,15,25,.2),inset 0 1px rgba(255,255,255,.12)}
+.sheet{background:linear-gradient(160deg,#153f52,#0a1d31 48%,#071827)}
+.sheet-head{position:sticky;top:-18px;z-index:3;padding:12px 0;background:linear-gradient(180deg,#12364b 75%,rgba(18,54,75,.94));border-bottom:1px solid var(--line)}
+.sheet-head h2{letter-spacing:-.4px}.sheet .tab-btn{border-color:rgba(175,224,235,.22);background:rgba(111,181,194,.08);color:#d2eaf0}
+.sheet .tab-btn.active{background:linear-gradient(110deg,#28799c,#4ca8ad);border-color:rgba(187,240,237,.55)}
+.inventory-item{border-radius:15px;background:rgba(23,59,74,.74);box-shadow:inset 0 1px rgba(255,255,255,.06)}
+.inventory-item img{border:1px solid rgba(188,228,235,.2)}.inventory-date{color:#abc5cf}
+.grant,.ulookup{border-radius:17px;padding:15px}.grant h3,.ulookup h3{color:#ecfbfa}
+.grant-form{flex-wrap:wrap}.grant-form input{flex:1 1 90px;width:100%}
+.grant input,.grant select,.ulookup-form input,#adminSearch{min-width:0;border:1px solid rgba(175,222,230,.25);border-radius:11px;background:rgba(4,23,37,.72);color:#f0fbfc;font:inherit}
+.grant select{width:100%;padding:10px}.grant input:focus-visible,.grant select:focus-visible,.ulookup input:focus-visible,#adminSearch:focus-visible{outline:2px solid #9ce5e6;outline-offset:2px}
+#chanceFields label{display:flex!important;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;color:#c7e0e4;font-size:13px}#chanceFields input{width:90px;padding:8px}
+.grant summary{padding:8px 0;color:#c1e2e6}.stats div{background:rgba(70,132,143,.1);border-color:rgba(176,224,230,.17)}
+.filters .tab-btn{width:auto}.inventory-empty{background:rgba(20,51,65,.65);color:#c2dce1}
+button:disabled{filter:saturate(.6)}button:focus-visible,a:focus-visible{outline:2px solid #b9f4ef;outline-offset:3px}
+@media(max-width:360px){main{padding-left:14px;padding-right:14px}.grant-form input{flex-basis:100%}.navigation{gap:7px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* Зимние детали и неподвижный вариант для тех, кто отключил анимацию. */
+body{font-family:"Manrope",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.005em}
+h1,h2,h3,button{letter-spacing:-.025em}
+.holiday-lights{position:relative;align-items:flex-start;min-height:25px;padding:0 14px 8px;border:0;overflow:visible}
+.holiday-lights:before{content:"";position:absolute;left:0;right:0;top:0;height:10px;border-top:1px solid rgba(195,234,228,.5);border-radius:50%;pointer-events:none}
+.holiday-lights span{position:relative;flex:0 0 8px;width:8px;height:12px;margin-top:2px;border-radius:45% 45% 50% 50%;background:radial-gradient(circle at 35% 25%,#fff9dc,#f3c778 52%,#b66d43);box-shadow:0 0 7px rgba(255,219,145,.7),0 0 17px rgba(255,204,115,.25);animation:holiday-glow 3.8s ease-in-out infinite alternate}
+.holiday-lights span:before{content:"";position:absolute;left:2px;top:-4px;width:4px;height:4px;border-radius:1px;background:#9db8b0}
+.holiday-lights span:nth-child(3n+2){background:radial-gradient(circle at 35% 25%,#f0ffff,#93e5e4 55%,#3d9ea9);box-shadow:0 0 8px rgba(151,243,234,.65),0 0 18px rgba(125,231,225,.22)}
+.holiday-lights span:nth-child(3n){background:radial-gradient(circle at 35% 25%,#fff7ef,#efb3a7 55%,#b96f75);box-shadow:0 0 8px rgba(255,187,174,.6),0 0 18px rgba(255,161,158,.2)}
+.holiday-greeting{font-weight:700;letter-spacing:.025em}
+#snow{opacity:.78}
+@media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.62}}
 </style>
 </head>
 
@@ -225,7 +278,7 @@ body{background:linear-gradient(180deg,rgba(5,19,37,.42),rgba(5,19,37,.7)),url("
 <div class="sheet" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle" hidden>
   <div class="sheet-inner">
     <div class="sheet-head">
-      <h2 id="adminTitle">🛠 История круток</h2>
+      <h2 id="adminTitle">🛠 Админ-меню</h2>
       <button class="tab-btn" data-close>✕ Закрыть</button>
     </div>
     <div class="grant">
@@ -1354,62 +1407,48 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
 </script>
 
 <script>
-(function(){
-  const c = document.getElementById("snow");
-
-  if (!c) return;
-  const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)").matches;
-
-  const x = c.getContext("2d");
-  if (!x) return;
-  const d = Math.min(devicePixelRatio || 1, 2);
-  const f = [];
-  let w, h;
-
-  function rs() {
-    w = innerWidth;
-    h = innerHeight;
-    c.width = w * d;
-    c.height = h * d;
-    x.setTransform(d,0,0,d,0,0);
+(() => {
+  const canvas = document.getElementById("snow");
+  const ctx = canvas?.getContext("2d");
+  if (!ctx) return;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  let width = 0, height = 0, flakes = [], frame = 0, previous = 0;
+  const random = (min, max) => min + Math.random() * (max - min);
+  function resize() {
+    width = innerWidth; height = innerHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const count = Math.min(75, Math.max(30, Math.round(width * height / 11000)));
+    flakes = Array.from({length: count}, () => ({x: random(0,width), y: random(0,height), r: random(.5,2.3), speed: random(10,27), phase: random(0,6.28), opacity: random(.25,.68)}));
+    draw();
   }
-
-  rs();
-  addEventListener("resize", () => { rs(); if (reducedMotion) t(); });
-
-  for (let i = 0; i < 55; i++) {
-    f.push({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      r: Math.random() * 2.2 + .6,
-      s: Math.random() * .6 + .25,
-      p: Math.random() * 6.28
-    });
-  }
-
-  function t() {
-    x.clearRect(0,0,w,h);
-
-    for (const a of f) {
-      a.y += a.s;
-      a.p += .012;
-      a.x += Math.sin(a.p) * .35;
-
-      if (a.y > h + 4) {
-        a.y = -4;
-        a.x = Math.random() * w;
-      }
-
-      x.beginPath();
-      x.arc(a.x,a.y,a.r,0,6.283);
-      x.fillStyle = "rgba(235,245,255," + (.35 + a.r * .18) + ")";
-      x.fill();
+  function draw() {
+    ctx.clearRect(0,0,width,height);
+    for (const flake of flakes) {
+      ctx.beginPath(); ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(226,248,255,${flake.opacity})`; ctx.fill();
+      if (flake.r > 1.7) { ctx.fillStyle = "rgba(244,255,255,.22)"; ctx.fillRect(flake.x - .4, flake.y - flake.r - 1, .8, flake.r * 2 + 2); }
     }
-
-    if (!reducedMotion) requestAnimationFrame(t);
   }
-
-  t();
+  function tick(now) {
+    frame = 0;
+    if (motion.matches || document.hidden) { previous = 0; return; }
+    const dt = previous ? Math.min((now - previous) / 1000, .05) : 0; previous = now;
+    for (const flake of flakes) {
+      flake.phase += dt * .55; flake.x += Math.sin(flake.phase) * 5 * dt; flake.y += flake.speed * dt;
+      if (flake.y > height + 5) { flake.y = -5; flake.x = random(0,width); }
+      if (flake.x < -5) flake.x = width + 5; else if (flake.x > width + 5) flake.x = -5;
+    }
+    draw(); frame = requestAnimationFrame(tick);
+  }
+  function updateMotion() {
+    if (frame) cancelAnimationFrame(frame); frame = 0; previous = 0; draw();
+    if (!motion.matches && !document.hidden) frame = requestAnimationFrame(tick);
+  }
+  resize(); addEventListener("resize", resize); document.addEventListener("visibilitychange", updateMotion);
+  if (motion.addEventListener) motion.addEventListener("change", updateMotion); else motion.addListener?.(updateMotion);
+  updateMotion();
 })();
 </script>
 
