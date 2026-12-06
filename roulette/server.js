@@ -237,6 +237,12 @@ function normalizeDb(x) {
   if (!x.promos || typeof x.promos !== "object") x.promos = {};
   if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
   if (!x.promoUses || typeof x.promoUses !== "object") x.promoUses = {};
+  if (!Array.isArray(x.promoHistory)) {
+    x.promoHistory = Object.entries(x.promoUses).map(([key, use]) => {
+      const [userId, productId] = key.split(":");
+      return { ...use, userId, productId, status: "unknown" };
+    });
+  }
   if (!x.chances || typeof x.chances !== "object") x.chances = {};
   for (const type of ["free", "paid", "gift"]) {
     const v = x.chances[type];
@@ -354,7 +360,7 @@ function isValidSpinInvoice(userId, currency, amount, payload) {
 function parseAccPayload(payload) {
   const m = /^(buyacc|buypromo):(\d+):(\d+):(\d+):[0-9a-f]+$/.exec(String(payload || ""));
   if (!m) return null;
-  return { productId: m[2], userId: m[3], price: Number(m[4]), promo: m[1] === "buypromo" };
+  return { productId: m[2], userId: m[3], price: Number(m[4]), promo: m[1] === "buypromo", payload: String(payload) };
 }
 
 function isValidAccInvoice(userId, currency, amount, payload, queryId) {
@@ -379,8 +385,11 @@ function isValidAccInvoice(userId, currency, amount, payload, queryId) {
     const used = db.promoUses[key];
     if (used && (used.payload !== payload || used.queryId !== String(queryId))) return { ok: false, acc, reason: "promo_used" };
     if (!used) {
-      db.promoUses[key] = { payload, queryId: String(queryId), code: invoice.code, at: Date.now() };
-      if (!flushSave()) { delete db.promoUses[key]; return { ok: false, acc }; }
+      if (db.promoHistory.some(entry => entry.payload === payload)) return { ok: false, acc, reason: "promo_used" };
+      const entry = { payload, queryId: String(queryId), code: invoice.code, at: Date.now(), userId: acc.userId, productId: acc.productId, price: acc.price, status: "pending" };
+      db.promoUses[key] = { payload, queryId: entry.queryId, code: invoice.code, at: entry.at };
+      db.promoHistory.push(entry);
+      if (!flushSave()) { delete db.promoUses[key]; db.promoHistory.pop(); return { ok: false, acc }; }
       dirty = true; backupSoon();
     }
   }
@@ -404,6 +413,17 @@ async function deliverAccPurchase(acc, from, chargeId) {
 
 async function deliverAccPurchaseOnce(acc, from, chargeId) {
   const st = stockOf(acc.productId);
+
+  if (acc.promo) {
+    const entry = db.promoHistory.find(e => e.payload === acc.payload);
+    if (!entry) throw new Error("promo payment without checkout history");
+    const oldEntry = { ...entry };
+    const key = `${acc.userId}:${acc.productId}`, previousUse = db.promoUses[key];
+    entry.status = "paid"; entry.chargeId = chargeId; entry.paidAt = entry.paidAt || Date.now();
+    if (!previousUse) db.promoUses[key] = { payload: acc.payload, queryId: entry.queryId, code: entry.code, at: entry.at };
+    if (!flushSave()) { for (const k of Object.keys(entry)) delete entry[k]; Object.assign(entry, oldEntry); if (!previousUse) delete db.promoUses[key]; throw new Error("promo payment save failed"); }
+    dirty = true; backupSoon();
+  }
 
   // Тот же платёж уже обработан (Telegram иногда повторяет update) — не выдаём дважды.
   let item = st.items.find(it => it.chargeId === chargeId && it.deliveryPending);
@@ -2171,6 +2191,24 @@ const server =
           );
         }
 
+        if (url === "/api/weather" && req.method === "GET") {
+          if (!authUser(req, res)) return;
+          const modes = ["snow", "blizzard", "clear", "rain"];
+          const mode = modes.includes(db.weatherMode) ? db.weatherMode : "auto";
+          const period = 2 * 60 * 60 * 1000;
+          return send(res, 200, { mode, weather: mode === "auto" ? modes[Math.floor(Date.now() / period) % modes.length] : mode, nextChange: mode === "auto" ? (Math.floor(Date.now() / period) + 1) * period : null });
+        }
+        if (url === "/api/admin/weather" && req.method === "POST") {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const b = await readBody(req);
+          if (!["auto", "snow", "blizzard", "clear", "rain"].includes(b.mode)) return send(res, 400, { error: "Неизвестная погода." });
+          const old = db.weatherMode; db.weatherMode = b.mode;
+          if (!flushSave()) { if (old === undefined) delete db.weatherMode; else db.weatherMode = old; return send(res, 500, { error: "Не удалось сохранить." }); }
+          dirty = true; backupSoon();
+          return send(res, 200, { ok: true });
+        }
+
         if (url === "/api/admin/chances" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res);
           if (!u) return;
@@ -2202,6 +2240,29 @@ const server =
             dirty = true; backupSoon();
           }
           return send(res, 200, { promos: db.promos });
+        }
+
+        if (url === "/api/admin/promo-history" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const b = await readBody(req);
+            const entry = db.promoHistory.find(e => e.payload === b.payload);
+            if (!entry || !["pending", "unknown"].includes(entry.status)) return send(res, 409, { error: "Блокировка уже снята или оплата подтверждена." });
+            if (Date.now() - entry.at < 10 * 60 * 1000) return send(res, 409, { error: "Подождите 10 минут после проверки оплаты." });
+            const key = `${entry.userId}:${entry.productId}`, use = db.promoUses[key];
+            if (!use || use.payload !== entry.payload) return send(res, 409, { error: "Блокировка уже изменилась. Обновите историю." });
+            const oldStatus = entry.status; entry.status = "released"; entry.releasedAt = Date.now(); entry.releasedBy = String(u.id); delete db.promoUses[key];
+            if (!flushSave()) { entry.status = oldStatus; delete entry.releasedAt; delete entry.releasedBy; db.promoUses[key] = use; return send(res, 500, { error: "Не удалось сохранить." }); }
+            dirty = true; backupSoon();
+          }
+          const items = db.promoHistory.slice(-200).reverse().map(e => ({
+            payload: e.payload, code: e.code, userId: e.userId, productId: e.productId,
+            productName: shopDb.products.find(p => String(p.id) === e.productId)?.name || "",
+            price: e.price ?? db.promoInvoices[e.payload]?.price, at: e.at, status: e.status,
+            paidAt: e.paidAt, releasedAt: e.releasedAt, releasedBy: e.releasedBy
+          }));
+          return send(res, 200, { items });
         }
 
         // ---------- Админ: изменить цену платной крутки ----------
