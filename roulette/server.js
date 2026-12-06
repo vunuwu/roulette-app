@@ -234,6 +234,9 @@ let freeNotifyFromNew = false;
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
   if (!Array.isArray(x.grants)) x.grants = [];
+  if (!x.managers || typeof x.managers !== "object" || Array.isArray(x.managers)) x.managers = {};
+  if (!x.reviewInvites || typeof x.reviewInvites !== "object" || Array.isArray(x.reviewInvites)) x.reviewInvites = {};
+  if (!Array.isArray(x.reviews)) x.reviews = [];
   if (!x.promos || typeof x.promos !== "object") x.promos = {};
   if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
   if (!x.promoUses || typeof x.promoUses !== "object") x.promoUses = {};
@@ -655,14 +658,18 @@ const SHOP_EDITOR_IDS = new Set(
     .filter(x => /^[1-9]\d{0,19}$/.test(x))
 );
 
-function canEditShop(u) {
+const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation"];
+function isAdmin(u) { return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID); }
+function permissionsFor(u) {
+  if (isAdmin(u)) return MANAGER_PERMISSIONS.slice();
   const id = String(u.id);
-  return Boolean((ADMIN_ID && id === ADMIN_ID) || SHOP_EDITOR_IDS.has(id));
+  if (Object.prototype.hasOwnProperty.call(db.managers, id)) {
+    return Array.isArray(db.managers[id]) ? db.managers[id].filter(p => MANAGER_PERMISSIONS.includes(p)) : [];
+  }
+  return SHOP_EDITOR_IDS.has(id) ? ["products", "stock"] : [];
 }
-
-function isAdmin(u) {
-  return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID);
-}
+function hasPermission(u, permission) { return permissionsFor(u).includes(permission); }
+function canEditShop(u) { return hasPermission(u, "products"); }
 
 // Все крутки всех пользователей, новые сверху.
 function adminHistory(params) {
@@ -1830,6 +1837,29 @@ const server =
             });
           }
 
+          if (url === "/internal/reviews" && req.method === "POST") {
+            if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+            const b = await readBody(req), token = String(b.token || ""), userId = String(b.userId || "");
+            if (!/^[0-9a-f]{32}$/.test(token) || !/^[1-9]\d{0,19}$/.test(userId)) return send(res, 400, { error: "Недействительная ссылка." });
+            const invite = db.reviewInvites[token];
+            if (!invite || invite.userId !== userId) return send(res, 403, { error: "Эта ссылка предназначена другому покупателю или недействительна." });
+            if (b.action === "check") {
+              if (invite.used) return send(res, 409, { error: "По этой ссылке отзыв уже оставлен." });
+              return send(res, 200, { product: invite.product });
+            }
+            if (b.action !== "submit") return send(res, 400, { error: "Неизвестное действие." });
+            if (invite.used) {
+              if (invite.reviewId && db.reviews.some(r => r.id === invite.reviewId && r.requestId === b.requestId)) return send(res, 200, { ok: true, duplicate: true });
+              return send(res, 409, { error: "По этой ссылке отзыв уже оставлен." });
+            }
+            const rating = b.rating, reviewText = typeof b.text === "string" ? b.text.trim() : "";
+            if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !reviewText || reviewText.length > 1000 || !/^[0-9a-f]{32}$/.test(String(b.requestId || ""))) return send(res, 400, { error: "Укажите оценку 1–5 и текст до 1000 символов." });
+            const review = { id: crypto.randomBytes(16).toString("hex"), requestId: b.requestId, userId, name: String(b.name || "Покупатель").trim().slice(0, 80) || "Покупатель", product: invite.product, rating, text: reviewText, at: Date.now(), hidden: false };
+            db.reviews.push(review); invite.used = true; invite.reviewId = review.id;
+            if (!flushSave()) { db.reviews.pop(); invite.used = false; delete invite.reviewId; return send(res, 500, { error: "Не удалось сохранить отзыв." }); }
+            dirty = true; backupSoon(); return send(res, 200, { ok: true });
+          }
+
           // статистика для /admin
           if (req.method === "GET" && url === "/internal/stats") {
             return send(res, 200, computeStats());
@@ -2397,6 +2427,54 @@ const server =
           );
         }
 
+        if (url === "/api/admin/managers" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+            const b = await readBody(req), id = String(b.userId || "").trim();
+            if (!/^[1-9]\d{0,19}$/.test(id) || id === ADMIN_ID || !Array.isArray(b.permissions) || b.permissions.some(p => !MANAGER_PERMISSIONS.includes(p))) return send(res, 400, { error: "Укажите ID менеджера и допустимые права." });
+            const existed = Object.prototype.hasOwnProperty.call(db.managers, id), old = db.managers[id];
+            db.managers[id] = [...new Set(b.permissions)];
+            if (!flushSave()) { if (existed) db.managers[id] = old; else delete db.managers[id]; return send(res, 500, { error: "Не удалось сохранить." }); }
+            dirty = true; backupSoon();
+          }
+          const ids = new Set([...SHOP_EDITOR_IDS, ...Object.keys(db.managers)]);
+          return send(res, 200, { managers: [...ids].filter(id => id !== ADMIN_ID).map(id => ({ userId: id, permissions: permissionsFor({id}), fromEnvironment: SHOP_EDITOR_IDS.has(id) })) });
+        }
+
+        // Ссылки выдаются только администратору; подтверждение привязано к Telegram ID.
+        if (url === "/api/admin/review-invites" && req.method === "POST") {
+          const u = authUser(req, res); if (!u) return;
+          if (!hasPermission(u, "review_invites")) return send(res, 403, { error: "Нет доступа." });
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const b = await readBody(req), userId = String(b.userId || "").trim(), product = String(b.product || "").trim();
+          if (!/^[1-9]\d{0,19}$/.test(userId) || !product || product.length > 120) return send(res, 400, { error: "Укажите числовой Telegram ID покупателя и название товара (до 120 символов)." });
+          const token = crypto.randomBytes(16).toString("hex");
+          db.reviewInvites[token] = { userId, product, createdAt: Date.now(), createdBy: String(u.id), used: false };
+          if (!flushSave()) { delete db.reviewInvites[token]; return send(res, 500, { error: "Не удалось сохранить ссылку." }); }
+          dirty = true; backupSoon();
+          return send(res, 200, { token });
+        }
+        if (url === "/api/reviews" && req.method === "GET") {
+          if (!authUser(req, res)) return;
+          const reviews = db.reviews.filter(r => !r.hidden);
+          const average = reviews.length ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length : 0;
+          return send(res, 200, { count: reviews.length, average, items: reviews.slice(-100).reverse().map(({ name, product, rating, text, at }) => ({ name, product, rating, text, at })) });
+        }
+        if (url === "/api/admin/reviews" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!hasPermission(u, "review_moderation")) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const b = await readBody(req), review = db.reviews.find(r => r.id === b.id);
+            if (!review || typeof b.hidden !== "boolean") return send(res, 400, { error: "Отзыв не найден." });
+            const old = review.hidden; review.hidden = b.hidden;
+            if (!flushSave()) { review.hidden = old; return send(res, 500, { error: "Не удалось сохранить." }); }
+            dirty = true; backupSoon();
+          }
+          return send(res, 200, { items: db.reviews.slice(-100).reverse().map(({ id, name, product, rating, text, at, hidden }) => ({ id, name, product, rating, text, at, hidden: !!hidden })) });
+        }
+
         // ---------- Каталог магазина ----------
 
         if (url === "/api/announcement" && req.method === "GET") {
@@ -2420,7 +2498,9 @@ const server =
             });
           return send(res, 200, {
             products,
-            isAdmin: canEditShop(u)
+            isAdmin: canEditShop(u),
+            isOwner: isAdmin(u),
+            permissions: permissionsFor(u)
           });
         }
 
@@ -2429,7 +2509,7 @@ const server =
         if (url === "/api/shop-stock" && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к складу." });
+          if (!hasPermission(u, "stock")) return send(res, 403, { error: "Нет доступа к складу." });
 
           const productId = String(new URL(req.url, "http://localhost").searchParams.get("productId") || "");
           if (!productId) return send(res, 400, { error: "Не указан товар." });
@@ -2449,7 +2529,7 @@ const server =
         if (url === "/api/shop-stock" && req.method === "POST") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к складу." });
+          if (!hasPermission(u, "stock")) return send(res, 403, { error: "Нет доступа к складу." });
 
           const b = await readBody(req);
           const productId = String(b.productId || "");
