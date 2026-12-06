@@ -2572,6 +2572,8 @@ const server =
           const b = await readBody(req);
           const productId = String(b.productId || "");
           if (!productId) return send(res, 400, { error: "Не указан товар." });
+          const stockProduct = shopDb.products.find(p => p && String(p.id) === productId && p.active !== false);
+          if (!stockProduct) return send(res, 404, { error: "Товар не найден." });
           const st = stockOf(productId);
 
           if (b.action === "config") {
@@ -2592,7 +2594,21 @@ const server =
             return send(res, 200, { ok: true, auto: st.auto, priceStars: st.priceStars });
           }
 
+          if (b.action === "set-account") {
+            if (!["full", "accounts"].includes(stockProduct.category)) return send(res, 400, { error: "Данные аккаунта можно прикрепить только к офферу в разделах «Полный доступ» или «Аккаунты»." });
+            const cred = String(b.cred || "").trim();
+            if (!cred || cred.length > 2000) return send(res, 400, { error: "Укажите данные аккаунта длиной до 2000 символов." });
+            const available = st.items.filter(it => it.status === "available");
+            if (available.length > 1) return send(res, 400, { error: "У оффера несколько записей на складе. Удалите лишние записи перед сохранением." });
+            const previous = st.items.slice();
+            st.items = st.items.filter(it => it.status !== "available");
+            st.items.push({ id: Date.now() + crypto.randomInt(1, 100000), cred, status: "available", addedAt: Date.now() });
+            try { saveShopStock(); } catch { st.items = previous; return send(res, 500, { error: "Не удалось сохранить данные аккаунта." }); }
+            return send(res, 200, { ok: true });
+          }
+
           if (b.action === "add") {
+            if (["full", "accounts"].includes(stockProduct.category)) return send(res, 400, { error: "Для этого раздела сохраните данные одного аккаунта у оффера." });
             const lines = String(b.lines || "")
               .split("\n")
               .map(x => x.trim())
