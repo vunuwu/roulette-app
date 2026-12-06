@@ -12,8 +12,8 @@
   --mute:#9bb2c8;--line:rgba(150,200,240,.2);--accent:#3f9be0;
   --accent2:#2467b0;--gold:#d6efff;
   box-sizing:border-box;
-  padding-top:env(safe-area-inset-top,0px);
-  padding-bottom:env(safe-area-inset-bottom,0px)
+  padding-top:calc(max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px));
+  padding-bottom:calc(max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)) + var(--tg-content-safe-area-inset-bottom,0px))
 }
 *{box-sizing:border-box}
 html{min-height:100%;background:var(--bg)}
@@ -101,7 +101,7 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 [hidden]{display:none!important}
 .menu-btn{margin-top:10px;background:rgba(190,225,255,.08);color:var(--ink);border:1.5px solid var(--line);font-size:15px}
 .prize-time{display:block;color:#a9d4f5;font-size:12px;font-weight:400;margin:4px 0}
-.sheet{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:calc(18px + env(safe-area-inset-top,0px)) 16px calc(30px + env(safe-area-inset-bottom,0px))}
+.sheet{position:fixed;inset:0;z-index:10;overflow-y:auto;background:var(--bg);padding:calc(18px + max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px)) + var(--tg-content-safe-area-inset-top,0px)) 16px calc(30px + max(env(safe-area-inset-bottom,0px),var(--tg-safe-area-inset-bottom,0px)) + var(--tg-content-safe-area-inset-bottom,0px))}
 .sheet-inner{max-width:420px;margin:0 auto}
 .sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
 .sheet-head h2{margin:0;font-size:21px}
@@ -241,7 +241,8 @@ body{background:linear-gradient(180deg,rgba(5,19,37,.42),rgba(5,19,37,.7)),url("
       <div id="chanceFields"></div><button class="tab-btn" id="chanceSave">Сохранить шансы</button><div id="chanceStatus"></div></div>
     <div class="grant"><h3>🏷 Промокоды для товаров с автооплатой</h3>
       <div class="grant-form"><input id="promoCode" placeholder="Код (латиница)"><input id="promoProduct" type="number" placeholder="ID товара"><input id="promoPercent" type="number" min="1" max="99" placeholder="Скидка %"></div>
-      <button class="tab-btn" id="promoSave">Сохранить</button><button class="tab-btn" id="promoDelete">Удалить по коду</button><div id="promoStatus"></div><div id="promoList"></div></div>
+      <button class="tab-btn" id="promoSave">Сохранить</button><button class="tab-btn" id="promoDelete">Удалить по коду</button><div id="promoStatus"></div><div id="promoList"></div>
+      <details><summary>История применения промокодов</summary><p style="font-size:12px;color:var(--mute)">Перед снятием блокировки проверьте, что оплата не прошла. Снять блокировку можно через 10 минут после проверки оплаты.</p><button class="tab-btn" id="promoHistoryRefresh">Обновить историю</button><div id="promoHistory"></div></details></div>
     <div class="grant">
       <h3>🎁 Выдать крутки</h3>
       <div class="grant-form">
@@ -291,7 +292,14 @@ body{background:linear-gradient(180deg,rgba(5,19,37,.42),rgba(5,19,37,.7)),url("
 
 <script>
 const tg = window.Telegram?.WebApp;
-if (tg) { tg.ready(); tg.expand(); }
+if (tg) {
+  tg.ready();
+  tg.expand();
+  // Полноэкранный режим появился в Telegram Mini Apps 8.0.
+  if (tg.initData && tg.isVersionAtLeast?.("8.0") && typeof tg.requestFullscreen === "function") {
+    try { tg.requestFullscreen(); } catch (error) { console.warn("Полный экран недоступен:", error); }
+  }
+}
 
 // Сервер находится на том же адресе, что и страница.
 // Адрес нельзя менять через ссылку: иначе на чужой сервер уйдут данные входа.
@@ -887,6 +895,25 @@ async function adminPost(path, body) { const r = await apiFetch(path, { method:"
 async function loadSettings() { try { chanceData = await getJson("/api/admin/chances"); renderChances(); const d = await getJson("/api/admin/promos"); document.getElementById("promoList").textContent = Object.entries(d.promos).map(([code,p]) => `${code}: товар ${p.productId}, скидка ${p.percent}%`).join("; ") || "Промокодов пока нет."; } catch(e) { chanceStatus.textContent = e.message; } }
 chanceType.onchange = () => { if (chanceData) renderChances(); };
 document.getElementById("chanceSave").onclick = async () => { try { const values = [...chanceFields.querySelectorAll("input")].map(x => x.value === "" ? null : Number(x.value)); chanceData = await adminPost("/api/admin/chances", {type:chanceType.value, values}); renderChances(); chanceStatus.textContent = "Шансы сохранены."; } catch(e) { chanceStatus.textContent = e.message; } };
+async function loadPromoHistory() {
+  const host = document.getElementById("promoHistory"); host.textContent = "Загружаем…";
+  try {
+    const data = await getJson("/api/admin/promo-history"); host.replaceChildren();
+    if (!data.items.length) { host.textContent = "Применений пока нет."; return; }
+    data.items.forEach(item => {
+      const row = document.createElement("div"); row.style.cssText = "padding:10px 0;border-bottom:1px solid var(--line);font-size:12px;overflow-wrap:anywhere";
+      const line = document.createElement("div");
+      const state = { pending:"Ожидает подтверждения оплаты", paid:"Оплата получена", released:"Блокировка снята", unknown:"Старая запись: статус оплаты неизвестен" }[item.status] || "Неизвестно";
+      line.textContent = `${item.code} · пользователь ${item.userId} · товар ${item.productName || item.productId} (ID ${item.productId}) · ${item.price ?? "—"} ⭐ · ${new Date(item.at).toLocaleString("ru-RU")} · ${state}`;
+      row.appendChild(line);
+      if (item.releasedAt) { const note = document.createElement("div"); note.textContent = `Блокировку снял администратор ${item.releasedBy}, ${new Date(item.releasedAt).toLocaleString("ru-RU")}`; row.appendChild(note); }
+      if (item.status === "pending" || item.status === "unknown") { const button = document.createElement("button"); button.className = "tab-btn"; button.textContent = "Снять блокировку"; button.onclick = async () => { if (!confirm("Проверьте, что оплата не прошла. Снять блокировку промокода?")) return; button.disabled = true; try { await adminPost("/api/admin/promo-history", { payload:item.payload }); await loadPromoHistory(); } catch(e) { alert(e.message); button.disabled = false; } }; row.appendChild(button); }
+      host.appendChild(row);
+    });
+  } catch(e) { host.textContent = e.message; }
+}
+document.getElementById("promoHistoryRefresh").onclick = loadPromoHistory;
+
 async function savePromo(action) { const status = document.getElementById("promoStatus"); try { await adminPost("/api/admin/promos", { action, code:document.getElementById("promoCode").value, productId:document.getElementById("promoProduct").value, percent:Number(document.getElementById("promoPercent").value) }); status.textContent = "Сохранено."; await loadSettings(); } catch(e) { status.textContent = e.message; } }
 document.getElementById("promoSave").onclick = () => savePromo("save"); document.getElementById("promoDelete").onclick = () => savePromo("delete");
 
@@ -1177,6 +1204,7 @@ adminButton.addEventListener("click", () => {
   loadAdmin();
   loadGrants();
   loadSettings();
+  loadPromoHistory();
 });
 
 document.querySelectorAll("[data-close]").forEach(button =>
