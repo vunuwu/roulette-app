@@ -180,6 +180,13 @@ let db = {
 
 // Отдельное постоянное хранилище каталога магазина.
 let shopDb = { products: [] };
+const SHOP_CATEGORIES = [
+  { id: "stock", name: "В наличии", icon: "📦", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
+  { id: "random", name: "Рандом", icon: "🎲", description: "Случайный аккаунт: состав заранее неизвестен. Условия смотрите в описании товара." },
+  { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
+  { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
+];
+function shopCategories() { return [...SHOP_CATEGORIES, ...(Array.isArray(shopDb.categories) ? shopDb.categories : [])]; }
 let shopStock = {}; // { [productId]: { auto, priceStars, items:[{id,cred,status,soldTo,soldToName,soldAt,chargeId}], processedCharges:[] } }
 
 function stockOf(productId) {
@@ -2486,6 +2493,27 @@ const server =
 
         // ---------- Каталог магазина ----------
 
+        if (url === "/api/shop-categories" && req.method === "POST") {
+          const u = authUser(req, res); if (!u) return;
+          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к управлению магазином." });
+          const b = await readBody(req);
+          if (!Array.isArray(shopDb.categories)) shopDb.categories = [];
+          const previous = shopDb.categories.slice();
+          if (b.action === "delete") {
+            const id = String(b.id || "");
+            if (!shopDb.categories.some(c => c.id === id)) return send(res, 404, { error: "Раздел не найден." });
+            if (shopDb.products.some(p => p && p.category === id)) return send(res, 400, { error: "Сначала перенесите товары в другой раздел или удалите их." });
+            shopDb.categories = shopDb.categories.filter(c => c.id !== id);
+          } else if (b.action === "add") {
+            const name = String(b.name || "").trim().slice(0, 40), icon = String(b.icon || "🛍️").trim().slice(0, 16), subtitle = String(b.subtitle || "").trim().slice(0, 60);
+            if (!name || !icon) return send(res, 400, { error: "Укажите название и иконку раздела." });
+            if (shopDb.categories.length >= 30) return send(res, 400, { error: "Можно добавить не более 30 разделов." });
+            shopDb.categories.push({ id: "custom_" + crypto.randomBytes(8).toString("hex"), name, icon, subtitle });
+          } else return send(res, 400, { error: "Неизвестное действие." });
+          try { saveShop(); } catch { shopDb.categories = previous; return send(res, 500, { error: "Не удалось сохранить разделы." }); }
+          return send(res, 200, { categories: shopCategories() });
+        }
+
         if (url === "/api/announcement" && req.method === "GET") {
           if (!authUser(req, res)) return;
           return send(res, 200, { announcement: db.announcement || null });
@@ -2507,6 +2535,7 @@ const server =
             });
           return send(res, 200, {
             products,
+            categories: shopCategories(),
             isAdmin: canEditShop(u),
             isOwner: isAdmin(u),
             permissions: permissionsFor(u)
@@ -2694,9 +2723,8 @@ const server =
           if (typeof b.emailNotice === "string") product.emailNotice = b.emailNotice.trim().slice(0, 1000);
           // Раздел магазина: "stock" — в наличии, "random" — рандом-аккаунты.
           // Если клиент раздел не прислал (старая версия страницы), сохраняем прежний.
-          product.category = b.category === "full" ? "full" : b.category === "random" ? "random"
-            : b.category === "stock" ? "stock"
-            : (["random", "full"].includes(product.category) ? product.category : "stock");
+          if (b.category != null && !shopCategories().some(c => c.id === b.category)) return send(res, 400, { error: "Выберите существующий раздел." });
+          product.category = b.category != null ? b.category : (product.category || "stock");
           product.active = true;
           product.updatedAt = Date.now();
 
