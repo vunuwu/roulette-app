@@ -1365,7 +1365,7 @@ let restockSending = false;
 function enqueueRestock(product, added, available) {
   if (!Array.isArray(shopDb.restockNotifications)) shopDb.restockNotifications = [];
   shopDb.restockNotifications.push({
-    id: crypto.randomUUID(), name: String(product.name || "Аккаунт").slice(0, 120),
+    id: crypto.randomUUID(), productId: String(product.id), name: String(product.name || "Аккаунт").slice(0, 120),
     category: product.category === "random" ? "random" : "stock",
     added, available
   });
@@ -1382,7 +1382,10 @@ async function sendRestockNotifications() {
       const section = item.category === "random" ? "🎲 Рандом-аккаунты" : "📦 Аккаунты в наличии";
       await tgApi("sendMessage", {
         chat_id: SHOP_CHANNEL_ID,
-        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Наличие магазина» в нашем боте.`
+        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Наличие магазина» в нашем боте.`,
+        ...(/^\d+$/.test(String(item.productId || "")) ? {
+          reply_markup: { inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}` }]] }
+        } : {})
       });
       // Удаляем только отправленное событие, даже если каталог восстановили во время запроса.
       shopDb.restockNotifications = (shopDb.restockNotifications || []).filter(x => x.id !== item.id);
