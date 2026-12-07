@@ -203,6 +203,8 @@ h1,h2,h3,button{letter-spacing:-.025em}
 .holiday-greeting{font-weight:700;letter-spacing:.025em}
 #snow{opacity:.95}
 @media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.85}}
+
+.admin-nav{display:flex;gap:8px;overflow-x:auto;margin:0 0 16px;padding:2px 0 8px;position:sticky;top:0;z-index:2;background:#10283b}.admin-nav button{white-space:nowrap;flex:0 0 auto}.admin-panel[hidden]{display:none}
 </style>
 </head>
 
@@ -285,6 +287,13 @@ h1,h2,h3,button{letter-spacing:-.025em}
       <h2 id="adminTitle">🛠 Админ-меню</h2>
       <button class="tab-btn" data-close>✕ Закрыть</button>
     </div>
+    <nav class="admin-nav" aria-label="Разделы админ-меню">
+      <button class="tab-btn active" type="button" data-admin-tab="history" aria-pressed="true">📋 История</button>
+      <button class="tab-btn" type="button" data-admin-tab="users" aria-pressed="false">👤 Пользователи</button>
+      <button class="tab-btn" type="button" data-admin-tab="settings" aria-pressed="false">🎰 Рулетка</button>
+      <button class="tab-btn" type="button" data-admin-tab="promos" aria-pressed="false">🏷 Промокоды</button>
+    </nav>
+    <section class="admin-panel" data-admin-panel="settings" hidden>
     <div class="grant">
       <h3>💲 Цена крутки</h3>
       <div class="grant-form">
@@ -299,11 +308,15 @@ h1,h2,h3,button{letter-spacing:-.025em}
     <div class="grant"><h3>🎯 Шансы выпадения</h3>
       <select id="chanceType"><option value="free">Бесплатная</option><option value="paid">Платная</option><option value="gift">Выданная</option></select>
       <div id="chanceFields"></div><button class="tab-btn" id="chanceSave">Сохранить шансы</button><div id="chanceStatus"></div></div>
+    </section>
+    <section class="admin-panel" data-admin-panel="promos" hidden>
     <div class="grant"><h3>🏷 Промокоды для товаров с автооплатой</h3>
       <div class="grant-form"><input id="promoCode" placeholder="Код (латиница)"><input id="promoPercent" type="number" min="1" max="99" placeholder="Скидка %"></div>
       <div class="promo-products"><label><input id="promoAll" type="checkbox"> Все товары с автооплатой, включая будущие</label><div id="promoProducts">Загрузка товаров…</div></div>
       <button class="tab-btn" id="promoSave">Сохранить</button><button class="tab-btn" id="promoDelete">Удалить по коду</button><div id="promoStatus"></div><div id="promoList"></div>
       <details><summary>История применения промокодов</summary><p style="font-size:12px;color:var(--mute)">Перед снятием блокировки проверьте, что оплата не прошла. Снять блокировку можно через 10 минут после проверки оплаты.</p><button class="tab-btn" id="promoHistoryRefresh">Обновить историю</button><div id="promoHistory"></div></details></div>
+    </section>
+    <section class="admin-panel" data-admin-panel="users" hidden>
     <div class="grant">
       <h3>🎁 Выдать крутки</h3>
       <div class="grant-form">
@@ -333,6 +346,8 @@ h1,h2,h3,button{letter-spacing:-.025em}
       <div class="inventory-list" id="userList" aria-live="polite"></div>
       <button class="tab-btn" id="userMore" hidden>Показать ещё</button>
     </div>
+    </section>
+    <section class="admin-panel" data-admin-panel="history">
     <h3 style="margin:4px 0 10px;font-size:15px">📋 Все крутки</h3>
     <div class="stats" id="adminStats"></div>
     <div class="filters" id="adminFilters">
@@ -346,6 +361,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
     <input id="adminSearch" type="search" placeholder="Поиск: ID, имя или @username" aria-label="Поиск по пользователю">
     <div class="inventory-list" id="adminList" aria-live="polite"></div>
     <button class="tab-btn" id="adminMore" hidden>Показать ещё</button>
+    </section>
   </div>
 </div>
 
@@ -1106,6 +1122,7 @@ grantButton.addEventListener("click", async () => {
 adminList.addEventListener("click", event => {
   const button = event.target.closest("[data-user]");
   if (!button) return;
+  showAdminTab("users");
   grantTarget.value = button.dataset.user;
   grantStatus.textContent = "";
   adminSheet.scrollTo({ top:0, behavior:"smooth" });
@@ -1248,6 +1265,7 @@ document.querySelectorAll("[data-ufilter]").forEach(button =>
 adminSheet.addEventListener("click", event => {
   const button = event.target.closest("[data-lookup]");
   if (!button) return;
+  showAdminTab("users");
   lookupUser(button.dataset.lookup);
   adminSheet.scrollTo({ top: 0, behavior: "smooth" });
 });
@@ -1256,6 +1274,7 @@ adminSheet.addEventListener("click", event => {
 userCard.addEventListener("click", event => {
   const button = event.target.closest("[data-user]");
   if (!button) return;
+  showAdminTab("users");
   grantTarget.value = button.dataset.user;
   grantStatus.textContent = "";
   adminSheet.scrollTo({ top: 0, behavior: "smooth" });
@@ -1263,8 +1282,18 @@ userCard.addEventListener("click", event => {
 
 inventoryButton.addEventListener("click", openInventory);
 
+function showAdminTab(tab) {
+  document.querySelectorAll('[data-admin-tab]').forEach(button => {
+    const active = button.dataset.adminTab === tab;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-admin-panel]').forEach(panel => { panel.hidden = panel.dataset.adminPanel !== tab; });
+}
+document.querySelectorAll('[data-admin-tab]').forEach(button => button.addEventListener('click', () => showAdminTab(button.dataset.adminTab)));
 adminButton.addEventListener("click", () => {
   adminSheet.hidden = false;
+  showAdminTab('history');
   loadAdmin();
   loadGrants();
   loadSettings();
