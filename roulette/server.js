@@ -1689,8 +1689,20 @@ const server =
         if (lockerLinkMatch && req.method === "GET") {
           const locker = shopDb.lockerLinks?.[lockerLinkMatch[1]];
           if (!locker) return send(res, 404, { error: "Ссылка на шкафчик не найдена." });
-          res.writeHead(302, { Location: locker.url, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
-          return res.end();
+          let query;
+          try {
+            const target = new URL(locker.url);
+            const packed = target.searchParams.get("d") || "";
+            if (!/^\d+\.[A-Za-z0-9_-]+$/.test(packed)) throw new Error("invalid locker data");
+            query = new URLSearchParams({ n: "Шкафчик", d: packed }).toString();
+          } catch { return send(res, 500, { error: "Данные шкафчика повреждены." }); }
+          fs.readFile(path.join(__dirname, "locker.html"), "utf8", (err, html) => {
+            if (err) { res.writeHead(500); return res.end("Locker page unavailable"); }
+            const page = html.replace("new URLSearchParams(location.search)", `new URLSearchParams(${JSON.stringify(query)})`);
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
+            res.end(page);
+          });
+          return;
         }
 
         // ---------- Вебхук Telegram ----------
