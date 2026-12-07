@@ -2505,7 +2505,7 @@ const server =
             if (shopDb.products.some(p => p && p.category === id)) return send(res, 400, { error: "Сначала перенесите товары в другой раздел или удалите их." });
             shopDb.categories = shopDb.categories.filter(c => c.id !== id);
           } else if (b.action === "add") {
-            const name = String(b.name || "").trim().slice(0, 40), icon = String(b.icon || "🛍️").trim().slice(0, 16), subtitle = String(b.subtitle || "").trim().slice(0, 60);
+            const name = String(b.name || "").trim().slice(0, 40), icon = (String(b.icon || "").trim() || "🛍️").slice(0, 16), subtitle = String(b.subtitle || "").trim().slice(0, 60);
             if (!name || !icon) return send(res, 400, { error: "Укажите название и иконку раздела." });
             if (shopDb.categories.length >= 30) return send(res, 400, { error: "Можно добавить не более 30 разделов." });
             shopDb.categories.push({ id: "custom_" + crypto.randomBytes(8).toString("hex"), name, icon, subtitle });
