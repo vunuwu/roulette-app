@@ -1684,6 +1684,15 @@ const server =
           return res.end();
         }
 
+        // Публичная короткая ссылка ведёт только на сохранённый снимок шкафчика.
+        const lockerLinkMatch = /^\/l\/([a-f0-9]{20})$/.exec(url);
+        if (lockerLinkMatch && req.method === "GET") {
+          const locker = shopDb.lockerLinks?.[lockerLinkMatch[1]];
+          if (!locker) return send(res, 404, { error: "Ссылка на шкафчик не найдена." });
+          res.writeHead(302, { Location: locker.url, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+          return res.end();
+        }
+
         // ---------- Вебхук Telegram ----------
 
         if (
@@ -1859,6 +1868,20 @@ const server =
             const b = await readBody(req), id = String(b.userId || "");
             if (!/^[1-9]\d{0,19}$/.test(id)) return send(res, 400, { error: "invalid user" });
             return send(res, 200, { allowed: isAdmin({ id }) || permissionsFor({ id }).length > 0 });
+          }
+
+          if (url === "/internal/locker-share" && req.method === "POST") {
+            if (backupBlocked) return send(res, 503, { error: "storage not ready" });
+            const b = await readBody(req), id = String(b.userId || "");
+            if (!/^[1-9]\d{0,19}$/.test(id) || !(isAdmin({ id }) || permissionsFor({ id }).length > 0)) return send(res, 403, { error: "Нет доступа." });
+            let dest;
+            try { dest = new URL(String(b.url || "")); } catch { return send(res, 400, { error: "Некорректная ссылка." }); }
+            if (dest.protocol !== "https:" || dest.hostname !== "vunuwu.github.io" || dest.port || dest.username || dest.password || dest.pathname !== "/locker/" || dest.searchParams.get("n") !== "Шкафчик" || !/^\d+\.[A-Za-z0-9_-]+$/.test(dest.searchParams.get("d") || "") || [...dest.searchParams.keys()].some(k => !["n", "d"].includes(k)) || dest.hash || !Number.isSafeInteger(b.skinCount) || b.skinCount < 0 || b.skinCount > 1000000) return send(res, 400, { error: "Некорректные данные шкафчика." });
+            if (!shopDb.lockerLinks || typeof shopDb.lockerLinks !== "object") shopDb.lockerLinks = {};
+            const token = crypto.randomBytes(10).toString("hex");
+            shopDb.lockerLinks[token] = { url: dest.href, skinCount: b.skinCount };
+            try { saveShop(); } catch { delete shopDb.lockerLinks[token]; return send(res, 500, { error: "Не удалось сохранить ссылку." }); }
+            return send(res, 200, { token });
           }
 
           // зачисленные платежи (для сверки с Telegram)
@@ -2512,6 +2535,15 @@ const server =
           return send(res, 200, { items: db.reviews.slice(-100).reverse().map(({ id, name, product, rating, text, at, hidden }) => ({ id, name, product, rating, text, at, hidden: !!hidden })) });
         }
 
+        if (url === "/api/locker-info" && req.method === "GET") {
+          const u = authUser(req, res); if (!u) return;
+          if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к управлению товарами." });
+          const token = new URL(req.url, "http://localhost").searchParams.get("token") || "";
+          const locker = /^[a-f0-9]{20}$/.test(token) ? shopDb.lockerLinks?.[token] : null;
+          if (!locker) return send(res, 404, { error: "Ссылка на шкафчик не найдена." });
+          return send(res, 200, { skinCount: locker.skinCount, lockerUrl: locker.url });
+        }
+
         // ---------- Каталог магазина ----------
 
         if (url === "/api/shop-categories" && req.method === "POST") {
@@ -2755,6 +2787,11 @@ const server =
           }
           product.name = name;
           product.description = description;
+          if (Object.prototype.hasOwnProperty.call(b, "lockerToken")) {
+            const token = String(b.lockerToken || "");
+            if (token && (!/^[a-f0-9]{20}$/.test(token) || !shopDb.lockerLinks?.[token])) return send(res, 400, { error: "Ссылка на шкафчик не найдена." });
+            if (token) product.lockerToken = token; else delete product.lockerToken;
+          }
           if (Object.prototype.hasOwnProperty.call(b, "skinCount")) {
             if (b.skinCount === null) delete product.skinCount;
             else if (!Number.isSafeInteger(b.skinCount) || b.skinCount < 0 || b.skinCount > 1000000) return send(res, 400, { error: "Укажите целое количество скинов от 0 до 1000000." });
