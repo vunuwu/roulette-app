@@ -2748,6 +2748,11 @@ const server =
           }
           product.name = name;
           product.description = description;
+          if (Object.prototype.hasOwnProperty.call(b, "skinCount")) {
+            if (b.skinCount === null) delete product.skinCount;
+            else if (!Number.isSafeInteger(b.skinCount) || b.skinCount < 0 || b.skinCount > 1000000) return send(res, 400, { error: "Укажите целое количество скинов от 0 до 1000000." });
+            else product.skinCount = b.skinCount;
+          }
           product.price = price;
           product.quantity = quantity;
           if (typeof b.withEmail === "boolean") product.withEmail = b.withEmail;
