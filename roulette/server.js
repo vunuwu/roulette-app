@@ -489,6 +489,15 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
 
   const name = product?.name || "аккаунт";
   let deliveredToBuyer = true;
+  // Сохраняем приглашение до отправки сообщения, чтобы кнопка не вела на отсутствующую ссылку.
+  // При повторной обработке платежа используем то же приглашение.
+  let reviewToken = Object.keys(db.reviewInvites).find(token => db.reviewInvites[token].chargeId === chargeId);
+  if (!reviewToken && !backupBlocked) {
+    const token = crypto.randomBytes(16).toString("hex");
+    db.reviewInvites[token] = { userId: String(from.id), product: String(name).slice(0, 120), createdAt: Date.now(), createdBy: "purchase", chargeId, used: false };
+    if (flushSave()) { reviewToken = token; dirty = true; backupSoon(); }
+    else { delete db.reviewInvites[token]; console.error("Не удалось сохранить приглашение оставить отзыв"); }
+  }
 
   try {
     await tgApi("sendMessage", {
@@ -497,8 +506,10 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
         `✅ Оплата получена! Ваш товар «${escTg(name)}»:\n\n<code>${escTg(item.cred)}</code>\n\n` +
         (product?.withEmail ? escTg(product.emailNotice || "📹 Перед входом на аккаунт начните видеозапись.\nЕсли пароль Epic Games не подходит, попробуйте сбросить его через почту аккаунта.") + "\n\n" : "") +
         "Сохраните данные сразу — это сообщение больше нигде не продублируется. " +
-        "Если что-то не подходит, напишите менеджеру @honestitg.",
-      parse_mode: "HTML"
+        "Если что-то не подходит, напишите менеджеру @honestitg." +
+        (reviewToken ? "\n\n⭐ Будем рады вашему отзыву о покупке!" : ""),
+      parse_mode: "HTML",
+      ...(reviewToken ? { reply_markup: { inline_keyboard: [[{ text: "⭐ Оставить отзыв", url: `https://t.me/HonestiStore_bot?start=review_${reviewToken}` }]] } } : {})
     });
   } catch (e) {
     deliveredToBuyer = false;
