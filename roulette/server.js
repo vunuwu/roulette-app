@@ -1854,6 +1854,13 @@ const server =
             return send(res, 403, { error: "forbidden" });
           }
 
+          // Основной бот проверяет права перед выдачей ссылки на шкафчик.
+          if (url === "/internal/locker-share-permission" && req.method === "POST") {
+            const b = await readBody(req), id = String(b.userId || "");
+            if (!/^[1-9]\d{0,19}$/.test(id)) return send(res, 400, { error: "invalid user" });
+            return send(res, 200, { allowed: isAdmin({ id }) || permissionsFor({ id }).length > 0 });
+          }
+
           // зачисленные платежи (для сверки с Telegram)
           if (req.method === "GET" && url === "/internal/charges") {
             if (backupBlocked) return send(res, 503, { error: "storage not ready" });
