@@ -303,7 +303,7 @@ $("stockAddBtn").onclick=async()=>{
     $("stockLines").value="";$("stockStatus").textContent=`Добавлено: ${d.added}`;loadStock(pid);await load()
   }catch(e){$("stockStatus").textContent="Ошибка: "+e.message}
 };
-function reset(){$("save").disabled=false;["pid","name","description","price","skinCount","lockerLink"].forEach(id=>$(id).value="");$("lockerStatus").textContent="";$("lockerPhotoStatus").textContent="";$("lockerPhotoOptions").hidden=true;lockerPhotoItems=[];lockerPhotoSelection.clear();lockerNameSelection.clear();renderLockerNames();$("lockerNameStatus").textContent="";$("withEmail").checked=false;$("emailNotice").value=defaultEmailNotice;$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent="";refreshStockBox()}
+function reset(){$("save").disabled=false;["pid","name","description","price","skinCount","lockerLink"].forEach(id=>$(id).value="");$("lockerStatus").textContent="";$("lockerPhotoStatus").textContent="";$("lockerPhotoOptions").hidden=true;lockerPhotoItems=[];lockerPhotoSelection.clear();lockerNameSelection.clear();renderLockerNames();$("lockerNameStatus").textContent="";$("withEmail").checked=false;$("emailNotice").value=defaultEmailNotice;$("quantity").value=1;$("category").value=tab;$("photo").value="";$("photoPreviews").innerHTML="";$("stockLines").value="";$("formTitle").textContent="➕ Добавить товар";$("cancel").hidden=true;imagesData=[];$("status").textContent="";refreshStockBox()}
 $("stockClose").onclick=()=>{reset();$("stockBox").hidden=true;$("adminOverlay").hidden=true};
 $("quickPublish").onclick=()=>$("save").click();
 $("cancel").onclick=reset;
@@ -326,7 +326,7 @@ $("save").onclick=async()=>{
     if(single&&!payload.id&&savedId&&window.__stock&&credentials){const sr=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:savedId,action:"set-account",cred:credentials,expectedId:null})});const sd=await sr.json();if(!sr.ok)throw Error(sd.error||"Не удалось сохранить данные аккаунта")}
     if(wasRandom&&savedId&&window.__stock){const cr=await api("/api/shop-stock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:savedId,action:"config",auto,priceStars})});const cd=await cr.json();if(!cr.ok)throw Error(cd.error||"Не удалось сохранить цену Stars")}
     await load();
-    if(wasRandom&&savedId){window.edit(savedId);$("status").textContent=single&&credentials?"Товар и данные аккаунта сохранены.":window.__stock?"Товар сохранён. При необходимости добавьте данные на склад.":"Товар сохранён."}else{reset();$("status").textContent="Сохранено"}
+    reset();$("category").value=payload.category;refreshStockBox();$("status").textContent=single&&credentials?"Товар и данные аккаунта сохранены. Можно добавить следующий товар.":"Товар сохранён. Можно добавить следующий товар.";
   }catch(e){if(savedId&&!payload.id){$("accountCredentialsSave").hidden=false;$("stockConfigSave").hidden=false;$("stockNeedSave").hidden=true;accountAvailableId=null;$("accountCredentials").value=credentials}$("status").textContent=(savedId?"Товар сохранён, но настройка завершена не полностью. Проверьте и сохраните данные аккаунта и настройки Stars ниже. ":"Ошибка: ")+e.message}
   finally{$("save").disabled=false}
 };
