@@ -1636,6 +1636,7 @@ function serveStatic(req, res) {
 
     res.writeHead(200, {
       "Content-Type": MIME[ext],
+      ...(ext === ".html" ? { "Cache-Control": "no-store" } : {}),
       "X-Content-Type-Options": "nosniff"
     });
 
