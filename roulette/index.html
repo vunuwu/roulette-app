@@ -205,6 +205,9 @@ h1,h2,h3,button{letter-spacing:-.025em}
 @media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.85}}
 
 .admin-nav{display:flex;gap:8px;overflow-x:auto;margin:0 0 16px;padding:2px 0 8px;position:sticky;top:0;z-index:2;background:#10283b}.admin-nav button{white-space:nowrap;flex:0 0 auto}.admin-panel[hidden]{display:none}
+
+/* На iOS поля с текстом меньше 16px вызывают автоматическое приближение. */
+input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
 </style>
 </head>
 
@@ -225,7 +228,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
   <div class="holiday-greeting">🎄 Новогоднее настроение</div>
   <div class="spin-caption">Зимний сезон</div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">100</span> ⭐</div>
+  <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">—</span> ⭐</div>
 
   <div class="reel-wrap">
     <div class="reel-frame photo-reel">
@@ -241,7 +244,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
     <button id="giftSpin" hidden></button>
     <button id="freeSpin" disabled>🎁 Бесплатная прокрутка</button>
     <p class="paid-note">Платная прокрутка · оплата через Telegram Stars</p>
-    <button id="spin">Крутить за 100 ⭐</button>
+    <button id="spin">Загружаем цену…</button>
   </div>
 
   <section class="tab-panel active" id="roulettePanel">
@@ -256,7 +259,7 @@ h1,h2,h3,button{letter-spacing:-.025em}
   </section>
 
   <div class="sub" style="margin-top:14px;font-size:11px">
-    Оплата проходит через Telegram Stars. Стоимость одной прокрутки — <span id="priceRules">100</span> ⭐
+    Оплата проходит через Telegram Stars. Стоимость одной прокрутки — <span id="priceRules">—</span> ⭐
   </div>
 </main>
 
@@ -471,7 +474,7 @@ function setSpinLabel() {
 
 function spinLabel() {
   if (paidSpins > 0) return "Крутить оплаченную (" + paidSpins + ")";
-  return awaitingPayment ? "Проверить оплату" : "Крутить за " + spinPrice + " ⭐";
+  return awaitingPayment ? "Проверить оплату" : spinPrice ? "Крутить за " + spinPrice + " ⭐" : "Узнать цену прокрутки";
 }
 
 function showError(message) {
@@ -580,10 +583,13 @@ spinButton.addEventListener("click", async () => {
     // перед новым счётом спрашиваем сервер, нет ли уже оплаченной крутки
     await loadFreeStatus();
     if (!freeServerMode) {
-      throw new Error("Сервер недоступен. Попробуйте через минуту.");
+      throw new Error(statusError);
     }
 
     if (paidSpins <= 0 && !awaitingPayment) {
+      if (typeof tg?.openInvoice !== "function") {
+        throw new Error("Этот клиент не поддерживает оплату в мини-приложении. Откройте рулетку в официальном Telegram.");
+      }
       const invoiceUrl = await requestInvoice();
 
       await new Promise((resolve, reject) => {
@@ -629,8 +635,9 @@ spinButton.addEventListener("click", async () => {
 
 const FREE_MS = 24 * 60 * 60 * 1000;
 let freeServerMode = false;
+let statusError = "Сервер недоступен. Попробуйте через минуту.";
 
-let spinPrice = 100; // актуальное значение подтягивается с сервера, это только значение по умолчанию до первой загрузки
+let spinPrice = null; // Цена показывается только после ответа сервера.
 
 function applySpinPrice(price) {
   if (!(Number(price) > 0)) return;
@@ -644,6 +651,7 @@ function applySpinPrice(price) {
 
 async function loadFreeStatus() {
   freeServerMode = false;
+  statusError = "Сервер недоступен. Попробуйте через минуту.";
 
   try {
     const response = await apiFetch("/api/free-status", {
@@ -652,7 +660,10 @@ async function loadFreeStatus() {
 
     const data = await response.json().catch(() => null);
 
-    if (data && (response.ok || response.status === 401)) {
+    if (response.status === 401) {
+      statusError = data?.error || "Не удалось подтвердить вход. Откройте рулетку в официальном Telegram.";
+    }
+    if (data && response.ok) {
       freeServerMode = true;
       freeMsLeft = response.ok ? Number(data.msLeft || 0) : 0;
       adminButton.hidden = !(response.ok && data.isAdmin);
@@ -662,12 +673,17 @@ async function loadFreeStatus() {
         if (paidSpins > 0) awaitingPayment = false;
       }
       if (response.ok) applySpinPrice(data.spinPrice);
+      if (cooldownBox.textContent.includes("Откройте рулетку")) cooldownBox.textContent = "";
     }
   } catch {}
 
   // Без ответа сервера призы не выдаются: раньше тут был локальный розыгрыш на клиенте.
   if (!freeServerMode) {
     freeMsLeft = 0;
+    spinPrice = null;
+    document.getElementById("priceSub").textContent = "—";
+    document.getElementById("priceRules").textContent = "—";
+    cooldownBox.textContent = statusError;
   }
 
   updateFreeButton();
@@ -678,7 +694,7 @@ async function getFreePrize() {
   if (!freeServerMode) {
     await loadFreeStatus();
     if (!freeServerMode) {
-      throw new Error("Сервер недоступен. Попробуйте через минуту.");
+      throw new Error(statusError);
     }
   }
 
