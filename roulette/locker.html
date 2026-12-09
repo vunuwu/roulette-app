@@ -43,13 +43,29 @@ input{width:100%;border:1px solid var(--line);background:var(--panel);box-shadow
 .pagebar{display:flex;align-items:center;justify-content:center;gap:12px;margin:8px 0}
 .pagebar button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:5px 12px;font:inherit}
 .pagebar button:disabled{opacity:.35}
-@media(max-width:360px){.tabs{gap:2px}.tab{padding:3px 1px}.tab b{font-size:12px}.tab span{font-size:7px}.grid{gap:5px 3px}}</style>
+@media(max-width:360px){.tabs{gap:2px}.tab{padding:3px 1px}.tab b{font-size:12px}.tab span{font-size:7px}.grid{gap:5px 3px}}
+/* Ледяная витрина остаётся самостоятельной и на GitHub Pages. */
+:root,:root[data-theme="dark"],:root:not([data-theme="light"]){--bg:#071b2b;--bgimg:radial-gradient(ellipse at 70% 0%,rgba(88,189,187,.28),transparent 38%),radial-gradient(ellipse at 10% 15%,#285676,transparent 45%),linear-gradient(160deg,#102f49,#071925 80%);--panel:rgba(14,47,65,.92);--ink:#f2fcff;--mute:#b8d6e1;--line:rgba(184,229,238,.25);--accent:#b8f3e7;--on:#092f3a;--flake:235,250,255;--glow:rgba(128,231,224,.25)}
+body{background:var(--bgimg) fixed;color:var(--ink)}
+main{max-width:1500px;padding:18px 12px 30px}
+header{position:relative;overflow:hidden;align-items:center;min-height:104px;margin-bottom:14px;padding:18px 20px;border:1px solid rgba(199,242,243,.32);border-radius:20px;background:linear-gradient(120deg,rgba(26,84,100,.96),rgba(9,38,59,.94));box-shadow:0 15px 32px rgba(0,12,25,.35),inset 0 1px rgba(255,255,255,.18)}
+header:after{content:"❄";position:absolute;right:18%;top:-35px;font-size:130px;color:rgba(205,252,250,.1);pointer-events:none}
+.winter-label{margin-bottom:5px;color:#c9f4e9;font-size:10px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+h1{font-size:clamp(22px,5vw,30px);color:#f3ffff}h1:after{color:#b4f6e5}.sub{color:#bddce3}.total{position:relative;z-index:1;font-size:clamp(36px,8vw,54px);color:#d2fff3}
+.tabs{gap:6px;padding:0 0 12px}.tab{min-height:49px;padding:6px 3px;border-radius:11px;background:rgba(12,46,64,.9);box-shadow:inset 0 1px rgba(255,255,255,.09)}
+.tab b{font-size:15px}.tab span{font-size:9px;margin-top:3px}.tab[aria-selected="true"]{background:linear-gradient(140deg,#c5fff1,#81d1d3);border-color:#d9fff8;color:#073845;box-shadow:0 0 18px rgba(137,241,224,.25)}
+input{background:rgba(8,35,52,.92);border-color:rgba(182,235,239,.32);box-shadow:inset 0 1px rgba(255,255,255,.08);color:#f3ffff}input::placeholder{color:#a7cbd6}
+.card .ic{border-radius:9px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),0 3px 10px rgba(0,10,22,.28)}
+.card span{color:#e1f4f8}.pagebar button{background:rgba(14,53,68,.95);border-color:rgba(185,231,236,.3)}
+@media(max-width:360px){main{padding:12px 6px 24px}header{padding:15px}.tabs{gap:3px}.tab span{font-size:8px}}
+
+</style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
 <main>
   <header>
-    <div><h1 id="nick">Шкафчик</h1><div class="sub" id="sub">загружаю каталог…</div></div>
+    <div><div class="winter-label">❄ Зимняя коллекция</div><h1 id="nick">Шкафчик</h1><div class="sub" id="sub">загружаю каталог…</div></div>
     <div class="total" id="total">0</div>
   </header>
   <div class="tabs" id="tabs" role="tablist"></div>
@@ -73,7 +89,7 @@ function bits(s){ // "N.base64url" -> {n, test(i)}
 }
 function rank(r){var i=RANK.indexOf(r);return i<0?99:i}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-fetch(API).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(function(j){
+fetch(API,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(function(j){
   if(!j||!Array.isArray(j.data))throw new Error("Некорректный ответ каталога");
   var all=j.data.map(function(c){return{l:c.id.toLowerCase(),name:c.name,type:(c.type||{}).value,rar:(c.rarity||{}).value,img:(c.images||{}).smallIcon||(c.images||{}).icon||(c.images||{}).featured,series:(c.series||{}).value||"",set:(c.set||{}).value||"",tags:c.gameplayTags||[],shopHistory:c.shopHistory||[]}});
   all.sort(function(a,b){return a.l<b.l?-1:a.l>b.l?1:0});
