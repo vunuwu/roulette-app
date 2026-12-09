@@ -129,9 +129,32 @@ input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 
 .locker-view{display:block;text-align:center;text-decoration:none;color:#fff;font-weight:700;padding:13px;margin-top:14px;border-radius:12px}
 .locker-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(85px,1fr));gap:6px;margin:10px 0;max-height:360px;overflow:auto}.locker-pick{padding:4px;border:2px solid transparent;background:#183b4d;font-size:10px;line-height:1.2}.locker-pick.selected{border-color:#8cf1c4;background:#27665e}.locker-pick img{display:block;width:100%;aspect-ratio:1;object-fit:contain}.locker-pick span{display:block;overflow-wrap:anywhere}.locker-photo-tools button{margin:4px 4px 4px 0}
 .locker-overlay{position:fixed;inset:0;z-index:10000;background:#10283b;display:flex;flex-direction:column}.locker-overlay[hidden]{display:none}.locker-overlay header{padding:8px;display:flex;align-items:center;gap:12px;color:white}.locker-overlay iframe{flex:1;width:100%;min-height:0;border:0;background:#e8f2fc}.locker-names label{display:flex;align-items:center;gap:8px;margin:6px 0}.locker-names input{width:auto}
+
+/* Зимняя ночь: снежные шапки, ледяное стекло и тёплые огни. */
+:root{--ink:#f5fcff;--mute:#bdd5e4;--line:rgba(190,226,246,.26)}
+main{isolation:isolate}
+.holiday-lights{margin-top:5px;filter:drop-shadow(0 2px 7px rgba(255,224,162,.25))}
+.holiday-greeting{padding:7px 14px;background:rgba(10,41,62,.8);border:1px solid rgba(187,240,244,.38);color:#dcfff5;letter-spacing:.045em;box-shadow:0 0 24px rgba(128,232,220,.14),inset 0 1px rgba(255,255,255,.16)}
+.winter-kicker{display:flex;align-items:center;justify-content:center;gap:10px;margin:5px 0 11px;color:#d4f7f5;font-size:10px;font-weight:800;letter-spacing:.22em;text-transform:uppercase}
+.winter-kicker:before,.winter-kicker:after{content:"";width:27px;height:1px;background:linear-gradient(90deg,transparent,#b8ebeb)}
+.winter-kicker:after{transform:rotate(180deg)}
+.winter-snowcap{position:relative}
+.winter-snowcap:before{content:"";position:absolute;z-index:3;left:8%;right:8%;top:-3px;height:8px;border-radius:50% 50% 45% 45%;background:linear-gradient(#fff,#caeff4);box-shadow:0 3px 12px rgba(199,244,255,.38);pointer-events:none}
+button:focus-visible,a:focus-visible{outline:2px solid #d9ffff;outline-offset:3px}
+
+.winter-kicker{justify-content:flex-start;margin:0 0 8px}.winter-kicker:before{display:none}
+.top{position:relative;overflow:hidden;padding:23px;border:1px solid rgba(195,241,245,.3);border-radius:24px;background:radial-gradient(circle at 95% 10%,rgba(125,222,218,.24),transparent 42%),linear-gradient(135deg,rgba(20,72,88,.94),rgba(8,35,57,.96));box-shadow:0 18px 40px rgba(0,12,28,.35),inset 0 1px rgba(255,255,255,.15)}
+.top:after{content:"❄";position:absolute;right:14px;bottom:-27px;color:rgba(195,247,250,.12);font-size:130px;line-height:1;pointer-events:none}
+.top h1{position:relative;z-index:1;margin-top:12px}.top .muted{position:relative;z-index:1;max-width:430px}
+.shop-tabs,.category-help,.reviews-panel,.shop-filters{box-shadow:0 10px 28px rgba(0,13,26,.24),inset 0 1px rgba(255,255,255,.1)}
+.card{border-color:rgba(194,239,242,.3);background:linear-gradient(145deg,#205567,#0b263b);box-shadow:0 16px 34px rgba(0,10,24,.36),inset 0 1px rgba(255,255,255,.13)}
+.card .gallery{background:radial-gradient(ellipse at 50% 15%,#326477,#0b2539 75%)}
+.shop-tab.active{background:linear-gradient(135deg,#4b9c9e,#347592);box-shadow:0 0 18px rgba(109,219,215,.18),inset 0 1px rgba(255,255,255,.25)}
+@media(max-width:420px){.top{padding:18px}.top:after{font-size:100px}}
+
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
-<div class="top"><div><div class="top-left"><a class="back" href="/">← К рулетке</a><span class="muted">honestiTG</span></div><div class="holiday-greeting">🎄 Новогоднее настроение</div><h1>🛒 Магазин</h1><div class="muted">Выберите раздел и откройте товар, чтобы узнать подробности</div></div></div>
+<div class="top winter-snowcap"><div><div class="winter-kicker">Зимняя коллекция · honestiTG</div><div class="top-left"><a class="back" href="/">← К рулетке</a><span class="muted">honestiTG</span></div><div class="holiday-greeting">🎄 Новогоднее настроение</div><h1>🛒 Магазин</h1><div class="muted">Выберите раздел и откройте товар, чтобы узнать подробности</div></div></div>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
 <div id="categoryHelp" class="category-help">Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности.</div>
