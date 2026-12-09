@@ -208,6 +208,31 @@ h1,h2,h3,button{letter-spacing:-.025em}
 
 /* На iOS поля с текстом меньше 16px вызывают автоматическое приближение. */
 input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
+
+/* Зимняя ночь: снежные шапки, ледяное стекло и тёплые огни. */
+:root{--ink:#f5fcff;--mute:#bdd5e4;--line:rgba(190,226,246,.26)}
+main{isolation:isolate}
+.holiday-lights{margin-top:5px;filter:drop-shadow(0 2px 7px rgba(255,224,162,.25))}
+.holiday-greeting{padding:7px 14px;background:rgba(10,41,62,.8);border:1px solid rgba(187,240,244,.38);color:#dcfff5;letter-spacing:.045em;box-shadow:0 0 24px rgba(128,232,220,.14),inset 0 1px rgba(255,255,255,.16)}
+.winter-kicker{display:flex;align-items:center;justify-content:center;gap:10px;margin:5px 0 11px;color:#d4f7f5;font-size:10px;font-weight:800;letter-spacing:.22em;text-transform:uppercase}
+.winter-kicker:before,.winter-kicker:after{content:"";width:27px;height:1px;background:linear-gradient(90deg,transparent,#b8ebeb)}
+.winter-kicker:after{transform:rotate(180deg)}
+.winter-snowcap{position:relative}
+.winter-snowcap:before{content:"";position:absolute;z-index:3;left:8%;right:8%;top:-3px;height:8px;border-radius:50% 50% 45% 45%;background:linear-gradient(#fff,#caeff4);box-shadow:0 3px 12px rgba(199,244,255,.38);pointer-events:none}
+button:focus-visible,a:focus-visible{outline:2px solid #d9ffff;outline-offset:3px}
+
+main{padding-top:32px}
+h1{font-size:clamp(30px,8vw,38px);letter-spacing:-1.3px;text-shadow:0 4px 25px rgba(0,15,40,.5)}
+h1 span{background:linear-gradient(110deg,#f1ffff,#9ee7e5 55%,#81bbf3);-webkit-background-clip:text;background-clip:text}
+.sub{color:#d0e7ed;line-height:1.6}
+.reel-wrap{margin-top:22px;margin-bottom:25px}
+.reel-frame{border:2px solid rgba(214,250,255,.85);border-radius:22px;box-shadow:0 0 0 6px rgba(194,243,255,.1),0 18px 45px rgba(0,14,29,.55),0 0 40px rgba(141,226,240,.24)}
+.pointer{filter:drop-shadow(0 0 8px #ffe3a1);border-right-color:#ffe6ab}
+main .spin-actions{border:1px solid rgba(191,240,244,.3);border-radius:22px;padding:19px;background:linear-gradient(150deg,rgba(29,80,96,.96),rgba(9,33,54,.97));box-shadow:0 16px 40px rgba(0,13,28,.42),inset 0 1px rgba(255,255,255,.14)}
+main #freeSpin{background:linear-gradient(110deg,#266f78,#419f9d);border-color:#a8f0dd;color:#fff}
+#spin{background:linear-gradient(110deg,#337bb1,#64b6d6);box-shadow:0 8px 24px rgba(36,132,167,.35),inset 0 1px rgba(255,255,255,.3)}
+.navigation .menu-btn,.navigation a{background:rgba(12,49,64,.85);border-color:rgba(185,235,232,.25)}
+
 </style>
 </head>
 
@@ -226,11 +251,11 @@ input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 
 
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   <div class="holiday-greeting">🎄 Новогоднее настроение</div>
-  <div class="spin-caption">Зимний сезон</div>
+  <div class="winter-kicker">Зимний сезон · honestiTG</div>
   <h1>Рулетка <span>honestiTG</span></h1>
   <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">—</span> ⭐</div>
 
-  <div class="reel-wrap">
+  <div class="reel-wrap winter-snowcap">
     <div class="reel-frame photo-reel">
       <div class="reel-strip" id="strip"></div>
       <div class="shade"></div>
