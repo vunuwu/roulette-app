@@ -2594,10 +2594,14 @@ const server =
             .sort((a, b) => Number(b.id) - Number(a.id))
             .map(p => {
               const st = shopStock[String(p.id)];
-              if (!st || !st.auto) return p;
+              const locker = p.lockerToken && shopDb.lockerLinks?.[p.lockerToken];
+              let lockerData = null;
+              try { if (locker) lockerData = new URL(locker.url).searchParams.get("d"); } catch {}
+              const publicProduct = lockerData ? { ...p, lockerData } : p;
+              if (!st || !st.auto) return publicProduct;
               // Для авто-выдачи количество — это реальный остаток на складе,
               // а не поле quantity из формы (оно не используется для таких товаров).
-              return { ...p, auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) };
+              return { ...publicProduct, auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) };
             });
           return send(res, 200, {
             products,
