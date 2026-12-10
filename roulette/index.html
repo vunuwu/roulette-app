@@ -295,6 +295,18 @@ main #freeSpin{background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,2
 
 /* Единая типографика */
 body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,h2,h3{letter-spacing:-.045em}button{font-weight:700;letter-spacing:-.015em}
+
+/* Ненавязчивые интерактивные эффекты */
+.fx-ripple{position:fixed;z-index:10001;pointer-events:none;border-radius:50%;background:radial-gradient(circle,rgba(237,255,248,.45),rgba(198,255,229,.08) 52%,transparent 70%);transform:translate(-50%,-50%) scale(.1);animation:fx-ripple .65s ease-out forwards}
+@keyframes fx-ripple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+@media(prefers-reduced-motion:reduce){.fx-ripple{display:none!important}}
+
+@media(prefers-reduced-motion:no-preference){.reel-wrap.is-spinning{animation:reel-glow 1.4s ease-in-out infinite alternate}.reel-wrap.spin-paid{--glow:rgba(255,213,130,.5)}.reel-wrap.spin-free,.reel-wrap.spin-gift{--glow:rgba(143,255,215,.45)}.win-flake{position:fixed;z-index:100;pointer-events:none;color:#d8fff0;animation:win-fall 1.7s ease-out forwards}}
+@keyframes reel-glow{to{box-shadow:0 0 32px var(--glow),0 18px 48px rgba(0,0,0,.3)}}@keyframes win-fall{from{opacity:0;transform:translate(0,0) rotate(0)}15%{opacity:1}to{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(180deg)}}
+
+
+.shop-shortcut{display:flex;align-items:center;gap:12px;text-align:left;margin:0 0 18px;padding:13px 14px;border:1px solid rgba(211,255,232,.3);border-radius:18px;color:#f5fff8;text-decoration:none;background:linear-gradient(115deg,rgba(169,245,211,.23),rgba(135,215,207,.1));box-shadow:inset 0 1px rgba(255,255,255,.14),0 12px 28px rgba(0,0,0,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:transform .2s,border-color .2s,background .2s}.shop-shortcut:hover{border-color:rgba(218,255,236,.55);background:linear-gradient(115deg,rgba(169,245,211,.3),rgba(135,215,207,.14))}.shop-shortcut:active{transform:scale(.98)}.shop-shortcut-icon{display:grid;place-items:center;flex:0 0 42px;height:42px;border:1px solid rgba(224,255,240,.19);border-radius:13px;background:rgba(221,255,237,.1);font-size:21px}.shop-shortcut-copy{flex:1;min-width:0}.shop-shortcut-copy strong,.shop-shortcut-copy small{display:block}.shop-shortcut-copy strong{font-size:15px}.shop-shortcut-copy small{margin-top:3px;color:#c4ded4;font-size:11px}.shop-shortcut-arrow{font-size:22px;color:#d8ffeb}.navigation:has(> :only-child){grid-template-columns:1fr}
+
 </style>
 </head>
 
@@ -316,6 +328,8 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <div class="winter-kicker">Зимний сезон · honestiTG</div>
   <h1>Рулетка <span>honestiTG</span></h1>
   <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">—</span> ⭐</div>
+
+  <a class="shop-shortcut" href="shop.html"><span class="shop-shortcut-icon" aria-hidden="true">🛍️</span><span class="shop-shortcut-copy"><strong>Выбрать аккаунт</strong><small>Все аккаунты и фильтры в магазине</small></span><span class="shop-shortcut-arrow" aria-hidden="true">→</span></a>
 
   <div class="reel-wrap winter-snowcap">
     <div class="reel-frame photo-reel">
@@ -340,7 +354,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <nav class="navigation" aria-label="Разделы рулетки">
       <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
       <button id="historyButton" class="menu-btn">📜 История круток</button>
-      <a href="shop.html">🛒 Магазин</a>
+
       <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
     </nav>
   </section>
@@ -595,7 +609,9 @@ async function requestInvoice() {
   return data.invoiceUrl;
 }
 
-function animateToPhoto(index) {
+function animateToPhoto(index, kind = "free") {
+  const reel=document.querySelector(".reel-wrap"), reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  reel.classList.add("is-spinning", "spin-"+kind);
   return new Promise(resolve => {
     const cardHeight = frame.clientHeight;
     const sequence = [];
@@ -617,11 +633,11 @@ function animateToPhoto(index) {
     strip.style.transform = "translateY(0)";
     void strip.offsetHeight;
 
-    strip.style.transition = "transform 4.2s cubic-bezier(.10,.72,.12,1)";
+    strip.style.transition = reduced ? "none" : "transform 4.2s cubic-bezier(.10,.72,.12,1)";
     strip.style.transform = `translateY(-${(sequence.length - 1) * cardHeight}px)`;
 
-    strip.addEventListener("transitionend", () => resolve(), {once:true});
-    setTimeout(resolve, 4500);
+    let finished=false;const finish=()=>{if(finished)return;finished=true;strip.removeEventListener("transitionend", finish);reel.classList.remove("is-spinning", "spin-"+kind);resolve()};
+    if(reduced)finish();else {strip.addEventListener("transitionend", finish, {once:true});setTimeout(finish, 4500)}
   });
 }
 
@@ -699,7 +715,7 @@ spinButton.addEventListener("click", async () => {
     paidSpins = Math.max(0, paidSpins - 1);
 
     setBusy(true, "Крутим…");
-    await animateToPhoto(prize.imageIndex ?? 0);
+    await animateToPhoto(prize.imageIndex ?? 0, "paid");
 
     if (prize.name === "Пусто") {
       resultBox.textContent = "В этот раз без приза. Спасибо за участие!";
@@ -938,7 +954,11 @@ function typeName(type) {
   return type === "paid" ? "платная" : type === "gift" ? "выданная" : "бесплатная";
 }
 
+
+function celebrateWin(){if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;const r=document.querySelector('.reel-wrap').getBoundingClientRect();for(let i=0;i<14;i++){const flake=document.createElement('span');flake.className='win-flake';flake.textContent=i%3?'❄':'✦';flake.style.left=(r.left+r.width/2)+'px';flake.style.top=(r.top+r.height/2)+'px';flake.style.fontSize=(10+Math.random()*10)+'px';flake.style.setProperty('--dx',((Math.random()-.5)*250)+'px');flake.style.setProperty('--dy',(-40+Math.random()*180)+'px');document.body.appendChild(flake);flake.addEventListener('animationend',()=>flake.remove(),{once:true})}}
+
 function showWin(prize) {
+  celebrateWin();
   // t приходит с сервера; без сервера берём время устройства
   resultBox.innerHTML =
     `<b>${escapeHtml(prize.name)}</b><br>` +
@@ -1633,5 +1653,10 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
   }catch{}
 })();
 </script>
-</body>
+<script>
+(function(){
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+ document.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b||b.disabled||reduced.matches)return;const r=b.getBoundingClientRect(),wave=document.createElement('span');wave.className='fx-ripple';const size=Math.max(r.width,r.height)*2;wave.style.cssText=`left:${e.clientX}px;top:${e.clientY}px;width:${size}px;height:${size}px`;document.body.appendChild(wave);wave.addEventListener('animationend',()=>wave.remove(),{once:true})});
+})();
+</script></body>
 </html>
