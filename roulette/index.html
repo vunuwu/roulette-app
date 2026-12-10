@@ -307,6 +307,8 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 
 .shop-shortcut{display:flex;align-items:center;gap:12px;text-align:left;margin:0 0 18px;padding:13px 14px;border:1px solid rgba(211,255,232,.3);border-radius:18px;color:#f5fff8;text-decoration:none;background:linear-gradient(115deg,rgba(169,245,211,.23),rgba(135,215,207,.1));box-shadow:inset 0 1px rgba(255,255,255,.14),0 12px 28px rgba(0,0,0,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:transform .2s,border-color .2s,background .2s}.shop-shortcut:hover{border-color:rgba(218,255,236,.55);background:linear-gradient(115deg,rgba(169,245,211,.3),rgba(135,215,207,.14))}.shop-shortcut:active{transform:scale(.98)}.shop-shortcut-icon{display:grid;place-items:center;flex:0 0 42px;height:42px;border:1px solid rgba(224,255,240,.19);border-radius:13px;background:rgba(221,255,237,.1);font-size:21px}.shop-shortcut-copy{flex:1;min-width:0}.shop-shortcut-copy strong,.shop-shortcut-copy small{display:block}.shop-shortcut-copy strong{font-size:15px}.shop-shortcut-copy small{margin-top:3px;color:#c4ded4;font-size:11px}.shop-shortcut-arrow{font-size:22px;color:#d8ffeb}.navigation:has(> :only-child){grid-template-columns:1fr}
 
+.prize-help{font-size:12px;line-height:1.5;color:var(--mute)}.prize-editor{display:grid;gap:8px;margin:12px 0;padding:13px;border:1px solid var(--line);border-radius:14px;background:rgba(215,255,240,.04)}.prize-editor img{width:100%;max-width:200px;aspect-ratio:1.38/1;object-fit:cover;border-radius:10px}.prize-editor label{display:grid;gap:5px;color:var(--mute);font-size:12px}.prize-editor input{width:100%;min-width:0}.prize-editor input[type=file]{font-size:12px}.sheet .prize-editor button{width:100%}.prize-status{color:#c8f1db;font-size:12px;overflow-wrap:anywhere}
+
 </style>
 </head>
 
@@ -324,8 +326,6 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   </div>
 
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
-  <div class="holiday-greeting">🎄 Новогоднее настроение</div>
-  <div class="winter-kicker">Зимний сезон · honestiTG</div>
   <h1>Рулетка <span>honestiTG</span></h1>
   <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">—</span> ⭐</div>
 
@@ -409,6 +409,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <div class="grant"><h3>🌨 Погода в магазине и рулетке</h3>
       <label for="weatherMode">Режим погоды</label><select id="weatherMode"><option value="auto">Автоматически — каждые 2 часа</option><option value="snow">Снегопад</option><option value="blizzard">Метель</option><option value="clear">Ясная ночь</option><option value="rain">Дождь</option></select>
       <p style="font-size:12px;color:var(--mute)">Ручной выбор действует до смены режима администратором.</p><button class="tab-btn" id="weatherSave">Сохранить погоду</button><div id="weatherStatus" aria-live="polite"></div></div>
+    <div class="grant"><h3>🎁 Награды и фото</h3><p class="prize-help">Изменения действуют для всех видов прокруток. Шансы настраиваются отдельно ниже. Результат «Пусто» нельзя переименовать.</p><div id="prizeEditors">Загружаем награды…</div><div id="prizeEditorStatus" role="status" aria-live="polite"></div></div>
     <div class="grant"><h3>🎯 Шансы выпадения</h3>
       <select id="chanceType"><option value="free">Бесплатная</option><option value="paid">Платная</option><option value="gift">Выданная</option></select>
       <div id="chanceFields"></div><button class="tab-btn" id="chanceSave">Сохранить шансы</button><div id="chanceStatus"></div></div>
@@ -536,6 +537,8 @@ function buildReel() {
   strip.style.transform = "translateY(0)";
 }
 buildReel();
+async function loadPrizePhotos(){try{const response=await apiFetch('/api/prize-photos');const data=await response.json();if(!response.ok||!Array.isArray(data.photos)||data.photos.length!==PHOTOS.length)return;data.photos.forEach((src,i)=>{if(typeof src==='string'&&(/^(?:\/assets\/fortnite-\d+\.jpg|https:\/\/res\.cloudinary\.com\/)/.test(src)))PHOTOS[i]=src});if(!isSpinning){strip.replaceChildren();buildReel()}}catch{}}
+loadPrizePhotos();
 
 function initData() {
   return tg?.initData || "";
@@ -715,6 +718,7 @@ spinButton.addEventListener("click", async () => {
     paidSpins = Math.max(0, paidSpins - 1);
 
     setBusy(true, "Крутим…");
+    await loadPrizePhotos();
     await animateToPhoto(prize.imageIndex ?? 0, "paid");
 
     if (prize.name === "Пусто") {
@@ -840,6 +844,7 @@ freeButton.addEventListener("click", async () => {
     const prize = await getFreePrize();
     freeMsLeft = FREE_MS;
 
+    await loadPrizePhotos();
     await animateToPhoto(prize.imageIndex ?? 0);
 
     if (prize.name === "Пусто") {
@@ -885,6 +890,7 @@ giftButton.addEventListener("click", async () => {
     giftSpins = Number(prize.bonusSpins || 0);
     updateFreeButton();
 
+    await loadPrizePhotos();
     await animateToPhoto(prize.imageIndex ?? 0);
 
     if (prize.name === "Пусто") {
@@ -1090,9 +1096,10 @@ function showAlert(message) {
 
 let chanceData;
 const chanceType = document.getElementById("chanceType"), chanceFields = document.getElementById("chanceFields"), chanceStatus = document.getElementById("chanceStatus");
+async function loadPrizeEditors(){const host=document.getElementById("prizeEditors"),data=await getJson("/api/admin/prizes");host.replaceChildren();data.prizes.forEach((prize,index)=>{const card=document.createElement("div");card.className="prize-editor";const title=document.createElement("strong");title.textContent=index===0?"Без приза":"Награда "+index;const img=document.createElement("img");img.src=prize.image;img.alt="Текущее фото награды";const nameLabel=document.createElement("label");nameLabel.textContent="Название";const name=document.createElement("input");name.value=prize.name;name.maxLength=120;name.disabled=index===0;nameLabel.appendChild(name);const descLabel=document.createElement("label");descLabel.textContent="Описание";const desc=document.createElement("input");desc.value=prize.desc||"";desc.maxLength=300;descLabel.appendChild(desc);const fileLabel=document.createElement("label");fileLabel.textContent="Новое фото (JPG, PNG, WEBP, до 3 МБ)";const file=document.createElement("input");file.type="file";file.accept="image/jpeg,image/png,image/webp";fileLabel.appendChild(file);const save=document.createElement("button");save.type="button";save.className="tab-btn";save.textContent="Сохранить награду";const status=document.createElement("div");status.className="prize-status";status.setAttribute("role","status");file.onchange=()=>{const f=file.files?.[0];if(!f)return;if(!["image/jpeg","image/png","image/webp"].includes(f.type)||f.size>3*1024*1024){status.textContent="Выберите JPG, PNG или WEBP до 3 МБ.";file.value="";return}const reader=new FileReader();reader.onload=()=>{img.src=reader.result};reader.readAsDataURL(f);status.textContent="Фото выбрано. Сохраните награду."};save.onclick=async()=>{save.disabled=true;status.textContent="Сохраняем…";try{let imageData="";if(file.files?.[0])imageData=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error("Не удалось прочитать фото."));r.readAsDataURL(file.files[0])});const updated=await adminPost("/api/admin/prizes",{index,name:name.value,desc:desc.value,imageData});file.value="";img.src=updated.prizes[index].image;PHOTOS[index]=updated.prizes[index].image;if(!isSpinning){strip.replaceChildren();buildReel()}chanceData=await getJson("/api/admin/chances");renderChances();status.textContent="Награда сохранена."}catch(e){status.textContent=e.message||"Не удалось сохранить награду."}finally{save.disabled=false}};card.append(title,img,nameLabel,descLabel,fileLabel,save,status);host.appendChild(card)})}
 function renderChances() { chanceFields.replaceChildren(); chanceData.prizes.forEach((name, i) => { const label = document.createElement("label"); label.style.display = "block"; label.textContent = name + " (%) "; const input = document.createElement("input"); input.type = "number"; input.min = 0; input.max = 100; input.step = 0.01; input.value = chanceData.chances[chanceType.value][i]; label.appendChild(input); chanceFields.appendChild(label); }); }
 async function adminPost(path, body) { const r = await apiFetch(path, { method:"POST", headers:{"Content-Type":"application/json", "X-Telegram-Init-Data":initData()}, body:JSON.stringify(body) }); const d = await r.json(); if (!r.ok) throw Error(d.error || "Ошибка сохранения"); return d; }
-async function loadSettings() { try { chanceData = await getJson("/api/admin/chances"); renderChances(); const d = await getJson("/api/admin/promos"); const host = document.getElementById("promoProducts"), selected = new Set([...host.querySelectorAll("input:checked")].map(input => input.value)); host.replaceChildren(); if (!d.products.length) host.textContent = "Нет товаров с автооплатой."; d.products.forEach(p => { const label = document.createElement("label"), input = document.createElement("input"); input.type = "checkbox"; input.value = p.id; input.checked = selected.has(p.id); input.disabled = document.getElementById("promoAll").checked; label.append(input, document.createTextNode(p.name)); host.appendChild(label); }); document.getElementById("promoList").textContent = Object.entries(d.promos).map(([code,p]) => { const names = p.allProducts ? "все товары с автооплатой" : (p.productIds || [p.productId]).map(id => d.productNames[id] || `товар ${id} (удалён)`).join(", "); return `${code}: ${names}, скидка ${p.percent}%`; }).join("; ") || "Промокодов пока нет."; } catch(e) { chanceStatus.textContent = e.message; } }
+async function loadSettings() { try { chanceData = await getJson("/api/admin/chances"); renderChances(); await loadPrizeEditors(); const d = await getJson("/api/admin/promos"); const host = document.getElementById("promoProducts"), selected = new Set([...host.querySelectorAll("input:checked")].map(input => input.value)); host.replaceChildren(); if (!d.products.length) host.textContent = "Нет товаров с автооплатой."; d.products.forEach(p => { const label = document.createElement("label"), input = document.createElement("input"); input.type = "checkbox"; input.value = p.id; input.checked = selected.has(p.id); input.disabled = document.getElementById("promoAll").checked; label.append(input, document.createTextNode(p.name)); host.appendChild(label); }); document.getElementById("promoList").textContent = Object.entries(d.promos).map(([code,p]) => { const names = p.allProducts ? "все товары с автооплатой" : (p.productIds || [p.productId]).map(id => d.productNames[id] || `товар ${id} (удалён)`).join(", "); return `${code}: ${names}, скидка ${p.percent}%`; }).join("; ") || "Промокодов пока нет."; } catch(e) { chanceStatus.textContent = e.message; } }
 chanceType.onchange = () => { if (chanceData) renderChances(); };
 document.getElementById("chanceSave").onclick = async () => { try { const values = [...chanceFields.querySelectorAll("input")].map(x => x.value === "" ? null : Number(x.value)); chanceData = await adminPost("/api/admin/chances", {type:chanceType.value, values}); renderChances(); chanceStatus.textContent = "Шансы сохранены."; } catch(e) { chanceStatus.textContent = e.message; } };
 async function loadPromoHistory() {
