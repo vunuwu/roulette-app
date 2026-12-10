@@ -151,7 +151,7 @@ const GIFT_PRIZES = FREE_PRIZES.map(p => ({
 function prizeTable(type) {
   const defaults = { free: FREE_PRIZES, paid: PAID_PRIZES, gift: GIFT_PRIZES }[type];
   const values = db.chances?.[type];
-  return defaults.map((p, i) => ({ ...p, chance: values ? values[i] : p.chance }));
+  return defaults.map((p, i) => ({ ...p, ...(db.prizeConfig?.[i] || {}), imageIndex: i, chance: values ? values[i] : p.chance }));
 }
 
 function pick(prizes) {
@@ -2307,6 +2307,36 @@ const server =
           return send(res, 200, { ok: true });
         }
 
+        if (url === "/api/prize-photos" && req.method === "GET") {
+          return send(res, 200, { photos: FREE_PRIZES.map((p, i) => db.prizeConfig?.[i]?.image || `/assets/fortnite-${i + 1}.jpg`) });
+        }
+
+        if (url === "/api/admin/prizes" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const b = await readBody(req), i = b.index;
+            if (!Number.isInteger(i) || i < 0 || i >= FREE_PRIZES.length) return send(res, 400, { error: "Неизвестная награда." });
+            const name = typeof b.name === "string" ? b.name.trim() : "", desc = typeof b.desc === "string" ? b.desc.trim() : "";
+            if (!name || name.length > 120 || desc.length > 300) return send(res, 400, { error: "Укажите название до 120 и описание до 300 символов." });
+            if ((i === 0 && name !== "Пусто") || (i !== 0 && name.toLowerCase() === "пусто")) return send(res, 400, { error: "Название «Пусто» закреплено за результатом без приза." });
+            if (prizeTable("free").some((p, n) => n !== i && p.name.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"))) return send(res, 400, { error: "Названия наград должны отличаться." });
+            const prior = db.prizeConfig?.[i] || {}, next = { name, desc, ...(prior.image ? { image: prior.image } : {}) };
+            if (b.imageData) {
+              const m = typeof b.imageData === "string" && b.imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+              if (!m) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
+              const bytes = Buffer.from(m[2], "base64");
+              if (!bytes.length || bytes.length > 3 * 1024 * 1024) return send(res, 400, { error: "Фото должно быть не больше 3 МБ." });
+              try { next.image = await uploadShopImage(bytes, `image/${m[1]}`); }
+              catch (e) { return send(res, 502, { error: e.message || "Не удалось загрузить фото." }); }
+            }
+            const old = db.prizeConfig; db.prizeConfig = { ...(old || {}), [i]: next };
+            if (!flushSave()) { if (old === undefined) delete db.prizeConfig; else db.prizeConfig = old; return send(res, 500, { error: "Не удалось сохранить награду." }); }
+            dirty = true; backupSoon();
+          }
+          return send(res, 200, { prizes: prizeTable("free").map((p, i) => ({ name:p.name, desc:p.desc, image:db.prizeConfig?.[i]?.image || `/assets/fortnite-${i + 1}.jpg` })) });
+        }
+
         if (url === "/api/admin/chances" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res);
           if (!u) return;
@@ -2318,7 +2348,7 @@ const server =
             if (!flushSave()) { if (old) db.chances[b.type] = old; else delete db.chances[b.type]; return send(res, 500, { error: "Не удалось сохранить." }); }
             dirty = true; backupSoon();
           }
-          return send(res, 200, { prizes: FREE_PRIZES.map(p => p.name), chances: Object.fromEntries(["free", "paid", "gift"].map(t => [t, prizeTable(t).map(p => p.chance)])) });
+          return send(res, 200, { prizes: prizeTable("free").map(p => p.name), chances: Object.fromEntries(["free", "paid", "gift"].map(t => [t, prizeTable(t).map(p => p.chance)])) });
         }
 
         if (url === "/api/admin/promos" && (req.method === "GET" || req.method === "POST")) {
