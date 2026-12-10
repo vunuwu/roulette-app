@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Рулетка honestiTG</title>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
 <style>
 :root{
@@ -233,6 +233,68 @@ main #freeSpin{background:linear-gradient(110deg,#266f78,#419f9d);border-color:#
 #spin{background:linear-gradient(110deg,#337bb1,#64b6d6);box-shadow:0 8px 24px rgba(36,132,167,.35),inset 0 1px rgba(255,255,255,.3)}
 .navigation .menu-btn,.navigation a{background:rgba(12,49,64,.85);border-color:rgba(185,235,232,.25)}
 
+
+/* Общая новогодняя тема магазина и рулетки */
+:root{--bg:#0b1823;--panel:#142b37;--panel-soft:#1c3940;--ink:#f7fafc;--mute:#a7bac8;--line:rgba(193,220,228,.13);--accent:#b8eddf;--gold:#e6d19a}
+html{background:#0b1823}
+body,body[data-weather="blizzard"],body[data-weather="clear"],body[data-weather="rain"]{background:radial-gradient(ellipse at 82% 0%,#224943 0,transparent 34%),radial-gradient(ellipse at 0 35%,#183449 0,transparent 42%),#0b1823;background-attachment:fixed}
+main{max-width:460px;padding:27px 18px 48px}main:before,main:after{display:none}
+#snow{opacity:.3}
+.holiday-lights{max-width:340px;margin:0 auto 17px;opacity:.8;min-height:17px;filter:none}.holiday-lights:before{opacity:.5}.holiday-lights span{width:6px;height:9px;flex-basis:6px}
+.holiday-greeting{margin:0 0 14px;padding:5px 10px;border:1px solid rgba(225,202,150,.2);background:rgba(224,193,122,.1);color:#ead9aa;font-size:10px;letter-spacing:.05em;box-shadow:none}
+.winter-kicker{margin:0 0 9px;color:#a4d8c5;font-size:10px;letter-spacing:.18em}.winter-kicker:before,.winter-kicker:after{background:#729f8e;opacity:.5;width:20px}
+h1{margin:0 0 9px;color:#f7fafc;font-size:clamp(30px,8vw,38px);letter-spacing:-.055em;text-shadow:none}h1 span{background:none;color:#b8e8d4;-webkit-text-fill-color:initial}
+.sub{color:#a7bac8;line-height:1.6}
+.reel-wrap{margin:22px auto 25px;padding:6px;border:1px solid rgba(193,220,228,.16);border-radius:22px;background:#1b3c3f;box-shadow:0 18px 45px rgba(0,0,0,.24)}
+.winter-snowcap:before{display:none}.reel-frame{border:2px solid rgba(193,220,228,.18);border-radius:16px;box-shadow:none;background:#142b37}.shade{background:linear-gradient(180deg,rgba(6,20,25,.12),transparent 25%,transparent 75%,rgba(6,20,25,.3))}
+.pointer{border-right-color:#e6d19a;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+main .spin-actions,.rules,.grant,.ulookup{border:1px solid var(--line);border-radius:18px;background:#142b37;box-shadow:0 12px 30px rgba(0,0,0,.15)}
+main .spin-actions{padding:19px}.spin-actions h2{font-size:16px;letter-spacing:-.03em}.spin-actions p{color:#a7bac8}
+#spin,#giftSpin,main #freeSpin{min-height:52px;border-radius:11px;box-shadow:none}main #freeSpin{background:#b8e6d1;border:1px solid transparent;color:#17372e}#spin{background:#d8c187;color:#292817}#giftSpin{background:#397b70;color:#fff}
+#result,#cooldown{border-color:var(--line);background:#142b37;color:#dcefe8}
+.navigation .menu-btn,.navigation a{min-height:52px;border:1px solid var(--line);border-radius:12px;background:#142b37;color:#e3f2ed;box-shadow:none}
+.ticker{border:1px solid var(--line);border-radius:14px;background:#17352f;box-shadow:none}.ticker-arrow{color:#b8e6d1}
+.sheet{background:#0b1823}.sheet-head{background:#0b1823;border-color:var(--line)}.sheet .tab-btn{background:#1b343b;border-color:var(--line);color:#d9ebe5}.sheet .tab-btn.active,.tab-btn.active{background:#b8e6d1;border-color:transparent;color:#17372e}
+.inventory-item,.inventory-empty{background:#142b37;border-color:var(--line);box-shadow:none}.inventory-date{color:#a7bac8}.admin-nav{background:#0b1823}
+.grant input,.grant select,.ulookup-form input,#adminSearch{background:#0d222b;border-color:var(--line)}.stats div{background:#1b343b;border-color:var(--line)}
+.sheet #grantButton{background:#397b70;color:#fff}.announcement{border-color:var(--line);background:#173b37;box-shadow:none}
+@media(max-width:360px){main{padding-left:14px;padding-right:14px}.reel-wrap{max-width:100%}}
+@media(prefers-reduced-motion:reduce){#snow{opacity:.3}}
+
+
+/* Frosted glass · winter 2027 */
+:root{--ink:#f5fafb;--mute:#a8bdc7;--line:rgba(214,245,242,.14);--glass:rgba(28,53,63,.58);--glass-edge:rgba(224,255,245,.18)}
+body,body[data-weather="blizzard"],body[data-weather="clear"],body[data-weather="rain"]{background:radial-gradient(ellipse at 8% 3%,rgba(80,155,137,.23),transparent 32%),radial-gradient(ellipse at 95% 23%,rgba(61,111,150,.25),transparent 35%),radial-gradient(ellipse at 55% 100%,rgba(54,104,91,.16),transparent 40%),#07151f;background-attachment:fixed}
+button,a.back,input,select,textarea{transition:background .2s ease,border-color .2s ease,box-shadow .2s ease,transform .2s ease}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
+button:not(:disabled):hover{filter:brightness(1.12)}button:not(:disabled):active{transform:scale(.97)}
+.holiday-lights{opacity:.7}.holiday-lights span{filter:saturate(.8)}
+.holiday-greeting{color:#f2dfb5;background:rgba(255,224,164,.08);border:1px solid rgba(255,225,179,.18);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#snow{opacity:.38}
+input:not([type=checkbox]):not([type=radio]),textarea,select{background:rgba(2,17,25,.4);border:1px solid rgba(211,245,236,.16);border-radius:14px;color:#f5fafb;box-shadow:inset 0 1px 8px rgba(0,0,0,.1)}
+input::placeholder,textarea::placeholder{color:#819ba5}
+
+/* Рулетка: тот же стеклянный зимний интерфейс */
+main{max-width:460px;padding-top:30px}.winter-kicker{color:#b6e3d1}.holiday-greeting{margin-bottom:15px}
+h1{font-size:clamp(34px,8vw,42px);letter-spacing:-.06em}h1 span{color:#c0f2da}.sub{color:#b5cbd0}
+.reel-wrap{padding:7px;border:1px solid rgba(223,255,246,.2);border-radius:24px;background:linear-gradient(135deg,rgba(214,255,240,.17),rgba(135,205,200,.05));box-shadow:0 20px 55px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.reel-frame{border-color:rgba(227,255,248,.2);border-radius:16px}.pointer{border-right-color:#f0d9a4}
+main .spin-actions,.rules,.grant,.ulookup{border:1px solid rgba(224,255,247,.16);border-radius:23px;background:linear-gradient(145deg,rgba(203,255,238,.1),rgba(172,222,228,.04));box-shadow:0 16px 40px rgba(0,0,0,.13),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+main .spin-actions{padding:21px}.spin-actions h2{font-size:17px}.spin-actions p{color:#afc6c9}
+button{border:1px solid rgba(225,255,246,.18);background:linear-gradient(135deg,rgba(215,255,240,.15),rgba(159,221,210,.06));color:#f2fff9;box-shadow:inset 0 1px rgba(255,255,255,.09);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}
+#spin,#giftSpin,main #freeSpin{border-radius:15px;box-shadow:inset 0 1px rgba(255,255,255,.15);font-size:15px}
+main #freeSpin{background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border:1px solid rgba(209,255,234,.32);color:#f1fff7}
+#spin{background:linear-gradient(135deg,rgba(255,224,160,.32),rgba(212,174,104,.16));border:1px solid rgba(255,229,173,.32);color:#fff4d4}
+#giftSpin{background:linear-gradient(135deg,rgba(190,255,222,.25),rgba(115,210,187,.1));color:#f1fff7}
+.navigation .menu-btn,.navigation a{border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.ticker,#result,#cooldown{border:1px solid rgba(225,255,246,.15);background:rgba(190,245,224,.07);box-shadow:none;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sheet{background:linear-gradient(160deg,#102b31,#0b1d29 55%,#091820)}.sheet-head,.admin-nav{background:#102b31}.inventory-item,.inventory-empty,.stats div{background:rgba(220,255,245,.05);border-color:rgba(225,255,246,.12)}
+.sheet .tab-btn{background:rgba(220,255,245,.06);border-color:rgba(225,255,246,.12)}.sheet .tab-btn.active,.tab-btn.active{background:rgba(190,250,222,.23);border-color:rgba(220,255,245,.25);color:#f1fff7}.sheet #grantButton{background:rgba(180,246,218,.2)}
+
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* Единая типографика */
+body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,h2,h3{letter-spacing:-.045em}button{font-weight:700;letter-spacing:-.015em}
 </style>
 </head>
 
