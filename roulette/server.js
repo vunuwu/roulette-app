@@ -244,6 +244,7 @@ function normalizeDb(x) {
   if (!x.managers || typeof x.managers !== "object" || Array.isArray(x.managers)) x.managers = {};
   if (!x.reviewInvites || typeof x.reviewInvites !== "object" || Array.isArray(x.reviewInvites)) x.reviewInvites = {};
   if (!Array.isArray(x.reviews)) x.reviews = [];
+  if (!x.rouletteStock || typeof x.rouletteStock !== "object" || Array.isArray(x.rouletteStock)) x.rouletteStock = {};
   if (!x.promos || typeof x.promos !== "object") x.promos = {};
   if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
   if (!x.promoUses || typeof x.promoUses !== "object") x.promoUses = {};
@@ -650,26 +651,22 @@ function recentGrants() {
 
 // Записывает крутку в историю и возвращает приз вместе со временем выпадения.
 // Имя и username сохраняются, чтобы админ видел, кто крутил.
-function recordSpin(u, type, prize) {
-  const d = user(u.id);
-  const t = Date.now();
-
+function recordSpin(u, type, prize, previousUser) {
+  const d = user(u.id), t = Date.now();
   rememberProfile(u);
-
-  if (!Array.isArray(d.history)) d.history = [];
-
-  d.history.push({
-    t,
-    type,
-    prize: prize.name,
-    desc: prize.desc,
-    imageIndex: prize.imageIndex
-  });
-
-  save(true);
-  backupSoon(30000);
-
-  return { ...prize, t };
+  const stock = db.rouletteStock[String(prize.imageIndex)] || [];
+  const account = prize.imageIndex > 0 ? stock.find(item => item.status === "available") : null;
+  if (account) { account.status = "issued"; account.userId = String(u.id); account.issuedAt = t; }
+  const entry = { t, type, prize: prize.name, desc: prize.desc, imageIndex: prize.imageIndex,
+    ...(account ? { credential: account.credential } : {}) };
+  d.history.push(entry);
+  if (!flushSave()) {
+    db.users[u.id] = previousUser;
+    if (account) { account.status = "available"; delete account.userId; delete account.issuedAt; }
+    throw new Error("Не удалось сохранить результат. Попробуйте ещё раз.");
+  }
+  dirty = true; backupSoon(30000);
+  return { ...prize, t, delivery: account ? "auto" : "manual" };
 }
 
 // Редакторы магазина: ADMIN_ID + Telegram ID из SHOP_EDITOR_IDS (через запятую или пробел).
@@ -2083,6 +2080,7 @@ const server =
             authUser(req, res);
 
           if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
 
           const d =
             user(u.id);
@@ -2101,6 +2099,7 @@ const server =
             );
           }
 
+          const previousUser = structuredClone(d);
           d.paidCredits--;
 
           const prize =
@@ -2109,7 +2108,7 @@ const server =
           return send(
             res,
             200,
-            recordSpin(u, "paid", prize)
+            recordSpin(u, "paid", prize, previousUser)
           );
         }
 
@@ -2161,6 +2160,7 @@ const server =
 
                 return {
                   t: item.t,
+                  credential: item.credential || "",
 
                   type:
                     item.type,
@@ -2201,6 +2201,7 @@ const server =
             authUser(req, res);
 
           if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
 
           const d =
             user(u.id);
@@ -2212,11 +2213,12 @@ const server =
             });
           }
 
+          const previousUser = structuredClone(d);
           d.bonusSpins--;
 
           // выданная крутка разыгрывается по своей таблице
           const prize =
-            recordSpin(u, "gift", pick(prizeTable("gift")));
+            recordSpin(u, "gift", pick(prizeTable("gift")), previousUser);
 
           return send(res, 200, {
             ...prize,
@@ -2470,6 +2472,7 @@ const server =
             authUser(req, res);
 
           if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
 
           const d =
             user(u.id);
@@ -2500,6 +2503,7 @@ const server =
             );
           }
 
+          const previousUser = structuredClone(d);
           d.lastFree =
             Date.now();
 
@@ -2509,7 +2513,7 @@ const server =
           return send(
             res,
             200,
-            recordSpin(u, "free", prize)
+            recordSpin(u, "free", prize, previousUser)
           );
         }
 
@@ -2640,6 +2644,29 @@ const server =
             isOwner: isAdmin(u),
             permissions: permissionsFor(u)
           });
+        }
+
+        // Отдельный склад призов рулетки; содержимое доступно только администратору.
+        if (url === "/api/admin/roulette-stock" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "GET") return send(res, 200, { prizes: prizeTable("free").slice(1).map(p => ({ index: p.imageIndex, name: p.name, items: (db.rouletteStock[String(p.imageIndex)] || []).filter(x => x.status === "available").map(({id, credential}) => ({id, credential})) })) });
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const b = await readBody(req), index = Number(b.index);
+          if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) return send(res, 400, { error: "Награда не найдена." });
+          const key = String(index), previous = structuredClone(db.rouletteStock[key] || []);
+          const items = db.rouletteStock[key] = previous.slice();
+          if (b.action === "add") {
+            const lines = String(b.lines || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+            if (!lines.length || lines.length > 300 || lines.some(x => x.length > 2000) || items.length + lines.length > 5000) return send(res, 400, { error: "Укажите от 1 до 300 строк, каждая до 2000 символов." });
+            for (const credential of lines) items.push({ id: crypto.randomBytes(16).toString("hex"), credential, status: "available" });
+          } else if (b.action === "remove") {
+            const n = items.findIndex(x => x.id === b.id && x.status === "available");
+            if (n < 0) return send(res, 404, { error: "Запись не найдена или уже выдана." });
+            items.splice(n, 1);
+          } else return send(res, 400, { error: "Неизвестное действие." });
+          if (!flushSave()) { db.rouletteStock[key] = previous; return send(res, 500, { error: "Не удалось сохранить склад." }); }
+          dirty = true; backupSoon(30000); return send(res, 200, { ok: true });
         }
 
         // ---------- Склад аккаунтов для авто-выдачи (только админ/редактор) ----------
