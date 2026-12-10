@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Шкафчик</title>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#e8f2fc;--bgimg:radial-gradient(ellipse at 50% 0%,#ffffff 0%,#dcebf9 45%,#e8f2fc 80%);--panel:#fff;--ink:#0f2540;--mute:#5a7692;--line:#c9dcee;--accent:#2467b0;--on:#fff;--flake:90,150,210;--glow:rgba(36,103,176,.16);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -59,13 +59,24 @@ input{background:rgba(8,35,52,.92);border-color:rgba(182,235,239,.32);box-shadow
 .card span{color:#e1f4f8}.pagebar button{background:rgba(14,53,68,.95);border-color:rgba(185,231,236,.3)}
 @media(max-width:360px){main{padding:12px 6px 24px}header{padding:15px}.tabs{gap:3px}.tab span{font-size:8px}}
 
+
+/* Шкафчик в стиле магазина: стеклянные панели и удобная сетка. */
+:root,:root[data-theme="dark"],:root:not([data-theme="light"]){--bg:#07151f;--bgimg:radial-gradient(ellipse at 8% 3%,rgba(80,155,137,.23),transparent 32%),radial-gradient(ellipse at 95% 23%,rgba(61,111,150,.25),transparent 35%),radial-gradient(ellipse at 55% 100%,rgba(54,104,91,.16),transparent 40%),#07151f;--panel:rgba(215,255,240,.07);--ink:#f5fafb;--mute:#a8bdc7;--line:rgba(214,245,242,.14);--accent:#c0f2da;--on:#f4fff9;--flake:235,250,255;--glow:rgba(128,231,224,.16)}
+body{font-family:"Onest",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45}#snow{opacity:.38}
+main{max-width:1500px;padding:18px 16px 32px}header{min-height:100px;padding:22px 24px;border:1px solid rgba(222,255,243,.18);border-radius:24px;background:radial-gradient(circle at 85% 12%,rgba(190,247,219,.14),transparent 30%),linear-gradient(135deg,rgba(47,95,82,.72),rgba(20,47,61,.68));box-shadow:0 18px 50px rgba(0,0,0,.15),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}header:after,h1:after{content:none}h1{font-size:clamp(24px,5vw,34px);letter-spacing:-.05em}.sub{margin-top:4px;color:var(--mute)}.total{font-size:clamp(32px,7vw,48px);color:#d4f9e7;text-shadow:none}
+.tabs{display:flex;overflow-x:auto;gap:6px;padding:6px;margin-bottom:12px;border:1px solid var(--line);border-radius:18px;background:rgba(209,244,234,.055);scrollbar-width:thin;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}.tab{flex:0 0 auto;min-width:95px;min-height:54px;padding:8px 12px;border:1px solid transparent;border-radius:13px;background:transparent;color:#c2d5d4;box-shadow:none}.tab b{font-size:14px}.tab span{margin-top:4px;font-size:10px;white-space:nowrap}.tab[aria-selected="true"]{color:#f4fffa;border-color:rgba(231,255,246,.3);background:linear-gradient(135deg,rgba(206,255,234,.29),rgba(151,220,208,.15));box-shadow:inset 0 1px rgba(255,255,255,.15)}
+input{margin-bottom:16px;padding:13px 15px;border:1px solid rgba(211,245,236,.16);border-radius:14px;background:rgba(2,17,25,.4);box-shadow:inset 0 1px 8px rgba(0,0,0,.1);color:#f5fafb;font:16px "Onest",sans-serif}input::placeholder{color:#819ba5}
+.grid,.grid.few,.grid.mid,.grid.big{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:14px 10px}.card{gap:7px}.card .ic{border-radius:13px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 6px 16px rgba(0,0,0,.15)}.card span,.grid.few .card span,.grid.mid .card span,.grid.big .card span{min-height:28px;font-size:11px;line-height:14px;color:#e1eeec}.pagebar{gap:14px;margin:22px 0 8px;color:#b7d1ca;font-size:13px}.pagebar button{min-width:44px;min-height:40px;border:1px solid rgba(225,255,246,.19);border-radius:12px;background:linear-gradient(135deg,rgba(215,255,240,.16),rgba(159,221,210,.07));color:#effff8;font:700 15px "Onest",sans-serif;cursor:pointer}.pagebar button:disabled{opacity:.35;cursor:default}.msg{font-size:12px;color:#bdd3d1}.tab:focus-visible,input:focus-visible,.pagebar button:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
+@media(max-width:520px){main{padding:12px 12px 28px}header{padding:18px;border-radius:20px}.grid,.grid.few,.grid.mid,.grid.big{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px 8px}.card span,.grid.few .card span,.grid.mid .card span,.grid.big .card span{font-size:10px;line-height:13px;min-height:26px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
 </style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
 <main>
   <header>
-    <div><div class="winter-label">❄ Зимняя коллекция</div><h1 id="nick">Шкафчик</h1><div class="sub" id="sub">загружаю каталог…</div></div>
+    <div><h1 id="nick">Шкафчик</h1><div class="sub" id="sub">загружаю каталог…</div></div>
     <div class="total" id="total">0</div>
   </header>
   <div class="tabs" id="tabs" role="tablist"></div>
@@ -80,7 +91,7 @@ var TYPES=[["outfit","Скины"],["backpack","Рюкзаки"],["pickaxe","К�
 var RANK=["mythic","legendary","icon","marvel","dc","starwars","gaminglegends","dark","shadow","slurp","frozen","lava","epic","rare","uncommon","common"];
 var GLOW={mythic:"rgba(255,210,74,.62)",legendary:"rgba(242,154,46,.58)",epic:"rgba(185,92,244,.55)",rare:"rgba(63,169,245,.52)",uncommon:"rgba(111,207,74,.48)",common:"rgba(154,163,173,.38)"};
 var BAR={mythic:"#ffd24a",legendary:"#f29a2e",epic:"#b95cf4",rare:"#3fa9f5",uncommon:"#6fcf4a",common:"#9aa3ad",icon:"#4fd8e8",marvel:"#e23b3b",dc:"#3b6fe2",starwars:"#4a8fd8",gaminglegends:"#8a5cf4",dark:"#d84ad0",shadow:"#777b86",slurp:"#2fd0c0",frozen:"#8fd8ff",lava:"#ff6a2a"};
-var NOTE="", P=new URLSearchParams(location.search), by={}, cur="outfit", demo=!P.get("d"), page=0, PAGE_SIZE=1000000;
+var NOTE="", P=new URLSearchParams(location.search), by={}, cur="outfit", demo=!P.get("d"), page=0, PAGE_SIZE=120;
 document.getElementById("nick").textContent=P.get("n")||(demo?"Демо":"Шкафчик");
 function bits(s){ // "N.base64url" -> {n, test(i)}
   var a=s.split("."), b=a[1].replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="=";
