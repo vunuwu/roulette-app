@@ -282,7 +282,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 .card .autobuy{min-height:36px;margin-top:8px}
 /* Праздничные детали карточек. */
 .products .card{overflow:hidden;border-color:rgba(204,241,224,.3);background:linear-gradient(155deg,#234b42 0%,#15352f 48%,#102b32 100%);box-shadow:0 12px 28px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.14)}
-.products .card:before{left:0;right:0;height:5px;background:linear-gradient(90deg,#b8decf,#f4fff9 25%,#d2eee2 50%,#fff9e8 75%,#b8decf);opacity:.85}
+.products .card:before{display:none}
 .products .card:after{content:'❄';position:absolute;z-index:2;top:12px;right:10px;color:rgba(235,255,248,.8);font-size:17px;line-height:1;text-shadow:0 0 10px rgba(212,255,236,.65);pointer-events:none}
 .products .card .gallery,.products .card-placeholder{background:radial-gradient(circle at 50% 15%,rgba(192,240,216,.26),transparent 58%),linear-gradient(145deg,#315b4c,#183d39 65%,#17313b)}
 .products .card .product-badge.available{border-color:rgba(192,240,206,.32);background:rgba(113,194,140,.16);color:#ddffe7}
@@ -290,7 +290,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 .products .card .autobuy{border:1px solid rgba(255,222,162,.45);background:linear-gradient(135deg,#af7940,#77512f);color:#fff9e9;box-shadow:inset 0 1px rgba(255,255,255,.18)}
 .products .card .autobuy:disabled{opacity:.55}
 .products .card:focus-visible{outline:2px solid #d7ffea;outline-offset:3px}
-@media(max-width:520px){.products .card:before{height:4px}.products .card:after{top:9px;right:7px;font-size:13px}}
+@media(max-width:520px){.products .card:after{top:9px;right:7px;font-size:13px}}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <div class="top winter-snowcap"><svg class="hero-snowflake" viewBox="0 0 200 200" role="button" tabindex="0" aria-label="Оживить снежинку">
