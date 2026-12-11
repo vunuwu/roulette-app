@@ -433,11 +433,11 @@ document.querySelector('.shop-filters').addEventListener('toggle',e=>{if(e.curre
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function renderCategories(){
-  if(tab!=="all_accounts"&&!categories.some(c=>c.id===tab))tab="stock";
+  if(tab!=="all_accounts"&&(tab==="stock"||!categories.some(c=>c.id===tab)))tab="all_accounts";
   const current=$('category').value; $('shopTabs').replaceChildren(); $('category').replaceChildren(); $('customCategories').replaceChildren();
   const allButton=document.createElement('button');allButton.type='button';allButton.className='shop-tab'+(tab==='all_accounts'?' active':'');allButton.setAttribute('role','tab');allButton.setAttribute('aria-selected',String(tab==='all_accounts'));allButton.textContent='👥 Все аккаунты';allButton.onclick=()=>{if(tab==='all_accounts')return;tab='all_accounts';reset();renderCategories();load()};$('shopTabs').appendChild(allButton);
-  categories.forEach(c=>{const button=document.createElement('button');button.type='button';button.className='shop-tab'+(c.id===tab?' active':'');button.setAttribute('role','tab');button.setAttribute('aria-selected',String(c.id===tab));button.append(document.createTextNode(`${c.icon} ${c.name}`));if(c.subtitle){const small=document.createElement('small');small.textContent=c.subtitle;button.appendChild(small)}button.onclick=()=>{if(tab===c.id)return;tab=c.id;reset();renderCategories();load()};$('shopTabs').appendChild(button);$('category').add(new Option(`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`,c.id));if(c.id.startsWith('custom_')){const row=document.createElement('div'),remove=document.createElement('button');row.append(document.createTextNode(`${c.icon} ${c.name} `));remove.type='button';remove.textContent='Удалить';remove.onclick=async()=>{if(!confirm('Удалить раздел «'+c.name+'»?'))return;await changeCategory({action:'delete',id:c.id})};row.appendChild(remove);$('customCategories').appendChild(row)}});
-  $('category').value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab); $('categoryHelp').textContent=tab==='all_accounts'?'Все конкретные аккаунты из разделов «В наличии», «Полный доступ» и «Аккаунты».':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
+  categories.forEach(c=>{const button=document.createElement('button');button.type='button';button.className='shop-tab'+(c.id===tab?' active':'');button.setAttribute('role','tab');button.setAttribute('aria-selected',String(c.id===tab));button.append(document.createTextNode(`${c.icon} ${c.name}`));if(c.subtitle){const small=document.createElement('small');small.textContent=c.subtitle;button.appendChild(small)}button.onclick=()=>{if(tab===c.id)return;tab=c.id;reset();renderCategories();load()};if(c.id!=='stock')$('shopTabs').appendChild(button);$('category').add(new Option(`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`,c.id));if(c.id.startsWith('custom_')){const row=document.createElement('div'),remove=document.createElement('button');row.append(document.createTextNode(`${c.icon} ${c.name} `));remove.type='button';remove.textContent='Удалить';remove.onclick=async()=>{if(!confirm('Удалить раздел «'+c.name+'»?'))return;await changeCategory({action:'delete',id:c.id})};row.appendChild(remove);$('customCategories').appendChild(row)}});
+  $('category').value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab); $('categoryHelp').textContent=tab==='all_accounts'?'Все доступные аккаунты в одном разделе.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
 }
 async function changeCategory(body){
   const status=$('categoryStatus'),button=$('addCategory');
@@ -450,7 +450,7 @@ async function changeCategory(body){
     if(!Array.isArray(d.categories))throw Error('Сервер не вернул список разделов. Обновите магазин.');
     const previous=new Set(categories.map(c=>c.id));categories=d.categories;
     const added=body.action==='add'?categories.find(c=>!previous.has(c.id)):null;
-    if(body.action==='delete'&&tab===body.id)tab='stock';
+    if(body.action==='delete'&&tab===body.id)tab='all_accounts';
     renderCategories();
     if(added){$('category').value=added.id;refreshStockBox()}
     status.textContent=added?'Раздел добавлен и выбран для нового товара.':'Раздел удалён.';
