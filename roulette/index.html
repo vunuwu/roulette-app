@@ -66,6 +66,11 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 .spin-actions h2{margin:0 0 4px;font-size:16px}
 .spin-actions p{margin:0 0 12px;color:var(--mute);font-size:12px}
 .spin-actions .paid-note{margin:12px 0 7px}
+.browser-login{margin:0 0 16px;text-align:left}
+.browser-login form{display:grid;gap:8px;margin-top:12px}
+.browser-login input{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:#0d222b;color:var(--ink);font:inherit}
+.roulette-action-link{display:block;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-align:center;text-decoration:none;font-weight:700}
+.browser-login [role="status"]{margin:8px 0 0}
 .navigation{display:grid;gap:8px;margin-top:18px}
 .navigation .menu-btn,.navigation a{display:flex;align-items:center;justify-content:center;min-height:48px;margin:0;padding:10px;color:var(--ink);font-size:13px;text-align:center;text-decoration:none;background:rgba(190,225,255,.08);border:1px solid var(--line);border-radius:12px}
 .ticker{display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 13px;text-align:left;cursor:pointer;border:1.5px solid #7fbfee;border-radius:14px;background:linear-gradient(145deg,rgba(36,80,127,.55),rgba(17,35,59,.85));box-shadow:0 0 16px rgba(74,168,234,.28),inset 0 1px 0 rgba(255,255,255,.08);min-height:44px}
@@ -345,13 +350,25 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <div class="pointer"></div>
   </div>
 
+  <section class="spin-actions browser-login" id="browserLogin" aria-label="Вход в рулетку" hidden>
+    <button type="button" class="menu-btn" id="browserLoginStart">Войти через Telegram</button>
+    <a class="roulette-action-link" id="browserLoginBot" target="_blank" rel="noopener noreferrer" hidden>Открыть бота в Telegram</a>
+    <form id="browserLoginForm" hidden>
+      <label for="browserLoginCode">Код из сообщения бота</label>
+      <input id="browserLoginCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" required>
+      <button type="submit" class="menu-btn">Подтвердить вход</button>
+    </form>
+    <p id="browserLoginStatus" role="status"></p>
+  </section>
+
   <div class="spin-actions">
     <h2>Выбери прокрутку</h2>
     <p>Бесплатная доступна раз в 24 часа.</p>
     <button id="giftSpin" hidden></button>
     <button id="freeSpin" disabled>🎁 Бесплатная прокрутка</button>
     <p class="paid-note">Платная прокрутка · оплата через Telegram Stars</p>
-    <button id="spin">Загружаем цену…</button>
+    <button id="spin" disabled>Загружаем цену…</button>
+    <a id="paidInvoiceLink" class="roulette-action-link" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
   </div>
 
   <section class="tab-panel active" id="roulettePanel">
@@ -360,6 +377,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <nav class="navigation" aria-label="Разделы рулетки">
       <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
       <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
+      <button id="browserLogout" class="menu-btn" type="button" hidden>Выйти из аккаунта</button>
     </nav>
   </section>
 
@@ -544,6 +562,10 @@ const spinButton = document.getElementById("spin");
 const resultBox = document.getElementById("result");
 const cooldownBox = document.getElementById("cooldown");
 const freeButton = document.getElementById("freeSpin");
+const paidInvoiceLink = document.getElementById("paidInvoiceLink");
+const browserLoginPanel = document.getElementById("browserLogin");
+const browserLogout = document.getElementById("browserLogout");
+let browserSignedIn = false;
 
 let isSpinning = false;
 let freeMsLeft = 0;
@@ -581,7 +603,7 @@ function fmtLeft(ms) {
 }
 
 function updateFreeButton() {
-  freeButton.disabled = isSpinning || freeMsLeft > 0;
+  freeButton.disabled = !freeServerMode || isSpinning || freeMsLeft > 0;
   freeButton.textContent =
     freeMsLeft > 0
       ? "Бесплатная прокрутка через " + fmtLeft(freeMsLeft)
@@ -594,7 +616,7 @@ function updateFreeButton() {
 
 function setBusy(busy, label) {
   isSpinning = busy;
-  spinButton.disabled = busy;
+  spinButton.disabled = busy || !freeServerMode;
   spinButton.textContent =
     label || (busy ? "Оплата / прокрутка…" : spinLabel());
   updateFreeButton();
@@ -608,6 +630,7 @@ function setSpinLabel() {
 
 function spinLabel() {
   if (paidSpins > 0) return "Крутить оплаченную (" + paidSpins + ")";
+  if (!freeServerMode) return "Крутить за Telegram Stars";
   return awaitingPayment ? "Проверить оплату" : spinPrice ? "Крутить за " + spinPrice + " ⭐" : "Узнать цену прокрутки";
 }
 
@@ -620,10 +643,6 @@ function sleep(ms) {
 }
 
 async function requestInvoice() {
-  if (!tg || !tg.initData) {
-    throw new Error("Открой рулетку внутри Telegram, чтобы оплатить прокрутку звёздами.");
-  }
-
   const response = await apiFetch("/api/create-invoice", {
     method: "POST",
     headers: {
@@ -641,6 +660,12 @@ async function requestInvoice() {
 
   return data.invoiceUrl;
 }
+
+paidInvoiceLink.addEventListener("click", () => {
+  awaitingPayment = true;
+  setSpinLabel();
+  cooldownBox.textContent = "После оплаты вернитесь сюда и нажмите «Проверить оплату».";
+});
 
 function animateToPhoto(index, kind = "free") {
   const reel=document.querySelector(".reel-wrap"), reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -723,8 +748,15 @@ spinButton.addEventListener("click", async () => {
     }
 
     if (paidSpins <= 0 && !awaitingPayment) {
-      if (typeof tg?.openInvoice !== "function") {
-        throw new Error("Этот клиент не поддерживает оплату в мини-приложении. Откройте рулетку в официальном Telegram.");
+      if (browserSignedIn || typeof tg?.openInvoice !== "function") {
+        if (paidInvoiceLink.hidden) {
+          const invoice = new URL(await requestInvoice());
+          if (invoice.protocol !== "https:" || invoice.hostname !== "t.me") throw new Error("Telegram вернул неверную ссылку на оплату.");
+          paidInvoiceLink.href = invoice.href;
+          paidInvoiceLink.hidden = false;
+        }
+        paidInvoiceLink.focus();
+        return;
       }
       const invoiceUrl = await requestInvoice();
 
@@ -745,6 +777,8 @@ spinButton.addEventListener("click", async () => {
     setBusy(true, "Подтверждаем оплату…");
     const prize = await getPaidSpin();
     awaitingPayment = false;
+    paidInvoiceLink.hidden = true;
+    paidInvoiceLink.removeAttribute("href");
     paidSpins = Math.max(0, paidSpins - 1);
 
     setBusy(true, "Крутим…");
@@ -798,19 +832,36 @@ async function loadFreeStatus() {
     const data = await response.json().catch(() => null);
 
     if (response.status === 401) {
-      statusError = data?.error || "Не удалось подтвердить вход. Откройте рулетку в официальном Telegram.";
+      statusError = data?.error || "Войдите через Telegram.";
+      browserLoginPanel.hidden = false;
+      browserLogout.hidden = true;
+      browserSignedIn = false;
+      adminButton.hidden = true;
+      paidSpins = 0;
+      giftSpins = 0;
+      awaitingPayment = false;
+      inventoryButton.hidden = true;
+      paidInvoiceLink.hidden = true;
+      paidInvoiceLink.removeAttribute("href");
     }
     if (data && response.ok) {
       freeServerMode = true;
+      browserSignedIn = Boolean(data.browserLogin);
+      browserLoginPanel.hidden = true;
+      browserLogout.hidden = !browserSignedIn;
       freeMsLeft = response.ok ? Number(data.msLeft || 0) : 0;
       adminButton.hidden = !(response.ok && data.isAdmin);
       giftSpins = response.ok ? Number(data.bonusSpins || 0) : 0;
       if (response.ok) {
         paidSpins = Number(data.paidCredits || 0);
-        if (paidSpins > 0) awaitingPayment = false;
+        if (paidSpins > 0) {
+          awaitingPayment = false;
+          paidInvoiceLink.hidden = true;
+          paidInvoiceLink.removeAttribute("href");
+        }
       }
       if (response.ok) applySpinPrice(data.spinPrice);
-      if (cooldownBox.textContent.includes("Откройте рулетку")) cooldownBox.textContent = "";
+      if (cooldownBox.textContent === "Войдите через Telegram или откройте рулетку внутри Telegram.") cooldownBox.textContent = "";
     }
   } catch {}
 
@@ -824,7 +875,10 @@ async function loadFreeStatus() {
   }
 
   updateFreeButton();
-  if (!isSpinning) spinButton.textContent = spinLabel();
+  if (!isSpinning) {
+    spinButton.disabled = !freeServerMode;
+    spinButton.textContent = spinLabel();
+  }
 }
 
 async function getFreePrize() {
@@ -833,10 +887,6 @@ async function getFreePrize() {
     if (!freeServerMode) {
       throw new Error(statusError);
     }
-  }
-
-  if (!tg || !tg.initData) {
-    throw new Error("Откройте рулетку внутри Telegram.");
   }
 
   const response = await apiFetch("/api/free-spin", {
@@ -890,7 +940,7 @@ freeButton.addEventListener("click", async () => {
     showError(error.message || "Что-то пошло не так.");
   } finally {
     isSpinning = false;
-    spinButton.disabled = false;
+    spinButton.disabled = !freeServerMode;
     updateFreeButton();
   }
 });
@@ -952,8 +1002,6 @@ setInterval(() => {
     updateFreeButton();
   }
 }, 30000);
-
-loadFreeStatus();
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, c => ({
@@ -1023,7 +1071,7 @@ function emptyBlock(text) {
 
 // Если призы уже есть, кнопка видна и после повторного открытия рулетки.
 async function checkInventory() {
-  if (!initData()) return;
+  if (!initData() && !browserSignedIn) return;
   try {
     const data = await getJson("/api/inventory");
     if (data.items.length) inventoryButton.hidden = false;
@@ -1623,7 +1671,7 @@ function showTickerItem() {
 }
 
 async function loadTicker() {
-  if (!initData()) return;
+  if (!initData() && !browserSignedIn) return;
 
   try {
     const data = await getJson("/api/public-history?wins=1&limit=10");
@@ -1664,13 +1712,75 @@ ticker.addEventListener("click", openHistory);
 ticker.addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openHistory(); }
 });
-loadTicker();
-
 historyMore.addEventListener("click", () => loadHistory(true));
 
-checkInventory();
+const loginStart = document.getElementById("browserLoginStart");
+const loginBot = document.getElementById("browserLoginBot");
+const loginForm = document.getElementById("browserLoginForm");
+const loginCode = document.getElementById("browserLoginCode");
+const loginStatus = document.getElementById("browserLoginStatus");
+
+async function browserLoginRequest(action, body = {}) {
+  const response = await apiFetch(`/api/browser-login/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Не удалось связаться с сервером.");
+  return data;
+}
+
+loginStart.addEventListener("click", async () => {
+  loginStart.disabled = true;
+  loginStatus.textContent = "Готовим вход…";
+  try {
+    const data = await browserLoginRequest("start");
+    loginBot.href = data.botUrl;
+    loginBot.hidden = false;
+    loginCode.value = "";
+    loginForm.hidden = false;
+    loginStart.textContent = "Запросить новый код";
+    loginStatus.textContent = "Откройте бота, нажмите «Запустить», затем введите код здесь. Код действует 5 минут.";
+    loginBot.focus();
+  } catch (error) {
+    loginStatus.textContent = error.message;
+  } finally {
+    loginStart.disabled = false;
+  }
+});
+
+loginForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = loginForm.querySelector("button");
+  submit.disabled = true;
+  loginStart.disabled = true;
+  try {
+    await browserLoginRequest("verify", { code: loginCode.value.trim() });
+    location.reload();
+  } catch (error) {
+    loginStatus.textContent = error.message;
+    submit.disabled = false;
+    loginStart.disabled = false;
+  }
+});
+
+browserLogout.addEventListener("click", async () => {
+  browserLogout.disabled = true;
+  try {
+    await browserLoginRequest("logout");
+    location.reload();
+  } catch (error) {
+    showError(error.message);
+    browserLogout.disabled = false;
+  }
+});
 
 cooldownBox.textContent = "Оплата через Telegram Stars";
+loadFreeStatus().then(() => {
+  checkInventory();
+  loadTicker();
+});
 </script>
 
 <script>
@@ -1718,8 +1828,7 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
   async function refreshWeather() {
     try {
       const init = window.Telegram?.WebApp?.initData;
-      if (!init) return;
-      const response = await fetch("/api/weather", { headers: { "X-Telegram-Init-Data": init }, cache: "no-store" });
+      const response = await fetch("/api/weather", { headers: { "X-Telegram-Init-Data": init || "" }, cache: "no-store" });
       if (!response.ok) return;
       const data = await response.json();
       if (["snow", "blizzard", "clear", "rain"].includes(data.weather) && weather !== data.weather) {
@@ -1739,9 +1848,8 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
 <script>
 (async()=>{
   const tg=window.Telegram?.WebApp;
-  if(!tg?.initData)return;
   try{
-    const response=await fetch('/api/announcement',{headers:{'X-Telegram-Init-Data':tg.initData}});
+    const response=await fetch('/api/announcement',{headers:{'X-Telegram-Init-Data':tg?.initData||''}});
     if(!response.ok)return;
     const item=(await response.json()).announcement;
     if(!item || typeof item.id!=='string' || typeof item.text!=='string')return;
