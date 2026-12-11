@@ -310,7 +310,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
 <div id="categoryHelp" class="category-help">Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности.</div>
-<a class="review-link" href="/assets/reviews.html?from=shop"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsSummary">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
+<a class="review-link" href="/reviews?from=shop"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsSummary">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
 <div class="catalog-toolbar"><label class="catalog-search"><span>Поиск по каталогу</span><input id="filterSearch" type="search" placeholder="Название или описание аккаунта" autocomplete="off"></label><label><span>Сортировка</span><select id="filterSort"><option value="new">Сначала новые</option><option value="priceAsc">Цена: по возрастанию</option><option value="priceDesc">Цена: по убыванию</option><option value="skinsDesc">Больше скинов</option><option value="skinsAsc">Меньше скинов</option></select></label></div>
 <details class="shop-filters" id="shopFilters"><summary>⚙️ Фильтры <span id="filterBadge"></span></summary>
 <div class="filter-section"><div class="filter-title">Цена</div><label>Валюта<select id="filterCurrency"><option value="rub">Рубли (₽)</option><option value="stars">Telegram Stars (⭐)</option></select></label><div class="grid"><label>От<input id="filterPriceMin" type="number" min="0" step="any" placeholder="Любая"></label><label>До<input id="filterPriceMax" type="number" min="0" step="any" placeholder="Любая"></label></div></div>
@@ -351,7 +351,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 </section>
 </div></div>
 </main>
-<div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div></div></div><div id="toast" class="toast"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
+<div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const API_BASE=location.origin;
