@@ -692,4 +692,4 @@ load();
  flake.addEventListener('click',wake);flake.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();wake()}});
  const host=document.getElementById('products');host.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||reduced.matches)return;const card=e.target.closest('.card');if(!card)return;const r=card.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;card.style.setProperty('--rx',`${(0.5-y)*3}deg`);card.style.setProperty('--ry',`${(x-0.5)*3}deg`);card.style.setProperty('--light-x',`${x*100}%`);card.style.setProperty('--light-y',`${y*100}%`)});host.addEventListener('pointerout',e=>{const card=e.target.closest('.card');if(card&&!card.contains(e.relatedTarget)){['--rx','--ry','--light-x','--light-y'].forEach(x=>card.style.removeProperty(x))}});
 })();
-</script></body></html>
+</script><script src="/assets/legal-links.js"></script></body></html>
