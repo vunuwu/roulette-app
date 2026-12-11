@@ -91,23 +91,27 @@ var TYPES=[["outfit","Скины"],["backpack","Рюкзаки"],["pickaxe","К�
 var RANK=["mythic","legendary","icon","marvel","dc","starwars","gaminglegends","dark","shadow","slurp","frozen","lava","epic","rare","uncommon","common"];
 var GLOW={mythic:"rgba(255,210,74,.62)",legendary:"rgba(242,154,46,.58)",epic:"rgba(185,92,244,.55)",rare:"rgba(63,169,245,.52)",uncommon:"rgba(111,207,74,.48)",common:"rgba(154,163,173,.38)"};
 var BAR={mythic:"#ffd24a",legendary:"#f29a2e",epic:"#b95cf4",rare:"#3fa9f5",uncommon:"#6fcf4a",common:"#9aa3ad",icon:"#4fd8e8",marvel:"#e23b3b",dc:"#3b6fe2",starwars:"#4a8fd8",gaminglegends:"#8a5cf4",dark:"#d84ad0",shadow:"#777b86",slurp:"#2fd0c0",frozen:"#8fd8ff",lava:"#ff6a2a"};
-var NOTE="", P=new URLSearchParams(location.search), by={}, cur="outfit", demo=!P.get("d"), page=0, PAGE_SIZE=120;
-document.getElementById("nick").textContent=P.get("n")||(demo?"Демо":"Шкафчик");
-function bits(s){ // "N.base64url" -> {n, test(i)}
-  var a=s.split("."), b=a[1].replace(/-/g,"+").replace(/_/g,"/"); while(b.length%4)b+="=";
-  var bin=atob(b), u=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-  return {n:+a[0],test:function(i){return (u[i>>3]>>(i&7))&1}};
-}
+const sharedLocker = null;
+var NOTE="", by={}, cur="outfit", demo=!sharedLocker, page=0, PAGE_SIZE=120;
+document.getElementById("nick").textContent=demo?"Демо":"Шкафчик";
 function rank(r){var i=RANK.indexOf(r);return i<0?99:i}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
-fetch(API,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(function(j){
+if (sharedLocker && !sharedLocker.itemIds) {
+  document.getElementById("sub").textContent="Ссылка устарела";
+  document.getElementById("msg").textContent="Запросите новую ссылку после проверки аккаунта в боте.";
+} else fetch(API,{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(function(j){
   if(!j||!Array.isArray(j.data))throw new Error("Некорректный ответ каталога");
   var all=j.data.map(function(c){return{l:c.id.toLowerCase(),name:c.name,type:(c.type||{}).value,rar:(c.rarity||{}).value,img:(c.images||{}).smallIcon||(c.images||{}).icon||(c.images||{}).featured,series:(c.series||{}).value||"",set:(c.set||{}).value||"",tags:c.gameplayTags||[],shopHistory:c.shopHistory||[]}});
   all.sort(function(a,b){return a.l<b.l?-1:a.l>b.l?1:0});
   var mine;
   if(demo){mine=all.filter(function(_,i){return i%30===0});}
-  else{var B=bits(P.get("d")); mine=all.filter(function(_,i){return B.test(i)});
-    if(B.n!==all.length) NOTE="Каталог предметов обновился, часть предметов может отображаться неточно.";}
+  else {
+    const owned = new Set(sharedLocker.itemIds);
+    mine = all.filter(item => owned.has(item.l));
+    const missing = new Set(owned);
+    mine.forEach(item => missing.delete(item.l));
+    if (missing.size) NOTE = `В каталоге пока нет данных о ${missing.size} предметах этого шкафчика.`;
+  }
   TYPES.forEach(function(t){if(t[0]==="exclusive")return;by[t[0]]=mine.filter(function(c){return t[0]==="emote"?(c.type==="emote"||c.type==="emoji"):c.type===t[0]}).sort(function(a,b){if(t[0]==="emote"){var typeOrder=(a.type==="emote"?0:1)-(b.type==="emote"?0:1);if(typeOrder)return typeOrder;}return rank(a.rar)-rank(b.rar)||a.name.localeCompare(b.name)})});
   // Эксклюзивы: скины, рюкзаки, кирки и эмоции/эмодзи оранжевой или жёлтой редкости.
   by.exclusive=mine.filter(function(c){
