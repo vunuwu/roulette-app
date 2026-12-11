@@ -1344,7 +1344,7 @@ function restoreFromObject(snap) {
 
 // ---------- Telegram ----------
 
-async function tgApi(method, body) {
+async function tgApi(method, body, signal) {
   const r = await fetch(
     `https://api.telegram.org/bot${BOT_TOKEN}/${method}`,
     {
@@ -1352,7 +1352,8 @@ async function tgApi(method, body) {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     }
   );
 
@@ -1507,11 +1508,135 @@ function readBody(req) {
   });
 }
 
+const BROWSER_LOGIN_TTL = 5 * 60 * 1000;
+const BROWSER_SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+const browserLogins = new Map();
+const browserSessionKey = crypto.createHmac("sha256", BOT_TOKEN).update("honesti-roulette-browser-session").digest();
+const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
+const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
+const BROWSER_ROULETTE_ROUTES = new Set([
+  "/api/free-status", "/api/free-spin", "/api/gift-spin", "/api/create-invoice", "/api/spin",
+  "/api/inventory", "/api/public-history", "/api/reviews", "/api/weather", "/api/announcement"
+]);
+let loginBotUsername;
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, login] of browserLogins) {
+    if (login.expiresAt <= now) browserLogins.delete(id);
+  }
+}, 60000).unref();
+
+function cookieValue(req, name) {
+  return (req.headers.cookie || "").split(/;\s*/).find(part => part.startsWith(`${name}=`))?.slice(name.length + 1) || "";
+}
+
+function browserCookie(name, value, lifetime) {
+  return `${name}=${value}; Max-Age=${Math.floor(lifetime / 1000)}; Path=/; Secure; HttpOnly; SameSite=Strict`;
+}
+
+function sameBrowserOrigin(req) {
+  try {
+    const origin = new URL(req.headers.origin);
+    return ["https:", "http:"].includes(origin.protocol) &&
+      (origin.host === req.headers.host || Boolean(PUBLIC_URL && origin.origin === new URL(PUBLIC_URL).origin));
+  } catch {
+    return false;
+  }
+}
+
+function sessionSignature(payload) {
+  return crypto.createHmac("sha256", browserSessionKey).update(payload).digest("base64url");
+}
+
+function browserUser(req) {
+  const match = /^(\d{1,20}\.\d{13})\.([\w-]{43})$/.exec(cookieValue(req, BROWSER_SESSION_COOKIE));
+  if (!match || !safeEqual(match[2], sessionSignature(match[1]))) return null;
+  const [id, expiresAt] = match[1].split(".");
+  if (Number(expiresAt) <= Date.now()) return null;
+  const profile = db.users[id];
+  return { id, first_name: profile?.name, username: profile?.username, browserLogin: true };
+}
+
+async function sendBrowserLoginCode(id, profile) {
+  const login = browserLogins.get(id);
+  if (!login || login.expiresAt <= Date.now()) return false;
+  if (!/^[1-9]\d{0,19}$/.test(String(profile?.id)) || (login.profile && String(login.profile.id) !== String(profile.id))) return false;
+  if (Date.now() - (login.sentAt || 0) < 15000) return true;
+  if (rateLimited(`browser-login-code:${profile.id}`, 6, 60000)) return false;
+  login.profile = profile;
+  login.code ||= String(crypto.randomInt(10000000, 100000000));
+  login.sentAt = Date.now();
+  try {
+    await tgApi("sendMessage", {
+      chat_id: profile.id,
+      text: `Код входа в рулетку: ${login.code}\n\nВведите его на странице рулетки в том браузере, где начали вход. Никому не пересылайте код.`
+    }, AbortSignal.timeout(10000));
+    return true;
+  } catch {
+    login.sentAt = 0;
+    throw new Error("Не удалось отправить код входа через Telegram.");
+  }
+}
+
+async function handleBrowserLogin(req, res, url) {
+  if (!sameBrowserOrigin(req)) return send(res, 403, { error: "Откройте страницу рулетки и повторите вход." });
+  if (url === "/api/browser-login/logout") {
+    res.setHeader("Set-Cookie", [browserCookie(BROWSER_SESSION_COOKIE, "", 0), browserCookie(BROWSER_LOGIN_COOKIE, "", 0)]);
+    return send(res, 200, { ok: true });
+  }
+  if (url === "/api/browser-login/start") {
+    if (browserLogins.size >= 5000 || rateLimited(`browser-login-start:${req.socket.remoteAddress}`, 120, 60000)) {
+      return send(res, 429, { error: "Слишком много запросов. Попробуйте через минуту." });
+    }
+    if (!loginBotUsername) {
+      loginBotUsername = tgApi("getMe", {}, AbortSignal.timeout(10000)).then(bot => {
+        if (!/^[A-Za-z0-9_]{5,32}$/.test(bot?.username)) throw new Error("Bot username unavailable");
+        return bot.username;
+      }).catch(error => { loginBotUsername = undefined; throw error; });
+    }
+    let username;
+    try { username = await loginBotUsername; }
+    catch { return send(res, 503, { error: "Вход через Telegram временно недоступен." }); }
+    const id = crypto.randomBytes(16).toString("hex");
+    const secret = crypto.randomBytes(24).toString("base64url");
+    browserLogins.set(id, { secret, expiresAt: Date.now() + BROWSER_LOGIN_TTL, attempts: 0 });
+    res.setHeader("Set-Cookie", browserCookie(BROWSER_LOGIN_COOKIE, `${id}.${secret}`, BROWSER_LOGIN_TTL));
+    return send(res, 200, { botUrl: `https://t.me/${username}?start=roulette_login_${id}` });
+  }
+
+  const body = await readBody(req);
+  const [id, secret] = cookieValue(req, BROWSER_LOGIN_COOKIE).split(".");
+  const login = browserLogins.get(id);
+  if (!login || login.expiresAt <= Date.now() || !safeEqual(login.secret, secret)) {
+    return send(res, 410, { error: "Время входа истекло. Запросите новый код." });
+  }
+  if (!login.sentAt) return send(res, 409, { error: "Откройте бота и нажмите «Запустить», чтобы получить код." });
+  if (typeof body?.code !== "string" || !/^\d{8}$/.test(body.code) || !safeEqual(login.code, body.code)) {
+    if (++login.attempts >= 5) {
+      browserLogins.delete(id);
+      return send(res, 410, { error: "Попытки закончились. Запросите новый код." });
+    }
+    return send(res, 400, { error: "Неверный код входа." });
+  }
+
+  browserLogins.delete(id);
+  if (rememberProfile(login.profile)) save();
+  const session = `${login.profile.id}.${Date.now() + BROWSER_SESSION_TTL}`;
+  res.setHeader("Set-Cookie", [
+    browserCookie(BROWSER_SESSION_COOKIE, `${session}.${sessionSignature(session)}`, BROWSER_SESSION_TTL),
+    browserCookie(BROWSER_LOGIN_COOKIE, "", 0)
+  ]);
+  return send(res, 200, { ok: true });
+}
+
 function authUser(req, res) {
 
-  const u = verifyInitData(
+  let u = verifyInitData(
     req.headers["x-telegram-init-data"]
   );
+  if (!u && BROWSER_ROULETTE_ROUTES.has(req.url.split("?")[0]) &&
+      (req.method === "GET" || sameBrowserOrigin(req))) u = browserUser(req);
 
   if (!u) {
 
@@ -1520,7 +1645,7 @@ function authUser(req, res) {
       401,
       {
         error:
-          "Откройте рулетку внутри Telegram."
+          "Войдите через Telegram или откройте рулетку внутри Telegram."
       }
     );
 
@@ -1725,6 +1850,10 @@ const server =
           return res.end();
         }
 
+        if (req.method === "POST" && /^\/api\/browser-login\/(start|verify|logout)$/.test(url)) {
+          return await handleBrowserLogin(req, res, url);
+        }
+
         const legalMatch = /^\/legal\/(terms|privacy)$/.exec(url);
         if (legalMatch && req.method === "GET") {
           return serveLegalDocument(res, legalMatch[1]);
@@ -1919,6 +2048,13 @@ const server =
         if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout" && url !== "/internal/shop-deliver") {
           if (!internalOk(req)) {
             return send(res, 403, { error: "forbidden" });
+          }
+
+          if (url === "/internal/browser-login" && req.method === "POST") {
+            req.setEncoding("utf8");
+            const body = await readBody(req);
+            const sent = /^[0-9a-f]{32}$/.test(body?.id || "") && await sendBrowserLoginCode(body.id, body.profile);
+            return send(res, sent ? 200 : 410, { ok: sent });
           }
 
           // Основной бот проверяет права перед выдачей ссылки на шкафчик.
@@ -2325,7 +2461,9 @@ const server =
                 left,
 
               isAdmin:
-                isAdmin(u),
+                !u.browserLogin && isAdmin(u),
+
+              browserLogin: Boolean(u.browserLogin),
 
               bonusSpins:
                 user(u.id).bonusSpins || 0,
@@ -3035,6 +3173,14 @@ const server =
 // ---------- Telegram update ----------
 
 async function handleUpdate(update) {
+  const message = update.message;
+  const login = /^\/start(?:@\w+)? roulette_login_([0-9a-f]{32})$/.exec(message?.text || "");
+  if (login && message.chat?.type === "private" && message.from) {
+    if (!await sendBrowserLoginCode(login[1], message.from)) {
+      await tgApi("sendMessage", { chat_id: message.chat.id, text: "Запрос входа недействителен. Получите новый код на странице рулетки." });
+    }
+    return;
+  }
 
   // Telegram требует ответить
   // на pre_checkout_query
