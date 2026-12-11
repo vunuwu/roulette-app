@@ -2832,8 +2832,8 @@ const server =
         }
 
         if (url === "/api/shop-products" && req.method === "GET") {
-          const u = authUser(req, res);
-          if (!u) return;
+          const u = verifyInitData(req.headers["x-telegram-init-data"]);
+          const permissions = u ? permissionsFor(u) : [];
           const products = shopDb.products
             .filter(p => p && p.active !== false)
             .slice()
@@ -2843,18 +2843,20 @@ const server =
               const locker = p.lockerToken && shopDb.lockerLinks?.[p.lockerToken];
               let lockerData = null;
               try { if (locker) lockerData = new URL(locker.url).searchParams.get("d"); } catch {}
-              const publicProduct = lockerData ? { ...p, lockerData } : p;
-              if (!st || !st.auto) return publicProduct;
-              // Для авто-выдачи количество — это реальный остаток на складе,
-              // а не поле quantity из формы (оно не используется для таких товаров).
-              return { ...publicProduct, auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) };
+              const { id, name, description, price, quantity, image, images, category, skinCount, withEmail } = p;
+              return {
+                id, name, description, price, quantity, image, images, category, skinCount, withEmail,
+                ...(lockerData ? { lockerToken: p.lockerToken, lockerData } : {}),
+                ...(u ? { emailNotice: p.emailNotice } : {}),
+                ...(st?.auto ? { auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) } : {})
+              };
             });
           return send(res, 200, {
             products,
             categories: shopCategories(),
-            isAdmin: canEditShop(u),
-            isOwner: isAdmin(u),
-            permissions: permissionsFor(u)
+            isAdmin: permissions.includes("products"),
+            isOwner: Boolean(u && isAdmin(u)),
+            permissions
           });
         }
 
