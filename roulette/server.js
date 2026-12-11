@@ -1530,6 +1530,47 @@ function authUser(req, res) {
   return u;
 }
 
+const LEGAL_TITLES = {
+  terms: "Пользовательское соглашение",
+  privacy: "Политика конфиденциальности"
+};
+
+function legalUrl(value) {
+  try {
+    const url = new URL(value);
+    if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch {}
+  return "";
+}
+
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+function serveLegalDocument(res, kind) {
+  const document = db.legalDocuments?.[kind];
+  const destination = legalUrl(document?.url);
+  res.setHeader("Cache-Control", "no-store");
+  if (!document?.text && destination) {
+    res.writeHead(302, { Location: destination });
+    return res.end();
+  }
+
+  const title = LEGAL_TITLES[kind];
+  const body = (document?.text || "Документ пока не опубликован.")
+    .split(/(https?:\/\/[^\s<>"']+)/gi)
+    .map(part => {
+      const text = escapeHtml(part);
+      const url = /^https?:\/\//i.test(part) ? legalUrl(part) : "";
+      return url ? `<a href="${escapeHtml(url)}">${text}</a>` : text;
+    }).join("");
+  const source = destination ? `<p><a href="${escapeHtml(destination)}">Открыть по ссылке</a></p>` : "";
+  res.writeHead(document?.text ? 200 : 404, { "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
+  return res.end(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>html{color-scheme:dark;background:#0b1823;color:#eef8f6;font:16px/1.6 system-ui,sans-serif}main{max-width:720px;margin:0 auto;padding:24px 12px;overflow-wrap:anywhere}h1{font-size:clamp(24px,6vw,36px);line-height:1.2}.document-text{white-space:pre-wrap}a{color:#9ce5e6}</style>
+<main><h1>${title}</h1><div class="document-text">${body}</div>${source}</main></html>`);
+}
+
 // ---------- Статика ----------
 
 const MIME = {
@@ -1596,12 +1637,13 @@ function serveStatic(req, res) {
     return res.end();
   }
 
-  // Разрешены: главная, страница магазина, assets/ и фото товаров.
+  // Публичные страницы, assets/ и фото товаров.
   if (p === "/" || p === "") p = "/index.html";
+  if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
 
   let root, rel;
 
-  if (p === "/index.html" || p === "/shop.html") {
+  if (["/index.html", "/shop.html", "/reviews.html"].includes(p)) {
     root = path.resolve(__dirname);
     rel = p;
   } else if (p.startsWith("/assets/")) {
@@ -1618,8 +1660,9 @@ function serveStatic(req, res) {
 
   const file = path.resolve(root, "." + rel);
   const ext = path.extname(file).toLowerCase();
+  const contentType = p === "/assets/legal-links.js" ? "text/javascript; charset=utf-8" : MIME[ext];
 
-  if (!file.startsWith(root + path.sep) || !MIME[ext]) {
+  if (!file.startsWith(root + path.sep) || !contentType) {
     console.warn("static: заблокирован путь", JSON.stringify(req.url.slice(0, 120)));
     res.writeHead(403);
     return res.end();
@@ -1632,7 +1675,7 @@ function serveStatic(req, res) {
     }
 
     res.writeHead(200, {
-      "Content-Type": MIME[ext],
+      "Content-Type": contentType,
       ...(ext === ".html" ? { "Cache-Control": "no-store" } : {}),
       "X-Content-Type-Options": "nosniff"
     });
@@ -1680,6 +1723,11 @@ const server =
         ) {
           res.writeHead(204);
           return res.end();
+        }
+
+        const legalMatch = /^\/legal\/(terms|privacy)$/.exec(url);
+        if (legalMatch && req.method === "GET") {
+          return serveLegalDocument(res, legalMatch[1]);
         }
 
         // Публичная короткая ссылка ведёт только на сохранённый снимок шкафчика.
@@ -2298,6 +2346,32 @@ const server =
           const period = 2 * 60 * 60 * 1000;
           return send(res, 200, { mode, weather: mode === "auto" ? modes[Math.floor(Date.now() / period) % modes.length] : mode, nextChange: mode === "auto" ? (Math.floor(Date.now() / period) + 1) * period : null });
         }
+        if (url === "/api/admin/legal-documents" && (req.method === "GET" || req.method === "POST")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "GET") return send(res, 200, db.legalDocuments || {});
+
+          req.setEncoding("utf8");
+          const body = await readBody(req);
+          if (!body || !["terms", "privacy"].includes(body.kind) || typeof body.text !== "string" || typeof body.url !== "string" || body.text.length > 30000 || body.url.length > 2000) {
+            return send(res, 400, { error: "Проверьте текст и ссылку." });
+          }
+          const text = body.text.trim(), rawUrl = body.url.trim(), destination = legalUrl(rawUrl);
+          if (rawUrl && (!destination || destination.length > 2000)) {
+            return send(res, 400, { error: "Укажите полную ссылку, начинающуюся с https:// или http://." });
+          }
+          const previous = db.legalDocuments;
+          const document = { text, url: destination };
+          db.legalDocuments = { ...previous, [body.kind]: document };
+          if (!flushSave()) {
+            if (previous === undefined) delete db.legalDocuments;
+            else db.legalDocuments = previous;
+            return send(res, 500, { error: "Не удалось сохранить документ." });
+          }
+          dirty = true; backupSoon();
+          return send(res, 200, document);
+        }
+
         if (url === "/api/admin/weather" && req.method === "POST") {
           const u = authUser(req, res); if (!u) return;
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
