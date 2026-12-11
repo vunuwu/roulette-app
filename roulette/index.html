@@ -1689,5 +1689,5 @@ cooldownBox.textContent = "Оплата через Telegram Stars";
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
  document.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b||b.disabled||reduced.matches)return;const r=b.getBoundingClientRect(),wave=document.createElement('span');wave.className='fx-ripple';const size=Math.max(r.width,r.height)*2;wave.style.cssText=`left:${e.clientX}px;top:${e.clientY}px;width:${size}px;height:${size}px`;document.body.appendChild(wave);wave.addEventListener('animationend',()=>wave.remove(),{once:true})});
 })();
-</script></body>
+</script><script src="/assets/legal-links.js"></script></body>
 </html>
