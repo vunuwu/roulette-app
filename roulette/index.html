@@ -66,9 +66,8 @@ button:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
 .spin-actions h2{margin:0 0 4px;font-size:16px}
 .spin-actions p{margin:0 0 12px;color:var(--mute);font-size:12px}
 .spin-actions .paid-note{margin:12px 0 7px}
-.navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
+.navigation{display:grid;gap:8px;margin-top:18px}
 .navigation .menu-btn,.navigation a{display:flex;align-items:center;justify-content:center;min-height:48px;margin:0;padding:10px;color:var(--ink);font-size:13px;text-align:center;text-decoration:none;background:rgba(190,225,255,.08);border:1px solid var(--line);border-radius:12px}
-.navigation #adminButton{grid-column:1/-1}
 .ticker{display:flex;align-items:center;gap:9px;margin:0 0 14px;padding:10px 13px;text-align:left;cursor:pointer;border:1.5px solid #7fbfee;border-radius:14px;background:linear-gradient(145deg,rgba(36,80,127,.55),rgba(17,35,59,.85));box-shadow:0 0 16px rgba(74,168,234,.28),inset 0 1px 0 rgba(255,255,255,.08);min-height:44px}
 .ticker[hidden]{display:none}
 .ticker:focus-visible{outline:2px solid #bfe6ff;outline-offset:3px}
@@ -205,6 +204,10 @@ h1,h2,h3,button{letter-spacing:-.025em}
 @media(prefers-reduced-motion:reduce){.holiday-lights span{animation:none!important;opacity:.9;filter:none!important}#snow{opacity:.85}}
 
 .admin-nav{display:flex;gap:8px;overflow-x:auto;margin:0 0 16px;padding:2px 0 8px;position:sticky;top:0;z-index:2;background:#10283b}.admin-nav button{white-space:nowrap;flex:0 0 auto}.admin-panel[hidden]{display:none}
+.legal-editor fieldset{display:grid;gap:10px;min-width:0;margin:0;padding:0;border:0}
+.legal-editor label{display:grid;gap:4px;font-size:13px}
+.legal-editor textarea{width:100%;min-height:8em;padding:10px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:#0d222b;color:var(--ink);font:inherit}
+.legal-editor .tab-btn{width:100%}
 
 /* На iOS поля с текстом меньше 16px вызывают автоматическое приближение. */
 input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; }
@@ -330,7 +333,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <h1>Рулетка <span>honestiTG</span></h1>
   <div class="sub">Крути бесплатно каждый день или попробуй платную прокрутку за <span id="priceSub">—</span> ⭐</div>
 
-  <a class="review-link" href="/assets/reviews.html?from=roulette"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsPreview">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
+  <a class="review-link" href="/reviews?from=roulette"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsPreview">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
 
   <a class="shop-shortcut" href="shop.html"><span class="shop-shortcut-icon" aria-hidden="true">🛍️</span><span class="shop-shortcut-copy"><strong>Выбрать аккаунт</strong><small>Все аккаунты и фильтры в магазине</small></span><span class="shop-shortcut-arrow" aria-hidden="true">→</span></a>
 
@@ -356,8 +359,6 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <div id="cooldown"></div>
     <nav class="navigation" aria-label="Разделы рулетки">
       <button id="inventoryButton" class="menu-btn" hidden>🎒 Инвентарь</button>
-      <button id="historyButton" class="menu-btn">📜 История круток</button>
-
       <button id="adminButton" class="menu-btn" hidden>🛠 Админ-меню</button>
     </nav>
   </section>
@@ -370,7 +371,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 
 
 <div class="sheet" id="inventorySheet" role="dialog" aria-modal="true" aria-labelledby="inventoryTitle" hidden>
-  <div class="sheet-inner">
+  <div class="sheet-inner" data-legal-footer>
     <div class="sheet-head">
       <h2 id="inventoryTitle">🎒 Инвентарь</h2>
       <button class="tab-btn" data-close>✕ Закрыть</button>
@@ -380,7 +381,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 </div>
 
 <div class="sheet" id="historySheet" role="dialog" aria-modal="true" aria-labelledby="historyTitle" hidden>
-  <div class="sheet-inner">
+  <div class="sheet-inner" data-legal-footer>
     <div class="sheet-head">
       <h2 id="historyTitle">📜 История круток</h2>
       <button class="tab-btn" data-close>✕ Закрыть</button>
@@ -401,7 +402,30 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
       <button class="tab-btn" type="button" data-admin-tab="users" aria-pressed="false">👤 Пользователи</button>
       <button class="tab-btn" type="button" data-admin-tab="settings" aria-pressed="false">🎰 Рулетка</button>
       <button class="tab-btn" type="button" data-admin-tab="promos" aria-pressed="false">🏷 Промокоды</button>
+      <button class="tab-btn" type="button" data-admin-tab="legal" aria-pressed="false">Документы</button>
     </nav>
+    <section class="admin-panel legal-editor" data-admin-panel="legal" hidden>
+      <p style="color:var(--mute);font-size:13px">Можно заполнить текст, ссылку или оба поля. Сохранённые изменения видны в рулетке и магазине.</p>
+      <div id="legalLoadStatus" role="status"></div>
+      <form class="grant" data-legal-document="terms" aria-labelledby="legalTermsTitle">
+        <h3 id="legalTermsTitle">Пользовательское соглашение</h3>
+        <fieldset disabled>
+          <label>Текст документа <textarea name="text" maxlength="30000"></textarea></label>
+          <label>Ссылка на документ <input name="url" type="url" maxlength="2000" placeholder="https://…"></label>
+          <button class="tab-btn" type="submit">Сохранить соглашение</button>
+        </fieldset>
+        <div role="status"></div>
+      </form>
+      <form class="grant" data-legal-document="privacy" aria-labelledby="legalPrivacyTitle">
+        <h3 id="legalPrivacyTitle">Политика конфиденциальности</h3>
+        <fieldset disabled>
+          <label>Текст документа <textarea name="text" maxlength="30000"></textarea></label>
+          <label>Ссылка на документ <input name="url" type="url" maxlength="2000" placeholder="https://…"></label>
+          <button class="tab-btn" type="submit">Сохранить политику</button>
+        </fieldset>
+        <div role="status"></div>
+      </form>
+    </section>
     <section class="admin-panel" data-admin-panel="settings" hidden>
     <div class="grant">
       <h3>💲 Цена крутки</h3>
@@ -1435,6 +1459,54 @@ userCard.addEventListener("click", event => {
 
 inventoryButton.addEventListener("click", openInventory);
 
+const legalForms = document.querySelectorAll('[data-legal-document]');
+const legalLoadStatus = document.getElementById('legalLoadStatus');
+let legalLoadPending = false;
+let legalDocumentsLoaded = false;
+
+async function loadLegalDocuments() {
+  if (legalLoadPending || legalDocumentsLoaded) return;
+  legalLoadPending = true;
+  legalLoadStatus.textContent = 'Загружаем документы…';
+  try {
+    const documents = await getJson('/api/admin/legal-documents');
+    for (const form of legalForms) {
+      const saved = documents[form.dataset.legalDocument];
+      form.elements.text.value = saved?.text || '';
+      form.elements.url.value = saved?.url || '';
+      form.querySelector('fieldset').disabled = false;
+    }
+    legalDocumentsLoaded = true;
+    legalLoadStatus.textContent = '';
+  } catch (error) {
+    legalLoadStatus.textContent = error.message;
+  } finally {
+    legalLoadPending = false;
+  }
+}
+
+for (const form of legalForms) {
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const fields = form.querySelector('fieldset');
+    if (fields.disabled) return;
+    const status = form.querySelector('[role="status"]');
+    const draft = { kind: form.dataset.legalDocument, text: form.elements.text.value, url: form.elements.url.value };
+    fields.disabled = true;
+    status.textContent = 'Сохраняем…';
+    try {
+      const saved = await adminPost('/api/admin/legal-documents', draft);
+      form.elements.text.value = saved.text;
+      form.elements.url.value = saved.url;
+      status.textContent = 'Документ сохранён.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      fields.disabled = false;
+    }
+  });
+}
+
 function showAdminTab(tab) {
   document.querySelectorAll('[data-admin-tab]').forEach(button => {
     const active = button.dataset.adminTab === tab;
@@ -1442,6 +1514,7 @@ function showAdminTab(tab) {
     button.setAttribute('aria-pressed', String(active));
   });
   document.querySelectorAll('[data-admin-panel]').forEach(panel => { panel.hidden = panel.dataset.adminPanel !== tab; });
+  if (tab === 'legal') loadLegalDocuments();
 }
 document.querySelectorAll('[data-admin-tab]').forEach(button => button.addEventListener('click', () => showAdminTab(button.dataset.adminTab)));
 adminButton.addEventListener("click", () => {
@@ -1480,7 +1553,6 @@ adminSearch.addEventListener("input", () => {
 });
 
 // ---------- Общая история круток (ники без юзернеймов) ----------
-const historyButton = document.getElementById("historyButton");
 const historySheet = document.getElementById("historySheet");
 const historyList = document.getElementById("historyList");
 const historyMore = document.getElementById("historyMore");
@@ -1583,16 +1655,17 @@ async function loadTicker() {
   }
 }
 
-ticker.addEventListener("click", () => historyButton.click());
+function openHistory() {
+  historySheet.hidden = false;
+  loadHistory();
+}
+
+ticker.addEventListener("click", openHistory);
 ticker.addEventListener("keydown", e => {
-  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); historyButton.click(); }
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openHistory(); }
 });
 loadTicker();
 
-historyButton.addEventListener("click", () => {
-  historySheet.hidden = false;
-  loadHistory();
-});
 historyMore.addEventListener("click", () => loadHistory(true));
 
 checkInventory();
