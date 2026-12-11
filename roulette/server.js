@@ -1864,16 +1864,11 @@ const server =
         if (lockerLinkMatch && req.method === "GET") {
           const locker = shopDb.lockerLinks?.[lockerLinkMatch[1]];
           if (!locker) return send(res, 404, { error: "Ссылка на шкафчик не найдена." });
-          let query;
-          try {
-            const target = new URL(locker.url);
-            const packed = target.searchParams.get("d") || "";
-            if (!/^\d+\.[A-Za-z0-9_-]+$/.test(packed)) throw new Error("invalid locker data");
-            query = new URLSearchParams({ n: "Шкафчик", d: packed }).toString();
-          } catch { return send(res, 500, { error: "Данные шкафчика повреждены." }); }
           fs.readFile(path.join(__dirname, "locker.html"), "utf8", (err, html) => {
             if (err) { res.writeHead(500); return res.end("Locker page unavailable"); }
-            const page = html.replace("new URLSearchParams(location.search)", `new URLSearchParams(${JSON.stringify(query)})`);
+            const snapshot = { itemIds: Array.isArray(locker.itemIds) ? locker.itemIds : null };
+            const data = JSON.stringify(snapshot).replace(/</g, "\\u003c");
+            const page = html.replace("const sharedLocker = null;", () => `const sharedLocker = ${data};`);
             res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" });
             res.end(page);
           });
@@ -2066,15 +2061,27 @@ const server =
 
           if (url === "/internal/locker-share" && req.method === "POST") {
             if (backupBlocked) return send(res, 503, { error: "storage not ready" });
-            const b = await readBody(req), id = String(b.userId || "");
+            const b = await readBody(req), id = String(b?.userId || "");
             if (!/^[1-9]\d{0,19}$/.test(id) || !(isAdmin({ id }) || permissionsFor({ id }).length > 0)) return send(res, 403, { error: "Нет доступа." });
-            let dest;
-            try { dest = new URL(String(b.url || "")); } catch { return send(res, 400, { error: "Некорректная ссылка." }); }
-            if (dest.protocol !== "https:" || dest.hostname !== "vunuwu.github.io" || dest.port || dest.username || dest.password || dest.pathname !== "/locker/" || dest.searchParams.get("n") !== "Шкафчик" || !/^\d+\.[A-Za-z0-9_-]+$/.test(dest.searchParams.get("d") || "") || [...dest.searchParams.keys()].some(k => !["n", "d"].includes(k)) || dest.hash || !Number.isSafeInteger(b.skinCount) || b.skinCount < 0 || b.skinCount > 1000000) return send(res, 400, { error: "Некорректные данные шкафчика." });
+            const { accountKey, itemIds, skinCount } = b;
+            if (typeof accountKey !== "string" || !/^[a-f0-9]{64}$/.test(accountKey) ||
+                !Array.isArray(itemIds) || itemIds.length > 20000 || itemIds.some(item => typeof item !== "string" || !/^[a-z0-9_-]{1,160}$/.test(item)) ||
+                !Number.isSafeInteger(skinCount) || skinCount < 0 || skinCount > itemIds.length) {
+              return send(res, 400, { error: "Некорректные данные шкафчика." });
+            }
             if (!shopDb.lockerLinks || typeof shopDb.lockerLinks !== "object") shopDb.lockerLinks = {};
-            const token = crypto.randomBytes(10).toString("hex");
-            shopDb.lockerLinks[token] = { url: dest.href, skinCount: b.skinCount };
-            try { saveShop(); } catch { delete shopDb.lockerLinks[token]; return send(res, 500, { error: "Не удалось сохранить ссылку." }); }
+            const existing = Object.keys(shopDb.lockerLinks).find(token => {
+              const locker = shopDb.lockerLinks[token];
+              return locker?.accountKey === accountKey && locker.ownerId === id;
+            });
+            const token = existing || crypto.randomBytes(10).toString("hex");
+            const previous = shopDb.lockerLinks[token];
+            shopDb.lockerLinks[token] = { accountKey, ownerId: id, itemIds: [...new Set(itemIds)], skinCount };
+            try { saveShop(); } catch {
+              if (previous) shopDb.lockerLinks[token] = previous;
+              else delete shopDb.lockerLinks[token];
+              return send(res, 500, { error: "Не удалось сохранить ссылку." });
+            }
             return send(res, 200, { token });
           }
 
@@ -2800,7 +2807,7 @@ const server =
           const token = new URL(req.url, "http://localhost").searchParams.get("token") || "";
           const locker = /^[a-f0-9]{20}$/.test(token) ? shopDb.lockerLinks?.[token] : null;
           if (!locker) return send(res, 404, { error: "Ссылка на шкафчик не найдена." });
-          return send(res, 200, { skinCount: locker.skinCount, lockerUrl: locker.url });
+          return send(res, 200, { skinCount: locker.skinCount, itemIds: locker.itemIds ?? null });
         }
 
         // ---------- Каталог магазина ----------
@@ -2841,12 +2848,10 @@ const server =
             .map(p => {
               const st = shopStock[String(p.id)];
               const locker = p.lockerToken && shopDb.lockerLinks?.[p.lockerToken];
-              let lockerData = null;
-              try { if (locker) lockerData = new URL(locker.url).searchParams.get("d"); } catch {}
               const { id, name, description, price, quantity, image, images, category, skinCount, withEmail } = p;
               return {
                 id, name, description, price, quantity, image, images, category, skinCount, withEmail,
-                ...(lockerData ? { lockerToken: p.lockerToken, lockerData } : {}),
+                ...(locker ? { lockerToken: p.lockerToken, lockerItemIds: locker.itemIds ?? null } : {}),
                 ...(u ? { emailNotice: p.emailNotice } : {}),
                 ...(st?.auto ? { auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) } : {})
               };
