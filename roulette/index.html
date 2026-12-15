@@ -318,6 +318,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 .prize-help{font-size:12px;line-height:1.5;color:var(--mute)}.prize-editor{display:grid;gap:8px;margin:12px 0;padding:13px;border:1px solid var(--line);border-radius:14px;background:rgba(215,255,240,.04)}.prize-editor img{width:100%;max-width:200px;aspect-ratio:1.38/1;object-fit:cover;border-radius:10px}.prize-editor label{display:grid;gap:5px;color:var(--mute);font-size:12px}.prize-editor input{width:100%;min-width:0}.prize-editor input[type=file]{font-size:12px}.sheet .prize-editor button{width:100%}.prize-status{color:#c8f1db;font-size:12px;overflow-wrap:anywhere}
 
 .review-link{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:13px 14px;border:1px solid rgba(220,245,226,.2);border-radius:16px;background:linear-gradient(120deg,rgba(206,239,211,.12),rgba(148,204,192,.05));color:#effff6;text-decoration:none;box-sizing:border-box}.review-link-icon{display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:12px;background:rgba(243,222,167,.12);font-size:20px}.review-link-copy{flex:1;min-width:0}.review-link-copy strong,.review-link-copy small{display:block}.review-link-copy strong{font-size:14px}.review-link-copy small{margin-top:4px;color:#bcd6cb;font-size:11px}.review-link-arrow{font-size:20px;color:#cfe8d7}
+.history-consent{margin-top:14px;padding:13px 15px;text-align:left;border:1px solid var(--line);border-radius:16px;background:rgba(190,245,224,.07)}
+.history-consent summary{cursor:pointer;font-size:14px;font-weight:700}
+.history-consent p{margin:8px 0;font-size:13px;line-height:1.45;color:var(--mute)}
+.history-consent a{color:#c0f2da}
+.history-consent button{min-height:44px;margin:6px 5px 0 0;padding:8px 11px;border-radius:10px}
 </style>
 </head>
 
@@ -381,6 +386,14 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     </nav>
   </section>
 
+  <details class="history-consent" id="historyConsent" data-version="1" hidden>
+    <summary>Имя в истории рулетки</summary>
+    <p>Я разрешаю HonestiStore показывать другим участникам отображаемое имя из моего профиля Telegram, время и результат моих будущих прокруток в общей истории и ленте выигрышей. Согласие действует до отзыва. Отказ и отзыв не влияют на участие. Отозвать согласие можно здесь или через поддержку @honestitg.</p>
+    <p><a href="/legal/privacy" data-legal-link>Политика обработки персональных данных</a></p>
+    <button type="button" id="allowHistoryName">Согласен на показ имени</button>
+    <button type="button" id="hideHistoryName">Продолжить как «Игрок»</button>
+    <p id="historyConsentStatus" role="status"></p>
+  </details>
 
   <div class="sub" style="margin-top:14px;font-size:11px">
     Оплата проходит через Telegram Stars. Стоимость одной прокрутки — <span id="priceRules">—</span> ⭐
@@ -565,6 +578,12 @@ const freeButton = document.getElementById("freeSpin");
 const paidInvoiceLink = document.getElementById("paidInvoiceLink");
 const browserLoginPanel = document.getElementById("browserLogin");
 const browserLogout = document.getElementById("browserLogout");
+const historyConsentPanel = document.getElementById("historyConsent");
+const allowHistoryName = document.getElementById("allowHistoryName");
+const hideHistoryName = document.getElementById("hideHistoryName");
+const historyConsentStatus = document.getElementById("historyConsentStatus");
+let historyConsentRevision = 0;
+let historyConsentSaving = false;
 let browserSignedIn = false;
 
 let isSpinning = false;
@@ -820,7 +839,47 @@ function applySpinPrice(price) {
   setSpinLabel();
 }
 
+function renderHistoryConsent(choice) {
+  if (historyConsentPanel.hidden) historyConsentPanel.open = choice === null;
+  historyConsentPanel.hidden = false;
+  allowHistoryName.hidden = choice === true;
+  hideHistoryName.hidden = choice === false;
+  hideHistoryName.textContent = choice === true ? "Отозвать согласие" : "Продолжить как «Игрок»";
+  historyConsentStatus.textContent = choice === true ? "Показ имени разрешён." : "Результаты отображаются под именем «Игрок».";
+}
+
+async function saveHistoryConsent(allowed) {
+  if (historyConsentSaving) return;
+  historyConsentSaving = true;
+  historyConsentRevision++;
+  allowHistoryName.disabled = true;
+  hideHistoryName.disabled = true;
+  historyConsentStatus.textContent = "Сохраняем выбор…";
+  try {
+    const response = await apiFetch("/api/public-history/consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData() },
+      body: JSON.stringify({ allowed, version: Number(historyConsentPanel.dataset.version) })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Не удалось сохранить выбор.");
+    renderHistoryConsent(data.allowed);
+    await loadTicker();
+  } catch (error) {
+    historyConsentStatus.textContent = error.message;
+  } finally {
+    historyConsentRevision++;
+    historyConsentSaving = false;
+    allowHistoryName.disabled = false;
+    hideHistoryName.disabled = false;
+  }
+}
+
+allowHistoryName.addEventListener("click", () => saveHistoryConsent(true));
+hideHistoryName.addEventListener("click", () => saveHistoryConsent(false));
+
 async function loadFreeStatus() {
+  const consentRevision = historyConsentRevision;
   freeServerMode = false;
   statusError = "Сервер недоступен. Попробуйте через минуту.";
 
@@ -841,6 +900,7 @@ async function loadFreeStatus() {
       giftSpins = 0;
       awaitingPayment = false;
       inventoryButton.hidden = true;
+      historyConsentPanel.hidden = true;
       paidInvoiceLink.hidden = true;
       paidInvoiceLink.removeAttribute("href");
     }
@@ -849,6 +909,9 @@ async function loadFreeStatus() {
       browserSignedIn = Boolean(data.browserLogin);
       browserLoginPanel.hidden = true;
       browserLogout.hidden = !browserSignedIn;
+      if (consentRevision === historyConsentRevision && !historyConsentSaving && data.publicHistoryConsent !== undefined) {
+        renderHistoryConsent(data.publicHistoryConsent);
+      }
       freeMsLeft = response.ok ? Number(data.msLeft || 0) : 0;
       adminButton.hidden = !(response.ok && data.isAdmin);
       giftSpins = response.ok ? Number(data.bonusSpins || 0) : 0;
@@ -1666,6 +1729,7 @@ function fmtAgo(t) {
 
 function showTickerItem() {
   const s = tickerItems[tickerIndex];
+  if (!s) return;
   tickerText.textContent = `${s.name || "Игрок"} выбил ${s.prize}`;
   tickerTime.textContent = fmtAgo(s.t);
 }
