@@ -238,6 +238,11 @@ function loadJsonWithBackup(file, validate) {
 
 let freeNotifyFromNew = false;
 
+// В старой копии может остаться согласие, которое пользователь уже отозвал.
+function clearRestoredHistoryConsents(data) {
+  for (const d of Object.values(data.users)) delete d.publicHistoryConsent;
+}
+
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
   if (!Array.isArray(x.grants)) x.grants = [];
@@ -276,6 +281,7 @@ function normalizeDb(x) {
   const r = loadJsonWithBackup(DATA_FILE, v => v && typeof v === "object" && v.users);
   if (r) { db = r.value; loadedFrom = r.from; }
   normalizeDb(db);
+  if (loadedFrom === "bak") clearRestoredHistoryConsents(db);
 
   const rs = loadJsonWithBackup(SHOP_DATA_FILE, v => v && Array.isArray(v.products));
   if (rs) shopDb = rs.value;
@@ -837,12 +843,10 @@ function adminUser(params) {
 }
 
 // ---------- Общая история круток (видна всем пользователям) ----------
-// Показываем только отображаемое имя из профиля Telegram. Без @username, ID и контактов:
-// из имени вырезаются @-упоминания и ссылки, которые люди иногда пишут в профиле.
-// Админская история (adminHistory / adminUser) не затронута и остаётся как была.
+const PUBLIC_HISTORY_CONSENT_VERSION = 1;
 
-function publicNick(d) {
-  const clean = String(d.name || "")
+function publicNick(name) {
+  const clean = String(name || "")
     .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
     .replace(/(?:t|telegram)\.me\/\S*/gi, "")
     .replace(/@[A-Za-z0-9_]+/g, "")
@@ -857,6 +861,15 @@ function publicNick(d) {
 
 let publicCache = { at: 0, list: [] };
 
+function historyConsent(d) {
+  const consent = d.publicHistoryConsent;
+  return consent?.version === PUBLIC_HISTORY_CONSENT_VERSION ? consent : null;
+}
+
+function historyConsentChoice(d) {
+  return historyConsent(d)?.allowed ?? null;
+}
+
 function publicSpinList() {
   const now = Date.now();
   if (now - publicCache.at < 5000) return publicCache.list;
@@ -864,7 +877,7 @@ function publicSpinList() {
   const all = [];
 
   for (const d of Object.values(db.users)) {
-    const nick = publicNick(d);
+    const consent = historyConsent(d);
 
     for (const h of Array.isArray(d.history) ? d.history : []) {
       if (!h || !h.t || !h.prize) continue;
@@ -873,7 +886,7 @@ function publicSpinList() {
 
       all.push({
         t: h.t,
-        name: nick,
+        name: consent?.allowed === true && h.t > consent.at ? consent.name || "Игрок" : "Игрок",
         prize: h.prize,
         desc: win ? (h.desc || "") : "",
         imageIndex: h.imageIndex ?? 0
@@ -1285,6 +1298,8 @@ function applyBackup(snap) {
   if (!snap || !snap.db || !snap.db.users) throw new Error("неверный формат бэкапа");
 
   db = normalizeDb(snap.db);
+  clearRestoredHistoryConsents(db);
+  publicCache.at = 0;
   shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
   shopStock = snap.stock && typeof snap.stock === "object" ? snap.stock : {};
 
@@ -1516,7 +1531,7 @@ const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_ROULETTE_ROUTES = new Set([
   "/api/free-status", "/api/free-spin", "/api/gift-spin", "/api/create-invoice", "/api/spin",
-  "/api/inventory", "/api/public-history", "/api/reviews", "/api/weather", "/api/announcement"
+  "/api/inventory", "/api/public-history", "/api/public-history/consent", "/api/reviews", "/api/weather", "/api/announcement"
 ]);
 let loginBotUsername;
 
@@ -2471,6 +2486,7 @@ const server =
                 !u.browserLogin && isAdmin(u),
 
               browserLogin: Boolean(u.browserLogin),
+              publicHistoryConsent: historyConsentChoice(user(u.id)),
 
               bonusSpins:
                 user(u.id).bonusSpins || 0,
@@ -2734,6 +2750,39 @@ const server =
             200,
             recordSpin(u, "free", prize, previousUser)
           );
+        }
+
+        if (req.method === "POST" && url === "/api/public-history/consent") {
+          const u = authUser(req, res);
+          if (!u) return;
+
+          const body = await readBody(req);
+          if (typeof body?.allowed !== "boolean" ||
+              (body.allowed && body.version !== PUBLIC_HISTORY_CONSENT_VERSION)) {
+            return send(res, 400, { error: "Обновите страницу и попробуйте ещё раз." });
+          }
+
+          const d = user(u.id);
+          if (historyConsentChoice(d) === body.allowed) return send(res, 200, { allowed: body.allowed });
+
+          const previous = d.publicHistoryConsent;
+          const profileName = [u.first_name, u.last_name].filter(Boolean).join(" ");
+          d.publicHistoryConsent = {
+            allowed: body.allowed,
+            at: Date.now(),
+            version: PUBLIC_HISTORY_CONSENT_VERSION,
+            ...(body.allowed ? { name: publicNick(profileName) } : {})
+          };
+          if (!flushSave()) {
+            if (previous === undefined) delete d.publicHistoryConsent;
+            else d.publicHistoryConsent = previous;
+            return send(res, 500, { error: "Не удалось сохранить выбор. Попробуйте ещё раз." });
+          }
+
+          publicCache.at = 0;
+          dirty = true;
+          backupSoon();
+          return send(res, 200, { allowed: body.allowed });
         }
 
         // ---------- Общая история круток ----------
