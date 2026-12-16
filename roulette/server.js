@@ -1213,7 +1213,7 @@ async function sendRestockNotifications() {
         chat_id: SHOP_CHANNEL_ID,
         text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`,
         ...(/^\d+$/.test(String(item.productId || "")) ? {
-          reply_markup: { inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}` }]] }
+          reply_markup: { inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]] }
         } : {})
       });
       // Удаляем только отправленное событие, даже если каталог восстановили во время запроса.
@@ -1284,6 +1284,21 @@ function verifyInitData(initData) {
 
 // ---------- HTTP ----------
 
+const WEATHER_MODES = ["snow", "blizzard", "clear", "rain"];
+
+function currentWeather() {
+  const mode = WEATHER_MODES.includes(db.weatherMode) ? db.weatherMode : "auto";
+  const serverTime = Date.now();
+  const period = 2 * 60 * 60 * 1000;
+  const slot = Math.floor(serverTime / period);
+  return {
+    mode,
+    weather: mode === "auto" ? WEATHER_MODES[slot % WEATHER_MODES.length] : mode,
+    nextChange: mode === "auto" ? (slot + 1) * period : null,
+    serverTime
+  };
+}
+
 function send(res, status, obj) {
   res.writeHead(status, {
     "Content-Type":
@@ -1335,7 +1350,7 @@ const browserSessionKey = crypto.createHmac("sha256", BOT_TOKEN).update("honesti
 const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_SESSION_ROUTES = new Set([
-  "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/weather", "/api/announcement"
+  "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement"
 ]);
 let loginBotUsername;
 
@@ -1614,7 +1629,7 @@ function serveStatic(req, res) {
 
   const file = path.resolve(root, "." + rel);
   const ext = path.extname(file).toLowerCase();
-  const contentType = ["/assets/legal-links.js", "/assets/telegram-fullscreen.js"].includes(p)
+  const contentType = ["/assets/legal-links.js", "/assets/telegram-fullscreen.js", "/assets/weather.js"].includes(p)
     ? "text/javascript; charset=utf-8"
     : MIME[ext];
 
@@ -2202,11 +2217,7 @@ const server =
         }
 
         if (url === "/api/weather" && req.method === "GET") {
-          if (!authUser(req, res)) return;
-          const modes = ["snow", "blizzard", "clear", "rain"];
-          const mode = modes.includes(db.weatherMode) ? db.weatherMode : "auto";
-          const period = 2 * 60 * 60 * 1000;
-          return send(res, 200, { mode, weather: mode === "auto" ? modes[Math.floor(Date.now() / period) % modes.length] : mode, nextChange: mode === "auto" ? (Math.floor(Date.now() / period) + 1) * period : null });
+          return send(res, 200, currentWeather());
         }
         if (url === "/api/admin/legal-documents" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res); if (!u) return;
@@ -2239,11 +2250,11 @@ const server =
           const u = authUser(req, res); if (!u) return;
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
           const b = await readBody(req);
-          if (!["auto", "snow", "blizzard", "clear", "rain"].includes(b.mode)) return send(res, 400, { error: "Неизвестная погода." });
+          if (b?.mode !== "auto" && !WEATHER_MODES.includes(b?.mode)) return send(res, 400, { error: "Неизвестная погода." });
           const old = db.weatherMode; db.weatherMode = b.mode;
           if (!flushSave()) { if (old === undefined) delete db.weatherMode; else db.weatherMode = old; return send(res, 500, { error: "Не удалось сохранить." }); }
           dirty = true; backupSoon();
-          return send(res, 200, { ok: true });
+          return send(res, 200, { ok: true, ...currentWeather() });
         }
 
         if (url === "/api/admin/promos" && (req.method === "GET" || req.method === "POST")) {
