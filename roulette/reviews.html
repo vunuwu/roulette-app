@@ -2,15 +2,19 @@
 <html lang="ru"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Отзывы покупателей — honestiTG</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#244d45 0,transparent 38%),#10262e;color:#effcf5;font:15px/1.5 system-ui,sans-serif;min-height:100vh}main{max-width:680px;margin:auto;padding:24px 18px}.back{display:inline-block;color:#c3e4d3;text-decoration:none;font-size:13px;margin-bottom:20px}.hero,.review{border:1px solid rgba(225,255,246,.13);background:linear-gradient(140deg,rgba(210,250,230,.1),rgba(160,220,205,.04));border-radius:22px;padding:22px}.hero h1{font-size:25px;line-height:1.2;margin:0 0 8px}.hero p{color:#bfd5ca;margin:0;font-size:13px}.summary{margin-top:18px;color:#f4d78f;font-weight:700}.reviews{display:grid;gap:12px;margin-top:18px}.review{padding:17px 18px;border-radius:17px}.review strong{display:block;font-size:14px;overflow-wrap:anywhere}.meta{color:#bad4c7;font-size:12px;margin-top:6px}.stars{color:#f4d78f}.review p{white-space:pre-wrap;overflow-wrap:anywhere;color:#e1f1e8;margin:12px 0 0}.status{color:#c7ddd1;padding:8px 2px}.back:focus-visible{outline:2px solid #d6ffe9}
 html{overscroll-behavior-y:contain}
-main{--reviews-top:max(env(safe-area-inset-top,0px),var(--telegram-header,0px));padding-top:calc(var(--reviews-top) + 12px);padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
-.in-telegram main{--telegram-header:max(64px,var(--telegram-inset,0px))}
+main{--reviews-top:max(max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px)),var(--telegram-header,0px));padding-top:calc(var(--reviews-top) + 12px);padding-bottom:calc(24px + max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px)))}
+.in-telegram main{--telegram-header:64px;padding-left:calc(18px + max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px)));padding-right:calc(18px + max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)))}
 .review-nav{position:sticky;top:var(--reviews-top);z-index:1;margin:0 0 12px;padding:4px 0;background:#10262e}
 .back{display:inline-flex;align-items:center;min-height:48px;margin:0;padding:8px 16px;border:1px solid rgba(225,255,246,.22);border-radius:12px;background:#1c3a3e;color:#effcf5;font-size:14px;font-weight:700}
-</style></head><body><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/shop.html">← Вернуться в магазин</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script>
+</style></head><body><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/shop.html">← Вернуться в магазин</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script src="/assets/telegram-fullscreen.js"></script><script>
 const tg = window.Telegram?.WebApp;
 const back = document.getElementById('back');
+if (new URLSearchParams(location.search).get('from') === 'roulette') {
+  back.href = '/roulette.html';
+  back.textContent = '← Вернуться к рулетке';
+}
 const referrer = document.referrer ? new URL(document.referrer) : null;
-const sourcePaths = ['/shop.html', '/roulette/shop.html', '/', '/index.html', '/roulette', '/roulette/', '/roulette/index.html'];
+const sourcePaths = ['/shop.html', '/roulette/shop.html', '/', '/index.html', '/roulette', '/roulette.html', '/roulette/', '/roulette/index.html'];
 const canGoBack = history.length > 1 && referrer?.origin === location.origin && sourcePaths.includes(referrer.pathname);
 let leaving = false;
 
@@ -29,15 +33,7 @@ back.addEventListener('click', event => {
 
 const inTelegram = Boolean(tg?.initData || (tg?.platform && tg.platform !== 'unknown'));
 let restoreVerticalSwipes = false;
-function updateSafeArea() {
-  const top = (tg.safeAreaInset?.top || 0) + (tg.contentSafeAreaInset?.top || 0);
-  document.documentElement.style.setProperty('--telegram-inset', `${top}px`);
-}
-
 function setupTelegramNavigation() {
-  updateSafeArea();
-  tg.onEvent?.('safeAreaChanged', updateSafeArea);
-  tg.onEvent?.('contentSafeAreaChanged', updateSafeArea);
   tg.BackButton?.onClick(goBack);
   tg.BackButton?.show();
   if (tg.isVersionAtLeast?.('7.7') && tg.disableVerticalSwipes && tg.isVerticalSwipesEnabled !== false) {
@@ -47,13 +43,8 @@ function setupTelegramNavigation() {
 }
 
 if (inTelegram) {
-  document.documentElement.classList.add('in-telegram');
-  tg.ready?.();
-  tg.expand?.();
   setupTelegramNavigation();
   window.addEventListener('pagehide', () => {
-    tg.offEvent?.('safeAreaChanged', updateSafeArea);
-    tg.offEvent?.('contentSafeAreaChanged', updateSafeArea);
     tg.BackButton?.offClick(goBack);
     tg.BackButton?.hide();
     if (restoreVerticalSwipes) tg.enableVerticalSwipes?.();
