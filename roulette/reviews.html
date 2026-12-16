@@ -6,17 +6,11 @@ main{--reviews-top:max(env(safe-area-inset-top,0px),var(--telegram-header,0px));
 .in-telegram main{--telegram-header:max(64px,var(--telegram-inset,0px))}
 .review-nav{position:sticky;top:var(--reviews-top);z-index:1;margin:0 0 12px;padding:4px 0;background:#10262e}
 .back{display:inline-flex;align-items:center;min-height:48px;margin:0;padding:8px 16px;border:1px solid rgba(225,255,246,.22);border-radius:12px;background:#1c3a3e;color:#effcf5;font-size:14px;font-weight:700}
-</style></head><body><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/">← Вернуться к рулетке</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script>
+</style></head><body><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/shop.html">← Вернуться в магазин</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script>
 const tg = window.Telegram?.WebApp;
 const back = document.getElementById('back');
-const fromShop = new URLSearchParams(location.search).get('from') === 'shop';
-if (fromShop) {
-  back.href = '/shop.html';
-  back.textContent = '← Вернуться в магазин';
-}
-
 const referrer = document.referrer ? new URL(document.referrer) : null;
-const sourcePaths = fromShop ? ['/shop.html', '/roulette/shop.html'] : ['/', '/index.html', '/roulette', '/roulette/', '/roulette/index.html'];
+const sourcePaths = ['/shop.html', '/roulette/shop.html', '/', '/index.html', '/roulette', '/roulette/', '/roulette/index.html'];
 const canGoBack = history.length > 1 && referrer?.origin === location.origin && sourcePaths.includes(referrer.pathname);
 let leaving = false;
 
