@@ -1,4 +1,4 @@
-// Сервер рулетки honestiTG: оплата Telegram Stars + призы + бесплатная прокрутка.
+// Сервер магазина HonestiStore и архива покупок.
 // Без зависимостей, нужен Node.js 18+.
 //
 // Переменные окружения:
@@ -13,8 +13,6 @@
 //   BACKUP_CHAT_ID  куда слать бэкап данных (по умолчанию ADMIN_ID)
 //   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
 //   SHOP_EDITOR_IDS Telegram ID людей, которым можно управлять товарами магазина (через запятую)
-//   FREE_NOTIFY     0 — не слать уведомления «бесплатная прокрутка снова доступна» (по умолчанию включено)
-//   ROULETTE_MINIAPP_URL  адрес Mini App для кнопки в уведомлении (по умолчанию PUBLIC_URL/roulette)
 //   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
 
 const http = require("http");
@@ -41,8 +39,8 @@ const BACKUP_CHAT_ID = String(process.env.BACKUP_CHAT_ID || ADMIN_ID || "");
 const SHOP_CHANNEL_ID = String(process.env.SHOP_CHANNEL_ID || "@honestistore");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
 const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
-const SPIN_PRICE_DEFAULT = 100;  // стартовая цена, если админ ещё ни разу её не менял
-const FREE_MS = 24 * 60 * 60 * 1000;
+const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
+const MAX_PLATEGA_KOPECKS = 1000000;
 
 if (!BOT_TOKEN || !WEBHOOK_SECRET) {
   console.error("Задайте переменные BOT_TOKEN и WEBHOOK_SECRET");
@@ -125,49 +123,65 @@ const FREE_PRIZES = [
   }
 ];
 
-// Платные крутки. Сумма шансов: 100.
-const PAID_CHANCES = {
-  "Пусто": 87.38,
-  "10–20 скинов": 10,
-  "20–50 скинов": 2.22,
-  "100–150 скинов": 0.4
-};
-const PAID_PRIZES = FREE_PRIZES.map(p => ({
-  ...p,
-  chance: PAID_CHANCES[p.name] ?? p.chance
-}));
-
-// Крутки, выданные админом. Сумма шансов: 100, неуказанные призы не выпадают.
-const GIFT_CHANCES = {
-  "Пусто": 90,
-  "10–20 скинов": 7,
-  "20–50 скинов": 3
-};
-const GIFT_PRIZES = FREE_PRIZES.map(p => ({
-  ...p,
-  chance: GIFT_CHANCES[p.name] ?? 0
-}));
-
-function prizeTable(type) {
-  const defaults = { free: FREE_PRIZES, paid: PAID_PRIZES, gift: GIFT_PRIZES }[type];
-  const values = db.chances?.[type];
-  return defaults.map((p, i) => ({ ...p, ...(db.prizeConfig?.[i] || {}), imageIndex: i, chance: values ? values[i] : p.chance }));
+function validPrizeWeights(values) {
+  return Array.isArray(values) && values.length === FREE_PRIZES.length &&
+    values.every(value => Number.isFinite(value) && value >= 0 && value <= 100) &&
+    values.some((value, index) => index > 0 && Math.round(value * 100) > 0);
 }
 
-function pick(prizes) {
-  const roll = crypto.randomInt(0, 10000) / 100;
+function freePrizeOptions() {
+  return FREE_PRIZES.slice(1).map(prize => {
+    const index = prize.imageIndex;
+    const settings = db.prizeConfig?.[index];
+    return {
+      name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
+      desc: settings?.desc ?? prize.desc,
+      image: settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
+      imageIndex: index,
+      weight: db.chances.free?.[index] ?? prize.chance
+    };
+  });
+}
 
-  let sum = 0;
+function availableFreePrizes() {
+  return freePrizeOptions().flatMap(prize => {
+    const account = db.rouletteStock[String(prize.imageIndex)]?.find(item =>
+      item.status === "available" && typeof item.credential === "string" && item.credential.trim()
+    );
+    return account ? [{ ...prize, account }] : [];
+  });
+}
 
-  for (const p of prizes) {
-    sum += p.chance;
+function priceKopecks(value) {
+  const match = /^([0-9]+)(?:[.,]([0-9]{1,2}))?(?:₽|руб\.?|р\.?)?$/i.exec(String(value ?? "").replace(/\s/g, ""));
+  if (!match) return null;
+  const amount = Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
+  return Number.isSafeInteger(amount) && amount > 0 && amount <= MAX_PLATEGA_KOPECKS ? amount : null;
+}
 
-    if (roll < sum) {
-      return p;
-    }
+function checkoutContact(user, emailInput) {
+  const email = typeof emailInput === "string" ? emailInput.trim() : "";
+  if (email) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email)) return null;
+    return { type: "email", value: email };
   }
+  return user?.username ? { type: "telegram", value: "@" + user.username } : null;
+}
 
-  return prizes[0];
+function saveCheckoutContact(product, user, contact, method, amount) {
+  const userId = user ? String(user.id) : null;
+  const productId = String(product.id);
+  const key = JSON.stringify([userId || contact.value.toLowerCase(), productId, method]);
+  const previous = db.checkoutContacts[key];
+  db.checkoutContacts[key] = { productId, productName: product.name, userId, ...contact, method, amount, at: Date.now() };
+  if (!flushSave()) {
+    if (previous) db.checkoutContacts[key] = previous;
+    else delete db.checkoutContacts[key];
+    return false;
+  }
+  dirty = true;
+  backupSoon();
+  return true;
 }
 
 // ---------- Хранилище ----------
@@ -182,7 +196,7 @@ let db = {
 let shopDb = { products: [] };
 const SHOP_CATEGORIES = [
   { id: "stock", name: "В наличии", icon: "📦", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
-  { id: "random", name: "Рандом", icon: "🎲", description: "Случайный аккаунт: состав заранее неизвестен. Условия смотрите в описании товара." },
+  { id: "random", name: "Рандом", icon: "🎲", description: "Аккаунт из выбранной категории. Характеристики и условия указаны в карточке товара." },
   { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
   { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
 ];
@@ -236,7 +250,6 @@ function loadJsonWithBackup(file, validate) {
   return null;
 }
 
-let freeNotifyFromNew = false;
 
 // В старой копии может остаться согласие, которое пользователь уже отозвал.
 function clearRestoredHistoryConsents(data) {
@@ -246,6 +259,7 @@ function clearRestoredHistoryConsents(data) {
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
   if (!Array.isArray(x.grants)) x.grants = [];
+  if (!x.checkoutContacts || typeof x.checkoutContacts !== "object" || Array.isArray(x.checkoutContacts)) x.checkoutContacts = {};
   if (!x.managers || typeof x.managers !== "object" || Array.isArray(x.managers)) x.managers = {};
   if (!x.reviewInvites || typeof x.reviewInvites !== "object" || Array.isArray(x.reviewInvites)) x.reviewInvites = {};
   if (!Array.isArray(x.reviews)) x.reviews = [];
@@ -260,7 +274,8 @@ function normalizeDb(x) {
     });
   }
   if (!x.chances || typeof x.chances !== "object") x.chances = {};
-  for (const type of ["free", "paid", "gift"]) {
+  if (!validPrizeWeights(x.chances.free)) delete x.chances.free;
+  for (const type of ["paid", "gift"]) {
     const v = x.chances[type];
     if (!Array.isArray(v) || v.length !== FREE_PRIZES.length || v.some(n => !Number.isFinite(n) || n < 0 || n > 100 || Math.abs(Math.round(n * 100) - n * 100) > 1e-7) || Math.abs(v.reduce((a,b) => a+b,0)-100) > 0.000001) delete x.chances[type];
   }
@@ -269,11 +284,6 @@ function normalizeDb(x) {
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
   if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
   if (!Array.isArray(x.bot.eids)) x.bot.eids = [];
-  // Уведомления «бесплатная крутка снова доступна» действуют только для тех, у кого
-  // кулдаун закончился ПОСЛЕ этого момента: так при первом запуске никто не получит лавину сообщений.
-  if (!Number.isFinite(x.freeNotifyFrom)) { x.freeNotifyFrom = Date.now(); freeNotifyFromNew = true; }
-  // Цену можно менять из админки («🛠 Админ-меню» → «Цена крутки»), без перезапуска сервера.
-  x.spinPrice = Math.max(1, Math.min(100000, Math.floor(Number(x.spinPrice) || SPIN_PRICE_DEFAULT)));
   return x;
 }
 
@@ -364,15 +374,6 @@ function user(id) {
 }
 
 // Проверка счёта перед оплатой (общая для своего вебхука и для основного бота)
-function isValidSpinInvoice(userId, currency, amount, payload) {
-  const match = /^spin:(\d+):(?:(\d+):)?([0-9a-f]+)$/.exec(String(payload || ""));
-  return Boolean(
-    match && match[1] === String(userId) && currency === "XTR" &&
-    Number.isSafeInteger(Number(amount)) && Number(amount) > 0 &&
-    (match[2] === undefined || Number(match[2]) === Number(amount))
-  );
-}
-
 function promoAppliesTo(promo, productId) {
   return !!promo && (promo.allProducts === true || (Array.isArray(promo.productIds) ? promo.productIds.includes(String(productId)) : String(promo.productId) === String(productId)));
 }
@@ -388,11 +389,12 @@ function isValidAccInvoice(userId, currency, amount, payload, queryId) {
   const acc = parseAccPayload(payload);
   if (!acc) return { ok: false };
   const st = shopStock[acc.productId];
+  const product = shopDb.products.find(p => String(p.id) === acc.productId);
   const ok =
     currency === "XTR" &&
     String(acc.userId) === String(userId) &&
     Number(amount) === acc.price &&
-    Boolean(st && st.auto && acc.price > 0);
+    Boolean(product && product.active !== false && priceKopecks(product.price) && st?.auto && acc.price > 0);
   if (!ok) return { ok: false, acc };
   if (stockAvailable(acc.productId) <= 0) {
     return { ok: false, acc, reason: "sold_out" };
@@ -557,124 +559,6 @@ function rememberProfile(u) {
   return true;
 }
 
-// ---------- Выдача круток админом ----------
-
-const MAX_GRANT = 100;
-
-// target: числовой Telegram ID или @username.
-// count: положительное число выдаёт крутки, отрицательное забирает.
-function grantSpins(adminId, target, count) {
-  const value = String(target || "").trim();
-  const fail = (status, error) => ({ status, body: { error } });
-
-  if (!Number.isInteger(count) || count === 0 || Math.abs(count) > MAX_GRANT) {
-    return fail(400, `Количество: целое число от 1 до ${MAX_GRANT} (с минусом, чтобы забрать).`);
-  }
-
-  let id;
-
-  if (/^[1-9]\d{0,19}$/.test(value)) {
-    id = value;
-  } else {
-    const username = value.replace(/^@/, "").toLowerCase();
-
-    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
-      return fail(400, "Укажите числовой ID или @username.");
-    }
-
-    const matches = Object.keys(db.users).filter(
-      k => String(db.users[k].username || "").toLowerCase() === username
-    );
-
-    if (!matches.length) {
-      return fail(404, "Такой @username не найден. Пусть пользователь откроет рулетку, или укажите его числовой ID.");
-    }
-
-    // username в Telegram можно передать другому человеку
-    if (matches.length > 1) {
-      return fail(409, "Этот @username записан у нескольких пользователей. Укажите числовой ID.");
-    }
-
-    id = matches[0];
-  }
-
-  const known = Object.prototype.hasOwnProperty.call(db.users, id);
-
-  if (!known && count < 0) {
-    return fail(404, "Пользователь не найден.");
-  }
-
-  const d = user(id);
-  const before = d.bonusSpins || 0;
-  d.bonusSpins = Math.max(0, before + count);
-  const changed = d.bonusSpins - before;
-
-  if (!changed) {
-    return fail(409, "У пользователя нет выданных круток.");
-  }
-
-  if (!Array.isArray(db.grants)) db.grants = [];
-
-  db.grants.push({
-    t: Date.now(),
-    adminId: String(adminId),
-    userId: id,
-    count: changed
-  });
-
-  save(true);
-  backupSoon(30000);
-
-  return {
-    status: 200,
-    body: {
-      ok: true,
-      userId: id,
-      name: d.name || "",
-      username: d.username || "",
-      changed,
-      balance: d.bonusSpins,
-      // false: по этому ID ещё никто не заходил, возможна опечатка
-      known
-    }
-  };
-}
-
-function recentGrants() {
-  return (db.grants || [])
-    .slice(-20)
-    .reverse()
-    .map(g => {
-      const d = db.users[g.userId] || {};
-      return {
-        ...g,
-        name: d.name || "",
-        username: d.username || "",
-        balance: d.bonusSpins || 0
-      };
-    });
-}
-
-// Записывает крутку в историю и возвращает приз вместе со временем выпадения.
-// Имя и username сохраняются, чтобы админ видел, кто крутил.
-function recordSpin(u, type, prize, previousUser) {
-  const d = user(u.id), t = Date.now();
-  rememberProfile(u);
-  const stock = db.rouletteStock[String(prize.imageIndex)] || [];
-  const account = prize.imageIndex > 0 ? stock.find(item => item.status === "available") : null;
-  if (account) { account.status = "issued"; account.userId = String(u.id); account.issuedAt = t; }
-  const entry = { t, type, prize: prize.name, desc: prize.desc, imageIndex: prize.imageIndex,
-    ...(account ? { credential: account.credential } : {}) };
-  d.history.push(entry);
-  if (!flushSave()) {
-    db.users[u.id] = previousUser;
-    if (account) { account.status = "available"; delete account.userId; delete account.issuedAt; }
-    throw new Error("Не удалось сохранить результат. Попробуйте ещё раз.");
-  }
-  dirty = true; backupSoon(30000);
-  return { ...prize, t, delivery: account ? "auto" : "manual" };
-}
-
 // Редакторы магазина: ADMIN_ID + Telegram ID из SHOP_EDITOR_IDS (через запятую или пробел).
 // Могут добавлять, менять и удалять товары, но не получают доступ к админке рулетки.
 const SHOP_EDITOR_IDS = new Set(
@@ -780,7 +664,7 @@ function adminUser(params) {
             return [k, d.name || "", d.username || ""].some(v => String(v).toLowerCase().includes(query));
           });
 
-      if (!list.length) return fail(404, "Пользователь не найден. Он должен хотя бы раз открыть рулетку.");
+      if (!list.length) return fail(404, "В архиве нет записей для этого пользователя.");
 
       return {
         status: 200,
@@ -839,84 +723,6 @@ function adminUser(params) {
         t: h.t, type: h.type, prize: h.prize, desc: h.desc || ""
       }))
     }
-  };
-}
-
-// ---------- Общая история круток (видна всем пользователям) ----------
-const PUBLIC_HISTORY_CONSENT_VERSION = 1;
-
-function publicNick(name) {
-  const clean = String(name || "")
-    .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
-    .replace(/(?:t|telegram)\.me\/\S*/gi, "")
-    .replace(/@[A-Za-z0-9_]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!clean) return "Игрок";
-
-  const chars = Array.from(clean);
-  return chars.length > 24 ? chars.slice(0, 24).join("") + "…" : clean;
-}
-
-let publicCache = { at: 0, list: [] };
-
-function historyConsent(d) {
-  const consent = d.publicHistoryConsent;
-  return consent?.version === PUBLIC_HISTORY_CONSENT_VERSION ? consent : null;
-}
-
-function historyConsentChoice(d) {
-  return historyConsent(d)?.allowed ?? null;
-}
-
-function publicSpinList() {
-  const now = Date.now();
-  if (now - publicCache.at < 5000) return publicCache.list;
-
-  const all = [];
-
-  for (const d of Object.values(db.users)) {
-    const consent = historyConsent(d);
-
-    for (const h of Array.isArray(d.history) ? d.history : []) {
-      if (!h || !h.t || !h.prize) continue;
-
-      const win = h.prize !== "Пусто";
-
-      all.push({
-        t: h.t,
-        name: consent?.allowed === true && h.t > consent.at ? consent.name || "Игрок" : "Игрок",
-        prize: h.prize,
-        desc: win ? (h.desc || "") : "",
-        imageIndex: h.imageIndex ?? 0
-      });
-    }
-  }
-
-  all.sort((a, b) => b.t - a.t);
-  publicCache = { at: now, list: all };
-  return all;
-}
-
-function publicHistory(params) {
-  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
-
-  // wins=1: только выигрыши за последние 7 дней (для полоски наверху рулетки)
-  if (params.get("wins") === "1") {
-    const from = Date.now() - 7 * 24 * 3600e3;
-    const limit = Math.min(30, Math.max(1, Math.floor(Number(params.get("limit")) || 10)));
-    const wins = publicSpinList().filter(x => x.prize !== "Пусто" && x.t >= from);
-    return { total: wins.length, items: wins.slice(0, limit), hasMore: false };
-  }
-
-  const LIMIT = 30;
-  const list = publicSpinList();
-
-  return {
-    total: list.length,
-    items: list.slice(offset, offset + LIMIT),
-    hasMore: offset + LIMIT < list.length
   };
 }
 
@@ -1299,7 +1105,6 @@ function applyBackup(snap) {
 
   db = normalizeDb(snap.db);
   clearRestoredHistoryConsents(db);
-  publicCache.at = 0;
   shopDb = snap.shop && Array.isArray(snap.shop.products) ? snap.shop : { products: [] };
   shopStock = snap.stock && typeof snap.stock === "object" ? snap.stock : {};
 
@@ -1406,7 +1211,7 @@ async function sendRestockNotifications() {
       const section = item.category === "random" ? "🎲 Рандом-аккаунты" : "📦 Аккаунты в наличии";
       await tgApi("sendMessage", {
         chat_id: SHOP_CHANNEL_ID,
-        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Наличие магазина» в нашем боте.`,
+        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`,
         ...(/^\d+$/.test(String(item.productId || "")) ? {
           reply_markup: { inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}` }]] }
         } : {})
@@ -1529,9 +1334,8 @@ const browserLogins = new Map();
 const browserSessionKey = crypto.createHmac("sha256", BOT_TOKEN).update("honesti-roulette-browser-session").digest();
 const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
-const BROWSER_ROULETTE_ROUTES = new Set([
-  "/api/free-status", "/api/free-spin", "/api/gift-spin", "/api/create-invoice", "/api/spin",
-  "/api/inventory", "/api/public-history", "/api/public-history/consent", "/api/reviews", "/api/weather", "/api/announcement"
+const BROWSER_SESSION_ROUTES = new Set([
+  "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/weather", "/api/announcement"
 ]);
 let loginBotUsername;
 
@@ -1585,7 +1389,7 @@ async function sendBrowserLoginCode(id, profile) {
   try {
     await tgApi("sendMessage", {
       chat_id: profile.id,
-      text: `Код входа в рулетку: ${login.code}\n\nВведите его на странице рулетки в том браузере, где начали вход. Никому не пересылайте код.`
+      text: `Код входа в HonestiStore: ${login.code}\n\nВведите его на странице входа в том браузере, где начали вход. Никому не пересылайте код.`
     }, AbortSignal.timeout(10000));
     return true;
   } catch {
@@ -1595,7 +1399,7 @@ async function sendBrowserLoginCode(id, profile) {
 }
 
 async function handleBrowserLogin(req, res, url) {
-  if (!sameBrowserOrigin(req)) return send(res, 403, { error: "Откройте страницу рулетки и повторите вход." });
+  if (!sameBrowserOrigin(req)) return send(res, 403, { error: "Откройте страницу входа и повторите попытку." });
   if (url === "/api/browser-login/logout") {
     res.setHeader("Set-Cookie", [browserCookie(BROWSER_SESSION_COOKIE, "", 0), browserCookie(BROWSER_LOGIN_COOKIE, "", 0)]);
     return send(res, 200, { ok: true });
@@ -1650,7 +1454,7 @@ function authUser(req, res) {
   let u = verifyInitData(
     req.headers["x-telegram-init-data"]
   );
-  if (!u && BROWSER_ROULETTE_ROUTES.has(req.url.split("?")[0]) &&
+  if (!u && BROWSER_SESSION_ROUTES.has(req.url.split("?")[0]) &&
       (req.method === "GET" || sameBrowserOrigin(req))) u = browserUser(req);
 
   if (!u) {
@@ -1660,7 +1464,7 @@ function authUser(req, res) {
       401,
       {
         error:
-          "Войдите через Telegram или откройте рулетку внутри Telegram."
+          "Войдите через Telegram или откройте магазин внутри Telegram."
       }
     );
 
@@ -1687,8 +1491,18 @@ function escapeHtml(value) {
   return value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+const LEGAL_TEMPLATE_REVISION = "2026-12-16-platega";
+const LEGAL_TEMPLATES = Object.fromEntries(Object.keys(LEGAL_TITLES).map(kind => [
+  kind, { text: fs.readFileSync(path.join(__dirname, "legal", kind + ".txt"), "utf8").trim(), url: "" }
+]));
+
+function currentLegalDocument(kind) {
+  const saved = db.legalDocuments?.[kind];
+  return saved?.revision === LEGAL_TEMPLATE_REVISION ? saved : LEGAL_TEMPLATES[kind];
+}
+
 function serveLegalDocument(res, kind) {
-  const document = db.legalDocuments?.[kind];
+  const document = currentLegalDocument(kind);
   const destination = legalUrl(document?.url);
   res.setHeader("Cache-Control", "no-store");
   if (!document?.text && destination) {
@@ -1778,12 +1592,12 @@ function serveStatic(req, res) {
   }
 
   // Публичные страницы, assets/ и фото товаров.
-  if (p === "/" || p === "") p = "/index.html";
+  if (["", "/", "/index.html"].includes(p)) p = "/shop.html";
   if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
 
   let root, rel;
 
-  if (["/index.html", "/shop.html", "/reviews.html"].includes(p)) {
+  if (["/shop.html", "/reviews.html", "/roulette.html"].includes(p)) {
     root = path.resolve(__dirname);
     rel = p;
   } else if (p.startsWith("/assets/")) {
@@ -1794,8 +1608,8 @@ function serveStatic(req, res) {
     root = path.resolve(SHOP_IMAGES_DIR);
     rel = p.slice("/product-images".length);
   } else {
-    root = path.resolve(__dirname);
-    rel = "/index.html";
+    res.writeHead(404);
+    return res.end("Not found");
   }
 
   const file = path.resolve(root, "." + rel);
@@ -1834,12 +1648,15 @@ const server =
 
         req.url =
           req.url.replace(
-            /^\/roulette(?=\/|\?|$)/,
+            /^\/roulette(?=\/(?!index\.html(?:\?|$))[^?])/,
             ""
           ) || "/";
 
-        const url =
-          req.url.split("?")[0];
+        if (req.method === "GET" && /^(?:\/roulette\/?|\/roulette\/index\.html)(?:\?|$)/.test(req.url)) {
+          req.url = req.url.replace(/^\/roulette(?:\/index\.html|\/)?/, "/roulette.html");
+        }
+
+        const url = req.url.split("?")[0];
 
         // CORS
 
@@ -1863,6 +1680,14 @@ const server =
         ) {
           res.writeHead(204);
           return res.end();
+        }
+
+        if ([
+          "/api/create-invoice", "/api/spin", "/api/gift-spin",
+          "/api/admin/grant", "/api/admin/spin-price", "/api/admin/prizes",
+          "/api/prize-photos", "/api/public-history", "/api/public-history/consent"
+        ].includes(url)) {
+          return send(res, 410, { error: "Платные и подарочные прокрутки отключены. Бесплатная попытка доступна в разделе «Рулетка»." });
         }
 
         if (req.method === "POST" && /^\/api\/browser-login\/(start|verify|logout)$/.test(url)) {
@@ -1924,7 +1749,7 @@ const server =
           const b = await readBody(req);
 
           return send(res, 200, {
-            ok: parseAccPayload(b.payload) ? isValidAccInvoice(b.userId, b.currency, b.totalAmount, b.payload, b.queryId).ok : isValidSpinInvoice(b.userId, b.currency, b.totalAmount, b.payload)
+            ok: isValidAccInvoice(b.userId, b.currency, b.totalAmount, b.payload, b.queryId).ok
           });
         }
 
@@ -2167,7 +1992,7 @@ const server =
           // проверка и рассылка «бесплатная крутка снова доступна» (бот дёргает его по таймеру,
           // это же будит сервер, если хостинг его усыпил)
           if (url === "/internal/notify-free") {
-            return send(res, 200, await processFreeNotifications());
+            return send(res, 200, { ok: true, disabled: true });
           }
 
           // бэкап прямо сейчас
@@ -2194,128 +2019,111 @@ const server =
           return send(res, 404, { error: "not found" });
         }
 
-        // ---------- Создание счёта ----------
-
-        if (
-          req.method === "POST" &&
-          url ===
-            "/api/create-invoice"
-        ) {
-
-          const u =
-            authUser(req, res);
-
+        if (req.method === "GET" && url === "/api/free-status") {
+          const u = authUser(req, res);
           if (!u) return;
-
-          if (backupBlocked) {
-            return send(res, 503, { error: "Оплата временно недоступна, попробуйте позже." });
-          }
-
-          if (rateLimited("inv:" + u.id, 5, 60000)) {
-            return send(res, 429, { error: "Слишком часто. Подождите минуту." });
-          }
-
-          const price = db.spinPrice;
-          const payload =
-            `spin:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
-
-          try {
-
-            const invoiceUrl =
-              await tgApi(
-                "createInvoiceLink",
-                {
-                  title:
-                    "Прокрутка рулетки",
-
-                  description:
-                    "Одна прокрутка рулетки honestiTG",
-
-                  payload,
-
-                  provider_token: "",
-
-                  currency: "XTR",
-
-                  prices: [
-                    {
-                      label:
-                        "Прокрутка",
-
-                      amount:
-                        price
-                    }
-                  ]
-                }
-              );
-
-            return send(
-              res,
-              200,
-              {
-                invoiceUrl
-              }
-            );
-
-          } catch (e) {
-
-            console.error(
-              e.message
-            );
-
-            return send(
-              res,
-              500,
-              {
-                error:
-                  "Ошибка создания счёта: " +
-                  e.message
-              }
-            );
-          }
+          const d = db.users[String(u.id)];
+          const lastFree = Number(d?.lastFree) || 0;
+          const prizes = availableFreePrizes();
+          const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
+          return send(res, 200, {
+            leftMs: Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
+            available: prizes.length > 0 && !backupBlocked,
+            prizes: prizes.map(({ account, weight, ...prize }) => ({
+              ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 100 / prizes.length
+            })),
+            result: Array.isArray(d?.history) ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree) || null : null,
+            canManage: isAdmin(u) && !u.browserLogin
+          });
         }
 
-        // ---------- Платная прокрутка ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/api/spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
+        if (req.method === "POST" && url === "/api/free-spin") {
+          const u = authUser(req, res);
           if (!u) return;
-          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
+          if (backupBlocked) return send(res, 503, { error: "Рулетка временно недоступна. Попробуйте позже." });
+          const id = String(u.id);
+          const previous = db.users[id] && structuredClone(db.users[id]);
+          const now = Date.now();
+          const leftMs = (Number(previous?.lastFree) || 0) + FREE_SPIN_COOLDOWN - now;
+          if (leftMs > 0) return send(res, 409, { error: "Бесплатная попытка уже использована.", leftMs });
 
-          const d =
-            user(u.id);
+          const prizes = availableFreePrizes();
+          if (!prizes.length) return send(res, 409, { error: "Призы закончились. Попробуйте после пополнения склада.", available: false });
+          const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
+          let roll = crypto.randomInt(totalWeight || prizes.length);
+          const prize = prizes.find(p => (roll -= totalWeight ? Math.round(p.weight * 100) : 1) < 0);
+          const { account } = prize;
+          const result = { t: now, type: "free", prize: prize.name, desc: prize.desc, imageIndex: prize.imageIndex, credential: account.credential };
+          Object.assign(account, { status: "issued", userId: id, issuedAt: now });
+          rememberProfile(u);
+          const d = user(id);
+          d.lastFree = now;
+          d.history.push(result);
+          if (!flushSave()) {
+            if (previous) db.users[id] = previous;
+            else delete db.users[id];
+            account.status = "available";
+            delete account.userId;
+            delete account.issuedAt;
+            return send(res, 500, { error: "Не удалось сохранить результат. Попробуйте ещё раз." });
+          }
+          dirty = true;
+          backupSoon();
+          return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN });
+        }
 
-          if (
-            d.paidCredits <= 0
-          ) {
-
-            return send(
-              res,
-              409,
-              {
-                error:
-                  "Оплата ещё не подтверждена."
+        if (["/api/admin/chances", "/api/admin/roulette-stock"].includes(url) &&
+            ["GET", "POST"].includes(req.method)) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (url === "/api/admin/chances") {
+            if (req.method === "POST") {
+              const { values } = await readBody(req);
+              const weights = Array.isArray(values) ? [0, ...values] : null;
+              if (!validPrizeWeights(weights)) {
+                return send(res, 400, { error: "Укажите вес от 0 до 100 для каждого приза и положительный вес хотя бы для одного." });
               }
-            );
+              const previous = db.chances.free;
+              db.chances.free = weights;
+              if (!flushSave()) {
+                db.chances.free = previous;
+                return send(res, 500, { error: "Не удалось сохранить вероятности." });
+              }
+              dirty = true;
+              backupSoon();
+            }
+            return send(res, 200, { prizes: freePrizeOptions() });
           }
 
-          const previousUser = structuredClone(d);
-          d.paidCredits--;
-
-          const prize =
-            pick(prizeTable("paid"));
-
-          return send(
-            res,
-            200,
-            recordSpin(u, "paid", prize, previousUser)
-          );
+          if (req.method === "POST") {
+            const { index, lines, removeId } = await readBody(req);
+            if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) {
+              return send(res, 400, { error: "Выберите приз." });
+            }
+            const previous = db.rouletteStock[String(index)];
+            const items = previous || [];
+            const credentials = String(lines || "").split("\n").map(line => line.trim()).filter(Boolean);
+            if (!removeId && (!credentials.length || credentials.length > 100 || credentials.some(line => line.length > 2000))) {
+              return send(res, 400, { error: "Введите от 1 до 100 строк длиной до 2000 символов." });
+            }
+            db.rouletteStock[String(index)] = removeId
+              ? items.filter(item => !(item.status === "available" && String(item.id) === String(removeId)))
+              : [...items, ...credentials.map(credential => ({ id: crypto.randomUUID(), credential, status: "available" }))];
+            if (!flushSave()) {
+              db.rouletteStock[String(index)] = previous;
+              return send(res, 500, { error: "Не удалось сохранить склад." });
+            }
+            dirty = true;
+            backupSoon();
+          }
+          const prizes = freePrizeOptions().map(prize => ({
+            ...prize,
+            items: (db.rouletteStock[String(prize.imageIndex)] || [])
+              .filter(item => item.status === "available")
+              .map(({ id, credential }) => ({ id, credential }))
+          }));
+          return send(res, 200, { prizes });
         }
 
         // ---------- ИНВЕНТАРЬ ----------
@@ -2330,13 +2138,7 @@ const server =
 
           if (!u) return;
 
-          const d =
-            user(u.id);
-
-          const allPrizes = [
-            ...FREE_PRIZES,
-            ...PAID_PRIZES
-          ];
+          const d = db.users[String(u.id)] || {};
 
           const items =
             (
@@ -2358,7 +2160,7 @@ const server =
               .map(item => {
 
                 const prize =
-                  allPrizes.find(
+                  FREE_PRIZES.find(
                     p =>
                       p.name ===
                       item.prize
@@ -2391,111 +2193,8 @@ const server =
             res,
             200,
             {
-              items
-            }
-          );
-        }
-
-        // ---------- Прокрутка, выданная админом ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/api/gift-spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
-
-          const d =
-            user(u.id);
-
-          if (!(d.bonusSpins > 0)) {
-            return send(res, 409, {
-              error: "У вас нет выданных круток.",
-              bonusSpins: 0
-            });
-          }
-
-          const previousUser = structuredClone(d);
-          d.bonusSpins--;
-
-          // выданная крутка разыгрывается по своей таблице
-          const prize =
-            recordSpin(u, "gift", pick(prizeTable("gift")), previousUser);
-
-          return send(res, 200, {
-            ...prize,
-            bonusSpins: d.bonusSpins
-          });
-        }
-
-        // ---------- Админ: выдача круток ----------
-
-        if (url === "/api/admin/grant" && (req.method === "GET" || req.method === "POST")) {
-          const u = authUser(req, res);
-          if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-
-          if (req.method === "GET") {
-            return send(res, 200, { grants: recentGrants() });
-          }
-
-          const b = await readBody(req);
-          const result = grantSpins(u.id, b.target, Number(b.count));
-          return send(res, result.status, result.body);
-        }
-
-        // ---------- Статус бесплатной прокрутки ----------
-
-        if (
-          req.method === "GET" &&
-          url ===
-            "/api/free-status"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          if (rememberProfile(u)) save();
-
-          const left =
-            Math.max(
-              0,
-
-              FREE_MS -
-                (
-                  Date.now() -
-                  user(u.id)
-                    .lastFree
-                )
-            );
-
-          return send(
-            res,
-            200,
-            {
-              msLeft:
-                left,
-
-              isAdmin:
-                !u.browserLogin && isAdmin(u),
-
-              browserLogin: Boolean(u.browserLogin),
-              publicHistoryConsent: historyConsentChoice(user(u.id)),
-
-              bonusSpins:
-                user(u.id).bonusSpins || 0,
-
-              paidCredits:
-                user(u.id).paidCredits || 0,
-
-              spinPrice:
-                db.spinPrice
+              items,
+              paidCredits: d.paidCredits || 0
             }
           );
         }
@@ -2510,7 +2209,7 @@ const server =
         if (url === "/api/admin/legal-documents" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res); if (!u) return;
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-          if (req.method === "GET") return send(res, 200, db.legalDocuments || {});
+          if (req.method === "GET") return send(res, 200, { terms: currentLegalDocument("terms"), privacy: currentLegalDocument("privacy") });
 
           req.setEncoding("utf8");
           const body = await readBody(req);
@@ -2521,8 +2220,9 @@ const server =
           if (rawUrl && (!destination || destination.length > 2000)) {
             return send(res, 400, { error: "Укажите полную ссылку, начинающуюся с https:// или http://." });
           }
+          if (!text && !destination) return send(res, 400, { error: "Добавьте текст документа или ссылку." });
           const previous = db.legalDocuments;
-          const document = { text, url: destination };
+          const document = { text, url: destination, revision: LEGAL_TEMPLATE_REVISION };
           db.legalDocuments = { ...previous, [body.kind]: document };
           if (!flushSave()) {
             if (previous === undefined) delete db.legalDocuments;
@@ -2542,50 +2242,6 @@ const server =
           if (!flushSave()) { if (old === undefined) delete db.weatherMode; else db.weatherMode = old; return send(res, 500, { error: "Не удалось сохранить." }); }
           dirty = true; backupSoon();
           return send(res, 200, { ok: true });
-        }
-
-        if (url === "/api/prize-photos" && req.method === "GET") {
-          return send(res, 200, { photos: FREE_PRIZES.map((p, i) => db.prizeConfig?.[i]?.image || `/assets/fortnite-${i + 1}.jpg`) });
-        }
-
-        if (url === "/api/admin/prizes" && (req.method === "GET" || req.method === "POST")) {
-          const u = authUser(req, res); if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-          if (req.method === "POST") {
-            const b = await readBody(req), i = b.index;
-            if (!Number.isInteger(i) || i < 0 || i >= FREE_PRIZES.length) return send(res, 400, { error: "Неизвестная награда." });
-            const name = typeof b.name === "string" ? b.name.trim() : "", desc = typeof b.desc === "string" ? b.desc.trim() : "";
-            if (!name || name.length > 120 || desc.length > 300) return send(res, 400, { error: "Укажите название до 120 и описание до 300 символов." });
-            if ((i === 0 && name !== "Пусто") || (i !== 0 && name.toLowerCase() === "пусто")) return send(res, 400, { error: "Название «Пусто» закреплено за результатом без приза." });
-            if (prizeTable("free").some((p, n) => n !== i && p.name.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"))) return send(res, 400, { error: "Названия наград должны отличаться." });
-            const prior = db.prizeConfig?.[i] || {}, next = { name, desc, ...(prior.image ? { image: prior.image } : {}) };
-            if (b.imageData) {
-              const m = typeof b.imageData === "string" && b.imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-              if (!m) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
-              const bytes = Buffer.from(m[2], "base64");
-              if (!bytes.length || bytes.length > 3 * 1024 * 1024) return send(res, 400, { error: "Фото должно быть не больше 3 МБ." });
-              try { next.image = await uploadShopImage(bytes, `image/${m[1]}`); }
-              catch (e) { return send(res, 502, { error: e.message || "Не удалось загрузить фото." }); }
-            }
-            const old = db.prizeConfig; db.prizeConfig = { ...(old || {}), [i]: next };
-            if (!flushSave()) { if (old === undefined) delete db.prizeConfig; else db.prizeConfig = old; return send(res, 500, { error: "Не удалось сохранить награду." }); }
-            dirty = true; backupSoon();
-          }
-          return send(res, 200, { prizes: prizeTable("free").map((p, i) => ({ name:p.name, desc:p.desc, image:db.prizeConfig?.[i]?.image || `/assets/fortnite-${i + 1}.jpg` })) });
-        }
-
-        if (url === "/api/admin/chances" && (req.method === "GET" || req.method === "POST")) {
-          const u = authUser(req, res);
-          if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-          if (req.method === "POST") {
-            const b = await readBody(req), v = b.values;
-            if (!["free", "paid", "gift"].includes(b.type) || !Array.isArray(v) || v.length !== FREE_PRIZES.length || v.some(n => typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 100 || Math.abs(n * 100 - Math.round(n * 100)) > 1e-7) || Math.abs(v.reduce((a,c) => a+c, 0) - 100) > 1e-7) return send(res, 400, { error: "Укажите шансы от 0 до 100 с точностью до 0,01%; сумма должна быть 100%." });
-            const old = db.chances[b.type]; db.chances[b.type] = v;
-            if (!flushSave()) { if (old) db.chances[b.type] = old; else delete db.chances[b.type]; return send(res, 500, { error: "Не удалось сохранить." }); }
-            dirty = true; backupSoon();
-          }
-          return send(res, 200, { prizes: prizeTable("free").map(p => p.name), chances: Object.fromEntries(["free", "paid", "gift"].map(t => [t, prizeTable(t).map(p => p.chance)])) });
         }
 
         if (url === "/api/admin/promos" && (req.method === "GET" || req.method === "POST")) {
@@ -2637,169 +2293,14 @@ const server =
 
         // ---------- Админ: изменить цену платной крутки ----------
 
-        if (req.method === "POST" && url === "/api/admin/spin-price") {
+        if (req.method === "GET" && ["/api/admin/history", "/api/admin/user"].includes(url)) {
           const u = authUser(req, res);
           if (!u) return;
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-
-          const b = await readBody(req);
-          const price = Math.floor(Number(b.price));
-
-          if (!(price >= 1) || price > 100000) {
-            return send(res, 400, { error: "Цена должна быть от 1 до 100000 ⭐." });
-          }
-
-          db.spinPrice = price;
-          save(true);
-          backupSoon();
-
-          return send(res, 200, { ok: true, spinPrice: db.spinPrice });
-        }
-
-        // ---------- Админ: история круток ----------
-
-        if (
-          req.method === "GET" &&
-          url === "/api/admin/history"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-
-          if (!isAdmin(u)) {
-            return send(res, 403, { error: "Нет доступа." });
-          }
-
-          return send(
-            res,
-            200,
-            adminHistory(
-              new URL(req.url, "http://localhost").searchParams
-            )
-          );
-        }
-
-        // ---------- Админ: история одного пользователя ----------
-
-        if (
-          req.method === "GET" &&
-          url === "/api/admin/user"
-        ) {
-          const u = authUser(req, res);
-          if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-
-          const result = adminUser(new URL(req.url, "http://localhost").searchParams);
+          const params = new URL(req.url, "http://localhost").searchParams;
+          if (url === "/api/admin/history") return send(res, 200, adminHistory(params));
+          const result = adminUser(params);
           return send(res, result.status, result.body);
-        }
-
-        // ---------- Бесплатная прокрутка ----------
-
-        if (
-          req.method === "POST" &&
-          url ===
-            "/api/free-spin"
-        ) {
-
-          const u =
-            authUser(req, res);
-
-          if (!u) return;
-          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
-
-          const d =
-            user(u.id);
-
-          const left =
-            Math.max(
-              0,
-
-              FREE_MS -
-                (
-                  Date.now() -
-                  d.lastFree
-                )
-            );
-
-          if (left > 0) {
-
-            return send(
-              res,
-              429,
-              {
-                error:
-                  "Бесплатная прокрутка уже использована.",
-
-                msLeft:
-                  left
-              }
-            );
-          }
-
-          const previousUser = structuredClone(d);
-          d.lastFree =
-            Date.now();
-
-          const prize =
-            pick(prizeTable("free"));
-
-          return send(
-            res,
-            200,
-            recordSpin(u, "free", prize, previousUser)
-          );
-        }
-
-        if (req.method === "POST" && url === "/api/public-history/consent") {
-          const u = authUser(req, res);
-          if (!u) return;
-
-          const body = await readBody(req);
-          if (typeof body?.allowed !== "boolean" ||
-              (body.allowed && body.version !== PUBLIC_HISTORY_CONSENT_VERSION)) {
-            return send(res, 400, { error: "Обновите страницу и попробуйте ещё раз." });
-          }
-
-          const d = user(u.id);
-          if (historyConsentChoice(d) === body.allowed) return send(res, 200, { allowed: body.allowed });
-
-          const previous = d.publicHistoryConsent;
-          const profileName = [u.first_name, u.last_name].filter(Boolean).join(" ");
-          d.publicHistoryConsent = {
-            allowed: body.allowed,
-            at: Date.now(),
-            version: PUBLIC_HISTORY_CONSENT_VERSION,
-            ...(body.allowed ? { name: publicNick(profileName) } : {})
-          };
-          if (!flushSave()) {
-            if (previous === undefined) delete d.publicHistoryConsent;
-            else d.publicHistoryConsent = previous;
-            return send(res, 500, { error: "Не удалось сохранить выбор. Попробуйте ещё раз." });
-          }
-
-          publicCache.at = 0;
-          dirty = true;
-          backupSoon();
-          return send(res, 200, { allowed: body.allowed });
-        }
-
-        // ---------- Общая история круток ----------
-
-        if (req.method === "GET" && url === "/api/public-history") {
-          const u = authUser(req, res);
-          if (!u) return;
-
-          if (rateLimited("ph:" + u.id, 30, 60000)) {
-            return send(res, 429, { error: "Слишком часто. Подождите минуту." });
-          }
-
-          return send(
-            res,
-            200,
-            publicHistory(new URL(req.url, "http://localhost").searchParams)
-          );
         }
 
         if (url === "/api/admin/managers" && (req.method === "GET" || req.method === "POST")) {
@@ -2899,7 +2400,9 @@ const server =
               const locker = p.lockerToken && shopDb.lockerLinks?.[p.lockerToken];
               const { id, name, description, price, quantity, image, images, category, skinCount, withEmail } = p;
               return {
-                id, name, description, price, quantity, image, images, category, skinCount, withEmail,
+                id, name, description, quantity, image, images, category, skinCount, withEmail,
+                priceKopecks: priceKopecks(price),
+                ...(permissions.includes("products") ? { price } : {}),
                 ...(locker ? { lockerToken: p.lockerToken, lockerItemIds: locker.itemIds ?? null } : {}),
                 ...(u ? { emailNotice: p.emailNotice } : {}),
                 ...(st?.auto ? { auto: true, priceStars: Number(st.priceStars) || 0, quantity: stockAvailable(p.id) } : {})
@@ -2907,37 +2410,13 @@ const server =
             });
           return send(res, 200, {
             products,
+            telegramContact: u?.username ? "@" + u.username : "",
             categories: shopCategories(),
             isAdmin: permissions.includes("products"),
             isOwner: Boolean(u && isAdmin(u)),
             permissions
           });
         }
-
-        // Отдельный склад призов рулетки; содержимое доступно только администратору.
-        if (url === "/api/admin/roulette-stock" && (req.method === "GET" || req.method === "POST")) {
-          const u = authUser(req, res); if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-          if (req.method === "GET") return send(res, 200, { prizes: prizeTable("free").slice(1).map(p => ({ index: p.imageIndex, name: p.name, items: (db.rouletteStock[String(p.imageIndex)] || []).filter(x => x.status === "available").map(({id, credential}) => ({id, credential})) })) });
-          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
-          const b = await readBody(req), index = Number(b.index);
-          if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) return send(res, 400, { error: "Награда не найдена." });
-          const key = String(index), previous = structuredClone(db.rouletteStock[key] || []);
-          const items = db.rouletteStock[key] = previous.slice();
-          if (b.action === "add") {
-            const lines = String(b.lines || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
-            if (!lines.length || lines.length > 300 || lines.some(x => x.length > 2000) || items.length + lines.length > 5000) return send(res, 400, { error: "Укажите от 1 до 300 строк, каждая до 2000 символов." });
-            for (const credential of lines) items.push({ id: crypto.randomBytes(16).toString("hex"), credential, status: "available" });
-          } else if (b.action === "remove") {
-            const n = items.findIndex(x => x.id === b.id && x.status === "available");
-            if (n < 0) return send(res, 404, { error: "Запись не найдена или уже выдана." });
-            items.splice(n, 1);
-          } else return send(res, 400, { error: "Неизвестное действие." });
-          if (!flushSave()) { db.rouletteStock[key] = previous; return send(res, 500, { error: "Не удалось сохранить склад." }); }
-          dirty = true; backupSoon(30000); return send(res, 200, { ok: true });
-        }
-
-        // ---------- Склад аккаунтов для авто-выдачи (только админ/редактор) ----------
 
         if (url === "/api/shop-stock" && req.method === "GET") {
           const u = authUser(req, res);
@@ -3046,6 +2525,36 @@ const server =
 
         // ---------- Счёт на покупку рандом-аккаунта (авто-выдача) ----------
 
+        if (url === "/api/admin/checkout-contacts" && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const items = Object.values(db.checkoutContacts).sort((a, b) => b.at - a.at).slice(0, 100);
+          return send(res, 200, { items });
+        }
+
+        if (url === "/api/shop-checkout" && req.method === "POST") {
+          if (backupBlocked) return send(res, 503, { error: "Оплата временно недоступна." });
+          const u = verifyInitData(req.headers["x-telegram-init-data"]);
+          if (rateLimited("rub-checkout:" + (u?.id || req.socket.remoteAddress), 10, 60000)) {
+            return send(res, 429, { error: "Слишком много запросов. Попробуйте позже." });
+          }
+          const b = await readBody(req);
+          const product = shopDb.products.find(p => String(p.id) === String(b?.productId) && p.active !== false);
+          if (!product) return send(res, 404, { error: "Товар не найден." });
+          const amount = priceKopecks(product.price);
+          if (!amount) return send(res, 409, { error: "Для оплаты нужна цена от 0,01 до 10 000 ₽." });
+          if (amount !== b?.amount) return send(res, 409, { error: "Цена изменилась. Откройте карточку товара заново." });
+          const quantity = shopStock[String(product.id)]?.auto ? stockAvailable(product.id) : Number(product.quantity);
+          if (!(quantity > 0)) return send(res, 409, { error: "Товар закончился." });
+          const contact = checkoutContact(u, b?.email);
+          if (!contact) return send(res, 400, { error: "Укажите корректный email или войдите через Telegram с именем пользователя." });
+          if (!saveCheckoutContact(product, u, contact, "Platega", amount)) {
+            return send(res, 503, { error: "Не удалось сохранить контакт. Попробуйте позже." });
+          }
+          return send(res, 200, { amount, available: false, message: "Оплата через Platega пока недоступна. Деньги не списаны." });
+        }
+
         if (url === "/api/shop-invoice" && req.method === "POST") {
           const u = authUser(req, res);
           if (!u) return;
@@ -3058,6 +2567,7 @@ const server =
           const productId = String(b.productId || "");
           const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
           if (!product) return send(res, 404, { error: "Товар не найден." });
+          if (!priceKopecks(product.price)) return send(res, 409, { error: "Для оплаты нужна цена от 0,01 до 10 000 ₽." });
 
           const st = shopStock[productId];
           if (!st || !st.auto || !(Number(st.priceStars) > 0)) {
@@ -3074,6 +2584,11 @@ const server =
             if (!promoAppliesTo(promo, productId)) return send(res, 400, { error: "Промокод недействителен для этого товара." });
             if (db.promoUses[`${u.id}:${productId}`]) return send(res, 409, { error: "Вы уже использовали промокод для этого товара." });
             price = Math.max(1, Math.ceil(price * (100 - promo.percent) / 100));
+          }
+          const contact = checkoutContact(u, b.email);
+          if (!contact) return send(res, 400, { error: "Укажите корректный email или добавьте имя пользователя в Telegram." });
+          if (!saveCheckoutContact(product, u, contact, "Stars", price)) {
+            return send(res, 503, { error: "Не удалось сохранить контакт. Попробуйте позже." });
           }
           const payload = `${code ? "buypromo" : "buyacc"}:${productId}:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
           if (code) {
@@ -3118,6 +2633,9 @@ const server =
           const name = String(b.name || "").trim().slice(0, 120);
           const description = String(b.description || "").trim().slice(0, 2000);
           const price = String(b.price || "").trim().slice(0, 60);
+          if (priceKopecks(price) === null) {
+            return send(res, 400, { error: "Укажите цену товара в рублях, от 0,01 до 10 000 ₽." });
+          }
           const quantity = Math.max(0, Math.min(1000000, Math.floor(Number(b.quantity) || 0)));
           if (!name) return send(res, 400, { error: "Укажите название товара." });
 
@@ -3143,7 +2661,6 @@ const server =
           product.quantity = quantity;
           if (typeof b.withEmail === "boolean") product.withEmail = b.withEmail;
           if (typeof b.emailNotice === "string") product.emailNotice = b.emailNotice.trim().slice(0, 1000);
-          // Раздел магазина: "stock" — в наличии, "random" — рандом-аккаунты.
           // Если клиент раздел не прислал (старая версия страницы), сохраняем прежний.
           if (b.category != null && !shopCategories().some(c => c.id === b.category)) return send(res, 400, { error: "Выберите существующий раздел." });
           product.category = b.category != null ? b.category : (product.category || "stock");
@@ -3233,7 +2750,7 @@ async function handleUpdate(update) {
   const login = /^\/start(?:@\w+)? roulette_login_([0-9a-f]{32})$/.exec(message?.text || "");
   if (login && message.chat?.type === "private" && message.from) {
     if (!await sendBrowserLoginCode(login[1], message.from)) {
-      await tgApi("sendMessage", { chat_id: message.chat.id, text: "Запрос входа недействителен. Получите новый код на странице рулетки." });
+      await tgApi("sendMessage", { chat_id: message.chat.id, text: "Запрос входа недействителен. Получите новый код на странице входа." });
     }
     return;
   }
@@ -3260,8 +2777,8 @@ async function handleUpdate(update) {
         ? "Этот товар уже раскупили, оплата отменена."
         : "Неверный счёт";
     } else {
-      ok = isValidSpinInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload);
-      errorMessage = "Неверный счёт";
+      ok = false;
+      errorMessage = "Счёт закрыт. Выберите товар в магазине HonestiStore.";
     }
 
     await tgApi(
@@ -3341,103 +2858,6 @@ async function handleUpdate(update) {
       `Оплата: user ${id}, charge ${sp.telegram_payment_charge_id}`
     );
   }
-}
-
-// ---------- Уведомления: бесплатная прокрутка снова доступна ----------
-// Раз в минуту смотрим, у кого закончился 24-часовой кулдаун, и шлём сообщение от бота.
-// Отправка один раз на каждый цикл: d.freeNotified хранит время бесплатной крутки,
-// за которую уже отправили уведомление. Новым пользователям (lastFree = 0) ничего не шлём.
-// FREE_NOTIFY=0 отключает рассылку.
-
-const FREE_NOTIFY = process.env.FREE_NOTIFY !== "0";
-const MINIAPP_URL = (
-  process.env.ROULETTE_MINIAPP_URL || (PUBLIC_URL ? `${PUBLIC_URL}/roulette` : "")
-).replace(/\/$/, "");
-const FREE_NOTIFY_TEXT =
-  "🎁 Бесплатная прокрутка снова доступна!\n\nЗаходите в рулетку и испытайте удачу 🎰";
-const sleepMs = ms => new Promise(r => setTimeout(r, ms));
-let notifyBusy = false;
-
-async function processFreeNotifications() {
-  if (!FREE_NOTIFY) return { ok: true, disabled: true };
-  if (notifyBusy) return { ok: true, busy: true };
-  if (backupBlocked) return { ok: false, error: "storage not ready" };
-
-  notifyBusy = true;
-  const result = { ok: true, sent: 0, dropped: 0, pending: 0 };
-
-  try {
-    const now = Date.now();
-    const due = [];
-
-    for (const [id, d] of Object.entries(db.users)) {
-      if (!(d.lastFree > 0)) continue;
-      if (d.freeNotified === d.lastFree) continue;            // за этот цикл уже писали
-      if (now - d.lastFree < FREE_MS) continue;               // кулдаун ещё идёт
-      if (d.lastFree + FREE_MS < db.freeNotifyFrom) continue; // закончился до включения функции
-      due.push([id, d]);
-    }
-
-    due.sort((a, b) => a[1].lastFree - b[1].lastFree);
-    result.pending = due.length;
-
-    let changed = false;
-
-    for (const [id, d] of due.slice(0, 150)) {
-      const cycle = d.lastFree;
-
-      try {
-        const body = { chat_id: id, text: FREE_NOTIFY_TEXT };
-
-        if (MINIAPP_URL) {
-          body.reply_markup = {
-            inline_keyboard: [[{ text: "🎰 Открыть рулетку", web_app: { url: MINIAPP_URL } }]]
-          };
-        }
-
-        await tgApi("sendMessage", body);
-        d.freeNotified = cycle;
-        d.freeNotifyTries = 0;
-        result.sent++;
-        changed = true;
-      } catch (e) {
-        const msg = String(e.message || "");
-
-        if (/blocked|deactivated|chat not found|forbidden|peer_id_invalid/i.test(msg)) {
-          // пользователь заблокировал бота или удалил аккаунт: повторять бессмысленно
-          d.freeNotified = cycle;
-          result.dropped++;
-          changed = true;
-        } else {
-          d.freeNotifyTries = (d.freeNotifyTries || 0) + 1;
-
-          if (d.freeNotifyTries >= 5) {
-            d.freeNotified = cycle;
-            d.freeNotifyTries = 0;
-            result.dropped++;
-          }
-
-          changed = true;
-          console.error("free notify error:", id, msg);
-
-          // упёрлись в лимит Telegram: остальных отправим на следующем проходе
-          if (/too many requests|retry after/i.test(msg)) break;
-        }
-      }
-
-      await sleepMs(60); // ~16 сообщений в секунду, лимит Telegram — 30
-    }
-
-    if (changed) save();
-  } catch (e) {
-    console.error("processFreeNotifications:", e.message);
-    result.ok = false;
-    result.error = e.message;
-  } finally {
-    notifyBusy = false;
-  }
-
-  return result;
 }
 
 // ---------- Запуск ----------
@@ -3526,17 +2946,8 @@ async function startServer() {
     console.warn("ADMIN_ID/BACKUP_CHAT_ID не задан: бэкап и автовосстановление через Telegram выключены.");
   }
 
-  // При первом запуске фиксируем момент включения уведомлений на диск.
-  if (freeNotifyFromNew) flushSave();
-
   setInterval(() => { void sendRestockNotifications(); }, 60 * 1000).unref();
   setTimeout(() => { void sendRestockNotifications(); }, 5000).unref();
-
-  if (FREE_NOTIFY) {
-    console.log("Уведомления о бесплатной прокрутке включены.");
-    setInterval(() => { processFreeNotifications(); }, 60 * 1000).unref();
-    setTimeout(() => { processFreeNotifications(); }, 30 * 1000).unref();
-  }
 
   if (!process.env.DATA_DIR && !process.env.DATA_FILE) {
     console.warn("DATA_DIR не задан: данные лежат рядом с кодом и пропадут при пересоздании контейнера. Подключите постоянный диск и задайте DATA_DIR либо полагайтесь на бэкап в Telegram.");
