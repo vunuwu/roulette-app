@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Бесплатная рулетка · HonestiStore</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}[hidden]{display:none!important}
+body{margin:0;color:#effcf5;background:radial-gradient(ellipse at 70% 0,#234d45 0,transparent 55%),#10262e;font:15px/1.5 Onest,system-ui,sans-serif;min-height:100vh}
+main{max-width:680px;margin:auto;padding:calc(20px + env(safe-area-inset-top,0px)) 16px 32px}
+.in-telegram main{padding-top:calc(max(64px,var(--telegram-top,0px)) + 14px)}
+nav{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+a{color:#c5f6df}nav a{padding:7px 12px;border:1px solid #476e63;border-radius:10px;text-decoration:none}
+.panel,details{background:#19363c;border:1px solid #3b6259;border-radius:20px;padding:clamp(14px,4vw,26px);margin-bottom:14px}
+h1{font-size:clamp(26px,7vw,40px);line-height:1.12;margin:0 0 8px}p{margin:8px 0}.muted{color:#b9d3cc}
+button,input,select,textarea{font:inherit}button{border:1px solid #6ba689;border-radius:12px;min-height:44px;padding:8px 13px;background:#28584b;color:#effcf5;cursor:pointer}
+button:disabled{opacity:.56;cursor:default}#spin{width:100%;margin-top:12px;font-weight:800;background:#b9edd1;color:#102b25}
+.track{position:relative;overflow:hidden;border-radius:16px;margin:16px 0 0;background:#10262e;min-height:110px}
+.track::before,.track::after{content:"";pointer-events:none;position:absolute;inset:0;z-index:1}
+.track::before{background:linear-gradient(90deg,#10262e,transparent 24%,transparent 76%,#10262e)}
+.track::after{left:calc(50% - 1px);right:auto;width:2px;background:#dcfcaa;box-shadow:0 0 14px #dcfcaa}
+#tiles{display:flex;position:relative;left:50%;gap:8px;width:max-content;padding:12px 0}
+.tile{width:112px;height:92px;flex:0 0 112px;display:grid;place-content:end center;border:1px solid #527970;border-radius:10px;overflow:hidden;background:#254a45 center/cover;color:white;text-align:center;font-size:12px;font-weight:700}
+.tile span{padding:3px 5px;background:#10262eee;border-radius:5px}
+#status{min-height:1.5em;text-align:center}#result{white-space:pre-wrap;overflow-wrap:anywhere}#result h2{font-size:19px;margin:12px 0 4px}#result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:700}.prizes{list-style:none;padding:0;margin:12px 0 0}.prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #3b6259;padding:8px 0}
+label{display:block;margin:8px 0}input,select,textarea{max-width:100%;border:1px solid #54766d;border-radius:9px;padding:7px 9px;color:#effcf5;background:#10262e}
+textarea{display:block;width:100%;min-height:90px}#chances label{display:flex;align-items:center;justify-content:space-between;gap:12px}#chances input{width:105px}
+footer{margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Навигация"><a href="/shop.html">← Магазин</a><a href="/shop.html#purchaseArchive">Мои призы</a></nav>
+<section class="panel">
+  <h1>Бесплатная рулетка</h1>
+  <p class="muted">Одна бесплатная попытка каждые 24 часа. Каждая попытка приносит приз из доступных на складе.</p>
+  <div class="track" aria-hidden="true"><div id="tiles"></div></div>
+  <button id="spin" type="button" disabled>Прокрутить бесплатно</button>
+  <p id="status" class="muted" role="status"></p>
+  <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
+  <div id="result" aria-live="polite"></div>
+  <div id="login" hidden>
+    <p><a href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a></p>
+    <button id="loginStart" type="button">Получить код для входа в браузере</button>
+    <form id="loginForm" hidden>
+      <p><a id="loginLink" target="_blank" rel="noopener">Открыть бота и получить код</a></p>
+      <label>Код из Telegram <input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"></label>
+      <button type="submit">Войти</button>
+    </form>
+  </div>
+</section>
+<details id="odds" hidden><summary>Призы и вероятности</summary><ul class="prizes" id="prizes"></ul></details>
+<details id="admin" hidden>
+  <summary>Настройки бесплатной рулетки</summary>
+  <form id="oddsForm"><p class="muted">Вес влияет на вероятность среди призов, которые есть на складе.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
+  <form id="stockForm">
+    <label>Приз <select id="stockPrize"></select></label>
+    <label>Данные аккаунтов, по одному на строку <textarea id="stockLines" required></textarea></label>
+    <button type="submit">Добавить на склад</button>
+    <div id="stockList"></div>
+  </form>
+  <p id="adminStatus" role="status"></p>
+</details>
+<footer data-legal-footer></footer>
+</main>
+<script>
+const tg = window.Telegram?.WebApp;
+const $ = id => document.getElementById(id);
+tg?.ready();
+tg?.expand();
+if (tg?.initData) {
+  document.documentElement.classList.add("in-telegram");
+  document.documentElement.style.setProperty("--telegram-top", (tg.contentSafeAreaInset?.top || 0) + "px");
+}
+
+let prizes = [], stock = [], nextAt = null, spinning = false, available = false;
+const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+const centerOffset = 56;
+const tileStep = 120;
+
+async function api(path, body) {
+  const response = await fetch(path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Telegram-Init-Data": tg?.initData || "", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const data = await response.json();
+  if (!response.ok) throw Object.assign(new Error(data.error), { status: response.status, data });
+  return data;
+}
+
+function showPrizes(values) {
+  prizes = values.filter(prize => prize.chance > 0);
+  $("odds").hidden = prizes.length === 0;
+  $("prizes").replaceChildren(...prizes.map(prize => {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = prize.name + (prize.imageIndex && prize.desc ? " · " + prize.desc : "");
+    const chance = document.createElement("strong");
+    chance.textContent = percent.format(prize.chance) + "%";
+    item.append(label, chance);
+    return item;
+  }));
+}
+
+function showTiles(result) {
+  const winningTile = result && (prizes.find(prize => prize.imageIndex === result.imageIndex) || {
+    name: result.prize,
+    imageIndex: result.imageIndex,
+    image: "/assets/fortnite-" + (result.imageIndex + 1) + ".jpg"
+  });
+  const options = prizes.length ? prizes : winningTile ? [winningTile] : [];
+  const tiles = options.length ? Array.from({ length: 24 }, (_, index) => options[index % options.length]) : [];
+  if (winningTile) tiles[20] = winningTile;
+  $("tiles").replaceChildren(...tiles.map(prize => {
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    if (prize.imageIndex) {
+      const image = new URL(prize.image, location.origin);
+      if (image.origin === location.origin) tile.style.backgroundImage = 'url("' + encodeURI(image.href) + '")';
+    }
+    const text = document.createElement("span");
+    text.textContent = prize.name;
+    tile.appendChild(text);
+    return tile;
+  }));
+}
+
+function showResult(result) {
+  const output = $("result");
+  output.replaceChildren();
+  if (!result) return;
+  const title = document.createElement("h2");
+  const description = document.createElement("p");
+  title.textContent = result.imageIndex ? "Ваш приз — " + result.prize : result.prize;
+  description.textContent = result.desc;
+  output.append(title, description);
+  if (result.credential) {
+    const credentials = document.createElement("pre");
+    credentials.textContent = result.credential;
+    output.appendChild(credentials);
+  } else if (result.imageIndex) {
+    const manager = document.createElement("a");
+    manager.href = "https://t.me/honestitg";
+    manager.textContent = "Написать менеджеру, чтобы получить приз";
+    output.appendChild(manager);
+  }
+}
+
+function updateTimer() {
+  $("spin").disabled = !available || nextAt === null || spinning || Date.now() < nextAt;
+  if (nextAt === null || spinning) return;
+  const left = Math.ceil((nextAt - Date.now()) / 1000);
+  $("refreshStock").hidden = available || left > 0;
+  if (left <= 0) $("status").textContent = available
+    ? "Бесплатная попытка доступна"
+    : "Призов сейчас нет. Попробуйте после пополнения склада.";
+  else {
+    const parts = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60];
+    $("status").textContent = "Следующая попытка через " + parts.map(part => String(part).padStart(2, "0")).join(":");
+  }
+}
+
+async function load() {
+  try {
+    const state = await api("/api/free-status");
+    $("login").hidden = true;
+    $("admin").hidden = !state.canManage;
+    showPrizes(state.prizes);
+    showTiles(state.result);
+    available = state.available;
+    $("tiles").style.transform = "translateX(-" + (state.result ? tileStep * 20 + centerOffset : tileStep * 3 + centerOffset) + "px)";
+    showResult(state.result);
+    nextAt = Date.now() + state.leftMs;
+    updateTimer();
+  } catch (error) {
+    $("status").textContent = error.status === 401 ? "Войдите через Telegram, чтобы прокрутить рулетку." : error.message;
+    $("login").hidden = error.status !== 401;
+  }
+}
+
+$("refreshStock").onclick = load;
+$("spin").onclick = async () => {
+  spinning = true;
+  updateTimer();
+  $("status").textContent = "Определяем результат…";
+  try {
+    const { result, leftMs } = await api("/api/free-spin", {});
+    nextAt = Date.now() + leftMs;
+    showTiles(result);
+    const end = "translateX(-" + (tileStep * 20 + centerOffset) + "px)";
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && $("tiles").animate) {
+      await $("tiles").animate([
+        { transform: "translateX(-" + (tileStep * 3 + centerOffset) + "px)" },
+        { transform: end }
+      ], { duration: 2100, easing: "cubic-bezier(.18,.75,.24,1)" }).finished;
+    }
+    $("tiles").style.transform = end;
+    showResult(result);
+    spinning = false;
+    updateTimer();
+  } catch (error) {
+    spinning = false;
+    if (error.status === 409) await load();
+    else {
+      updateTimer();
+      $("status").textContent = error.message;
+    }
+  }
+};
+
+$("loginStart").onclick = async event => {
+  event.currentTarget.disabled = true;
+  try {
+    const { botUrl } = await api("/api/browser-login/start", {});
+    $("loginLink").href = botUrl;
+    $("loginForm").hidden = false;
+    $("status").textContent = "Откройте бота по ссылке, затем введите полученный код.";
+  } catch (error) {
+    $("status").textContent = error.message;
+  } finally {
+    $("loginStart").disabled = false;
+  }
+};
+$("loginForm").onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  try {
+    await api("/api/browser-login/verify", { code: event.currentTarget.elements.code.value });
+    await load();
+  } catch (error) {
+    $("status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function renderStock() {
+  const prize = stock.find(item => item.imageIndex === Number($("stockPrize").value));
+  if (!prize) return;
+  $("stockList").replaceChildren(...prize.items.map(item => {
+    const row = document.createElement("div");
+    const text = document.createElement("pre");
+    text.textContent = item.credential;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Убрать со склада";
+    remove.onclick = () => changeStock({ index: prize.imageIndex, removeId: item.id });
+    row.append(text, remove);
+    return row;
+  }));
+}
+function showStock(values) {
+  const previous = $("stockPrize").value;
+  stock = values;
+  $("stockPrize").replaceChildren(...stock.map(prize => new Option(prize.name, prize.imageIndex)));
+  if (previous) $("stockPrize").value = previous;
+  renderStock();
+}
+async function changeStock(body) {
+  try {
+    const response = await api("/api/admin/roulette-stock", body);
+    showStock(response.prizes);
+    await load();
+    if (body.lines) $("stockLines").value = "";
+    $("adminStatus").textContent = "Склад сохранён.";
+  } catch (error) {
+    $("adminStatus").textContent = error.message;
+  }
+}
+$("admin").addEventListener("toggle", async () => {
+  if (!$("admin").open) return;
+  try {
+    const { prizes: values } = await api("/api/admin/chances");
+    $("chances").replaceChildren(...values.map(prize => {
+      const label = document.createElement("label");
+      const field = document.createElement("input");
+      Object.assign(field, { type: "number", min: 0, max: 100, step: .01, required: true, value: prize.weight });
+      label.append(prize.name + " ", field);
+      return label;
+    }));
+    const response = await api("/api/admin/roulette-stock");
+    showStock(response.prizes);
+  } catch (error) {
+    $("adminStatus").textContent = error.message;
+  }
+});
+$("oddsForm").onsubmit = async event => {
+  event.preventDefault();
+  try {
+    const values = [...$("chances").querySelectorAll("input")].map(input => input.valueAsNumber);
+    await api("/api/admin/chances", { values });
+    await load();
+    $("adminStatus").textContent = "Веса сохранены.";
+  } catch (error) {
+    $("adminStatus").textContent = error.message;
+  }
+};
+$("stockPrize").onchange = renderStock;
+$("stockForm").onsubmit = event => {
+  event.preventDefault();
+  changeStock({ index: Number($("stockPrize").value), lines: $("stockLines").value });
+};
+
+setInterval(updateTimer, 1000);
+load();
+</script>
+<script src="/assets/legal-links.js"></script>
+</body>
+</html>
