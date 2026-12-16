@@ -426,7 +426,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 </div></div>
 </main>
 <div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
-<script src="https://telegram.org/js/telegram-web-app.js"></script><script src="/assets/telegram-fullscreen.js"></script><script>
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script><script src="/assets/telegram-fullscreen.js?v=2"></script><script>
 const tg=window.Telegram?.WebApp;
 const API_BASE=location.origin;
 // ===== Ссылка на оффер =====
@@ -435,7 +435,7 @@ const API_BASE=location.origin;
 // (https://t.me/BOT/SHORT?startapp=p_ID). Если пуст — используется https://t.me/BOT?start=p_ID (бот пришлёт кнопку).
 const BOT_USERNAME="HonestiStore_bot";
 const MINIAPP_SHORT="shop";
-const productLink=id=>{const key="p_"+id;if(BOT_USERNAME)return MINIAPP_SHORT?`https://t.me/${BOT_USERNAME}/${MINIAPP_SHORT}?startapp=${key}`:`https://t.me/${BOT_USERNAME}?start=${key}`;return `${location.origin}${location.pathname}?product=${id}`};
+const productLink=id=>{const key="p_"+id;if(BOT_USERNAME)return MINIAPP_SHORT?`https://t.me/${BOT_USERNAME}/${MINIAPP_SHORT}?startapp=${key}&mode=fullscreen`:`https://t.me/${BOT_USERNAME}?start=${key}`;return `${location.origin}${location.pathname}?product=${id}`};
 // ===== Менеджер для покупки =====
 const MANAGER_USERNAME="honestitg";
 const MANAGER_LINK=`https://t.me/${MANAGER_USERNAME}`;
@@ -894,7 +894,20 @@ async function loadPromoHistory() {
 document.getElementById("promoHistoryRefresh").onclick = loadPromoHistory;
 
 async function loadWeatherSettings() { try { const data = await getJson("/api/weather"); document.getElementById("weatherMode").value = data.mode; } catch(e) { document.getElementById("weatherStatus").textContent = e.message; } }
-document.getElementById("weatherSave").onclick = async () => { const status = document.getElementById("weatherStatus"); try { await adminPost("/api/admin/weather", { mode:document.getElementById("weatherMode").value }); status.textContent = "Погода сохранена."; window.refreshWeather?.(); } catch(e) { status.textContent = e.message; } };
+$("weatherSave").onclick = async () => {
+  const button = $("weatherSave");
+  const status = $("weatherStatus");
+  button.disabled = true;
+  try {
+    const weather = await adminPost("/api/admin/weather", { mode: $("weatherMode").value });
+    window.syncHonestiWeather?.(weather);
+    status.textContent = "Погода сохранена.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 document.getElementById("promoAll").onchange = e => { document.querySelectorAll("#promoProducts input").forEach(input => { input.disabled = e.target.checked; }); };
 async function savePromo(action) { const status = document.getElementById("promoStatus"); try { await adminPost("/api/admin/promos", { action, code:document.getElementById("promoCode").value, allProducts:document.getElementById("promoAll").checked, productIds:[...document.querySelectorAll("#promoProducts input:checked")].map(input => input.value), percent:Number(document.getElementById("promoPercent").value) }); status.textContent = "Сохранено."; await loadPromos(); } catch(e) { status.textContent = e.message; } }
 document.getElementById("promoSave").onclick = () => savePromo("save"); document.getElementById("promoDelete").onclick = () => savePromo("delete");
@@ -952,67 +965,7 @@ loadReviews();
 loadPurchaseArchive();
 load();
 </script>
-<script>
-(() => {
-  const canvas = document.getElementById("snow");
-  const ctx = canvas?.getContext("2d");
-  if (!ctx) return;
-  const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  let width = 0, height = 0, flakes = [], frame = 0, previous = 0, weather = "snow";
-  const random = (min, max) => min + Math.random() * (max - min);
-  function resize() {
-    width = innerWidth; height = innerHeight;
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const density = weather === "clear" ? 0.12 : weather === "blizzard" ? 1.5 : weather === "rain" ? 0.8 : 1;
-    const count = Math.round(Math.min(220, Math.max(110, Math.round(width * height / 3200))) * density);
-    flakes = Array.from({length: count}, () => ({x: random(0,width), y: random(0,height), r: random(.7,3.1), speed: random(10,30), phase: random(0,6.28), opacity: random(.35,.85)}));
-    draw();
-  }
-  function draw() {
-    ctx.clearRect(0,0,width,height);
-    for (const flake of flakes) {
-      if (weather === "rain") { ctx.strokeStyle = `rgba(180,221,240,${flake.opacity * .6})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(flake.x,flake.y); ctx.lineTo(flake.x-3,flake.y+10); ctx.stroke(); continue; }
-      ctx.beginPath(); ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(226,248,255,${flake.opacity})`; ctx.fill();
-      if (flake.r > 1.7) { ctx.fillStyle = "rgba(244,255,255,.22)"; ctx.fillRect(flake.x - .4, flake.y - flake.r - 1, .8, flake.r * 2 + 2); }
-    }
-  }
-  function tick(now) {
-    frame = 0;
-    if (motion.matches || document.hidden) { previous = 0; return; }
-    const dt = previous ? Math.min((now - previous) / 1000, .05) : 0; previous = now;
-    for (const flake of flakes) {
-      flake.phase += dt * .55; flake.x += (Math.sin(flake.phase) * 5 + (weather === "blizzard" ? 28 : weather === "rain" ? -15 : 0)) * dt; flake.y += flake.speed * (weather === "rain" ? 4 : weather === "blizzard" ? 1.6 : 1) * dt;
-      if (flake.y > height + 5) { flake.y = -5; flake.x = random(0,width); }
-      if (flake.x < -5) flake.x = width + 5; else if (flake.x > width + 5) flake.x = -5;
-    }
-    draw(); frame = requestAnimationFrame(tick);
-  }
-  function updateMotion() {
-    if (frame) cancelAnimationFrame(frame); frame = 0; previous = 0; draw();
-    if (!motion.matches && !document.hidden) frame = requestAnimationFrame(tick);
-  }
-  async function refreshWeather() {
-    try {
-      const init = window.Telegram?.WebApp?.initData;
-      if (!init) return;
-      const response = await fetch("/api/weather", { headers: { "X-Telegram-Init-Data": init }, cache: "no-store" });
-      if (!response.ok) return;
-      const data = await response.json();
-      if (["snow", "blizzard", "clear", "rain"].includes(data.weather) && weather !== data.weather) {
-        weather = data.weather; document.body.dataset.weather = weather; resize();
-      }
-    } catch (_) { /* При отсутствии сети сохраняем текущую погоду. */ }
-  }
-  window.refreshWeather = refreshWeather;
-  resize(); refreshWeather(); setInterval(refreshWeather, 60000);
-  addEventListener("resize", resize); document.addEventListener("visibilitychange", () => { updateMotion(); if (!document.hidden) refreshWeather(); });
-  if (motion.addEventListener) motion.addEventListener("change", updateMotion); else motion.addListener?.(updateMotion);
-  updateMotion();
-})();
-</script>
+<script src="/assets/weather.js"></script>
 
 <script>
 (async()=>{
