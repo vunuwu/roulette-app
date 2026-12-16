@@ -53,6 +53,7 @@ h1 span{color:#c0f2da}
 .reel-slide.with-caption img{position:absolute;inset:0;height:56%;object-position:top;mask-image:linear-gradient(black 56%,transparent)}
 .reel-caption{position:relative;padding:8px 14px 12%;font-size:clamp(16px,5vw,27px);font-weight:800;line-height:1.14;text-shadow:0 2px 8px #08152b}
 .reel-caption small{display:block;margin-top:5px;font-size:clamp(10px,2.8vw,13px);font-weight:700;color:#d0e9f9}
+.reel-slide .reel-caption-overlay{position:absolute;inset:auto 0 0;padding:20px 12px 10px;background:linear-gradient(transparent,rgba(8,21,43,.96))}
 .shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(6,20,25,.12),transparent 25%,transparent 75%,rgba(6,20,25,.3))}
 .pointer{position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:0;height:0;border-block:12px solid transparent;border-right:18px solid #f0d9a4;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
 .spin-actions,details,#result{border:1px solid rgba(224,255,247,.16);border-radius:23px;background:linear-gradient(145deg,rgba(203,255,238,.1),rgba(172,222,228,.04));box-shadow:0 16px 40px rgba(0,0,0,.13),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px)}
@@ -86,7 +87,10 @@ input,select,textarea{max-width:100%;border:1px solid rgba(211,245,236,.16);bord
 textarea{display:block;width:100%;min-height:90px}
 #chances label{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #chances input{width:105px}
-#stockForm{margin-top:14px;border-top:1px solid var(--line);padding-top:9px}
+#stockForm,#prizeForm{margin-top:14px;border-top:1px solid var(--line);padding-top:9px}
+#prizeForm fieldset{margin:0;padding:0;border:0;min-width:0}
+#prizeName,#prizePhoto{display:block;width:100%;margin-top:4px}
+#prizePreview{display:block;width:120px;height:80px;object-fit:contain;margin:8px 0;border-radius:8px;background:#0d222b}
 footer{margin-top:18px}
 @media(max-width:360px){main{padding-inline:calc(13px + var(--safe-left)) calc(13px + var(--safe-right))}}
 @media(prefers-reduced-motion:reduce){.holiday-lights span,button{animation:none;transition:none}}
@@ -135,6 +139,17 @@ footer{margin-top:18px}
 <details id="admin" hidden>
   <summary>Настройки бесплатной рулетки</summary>
   <form id="oddsForm"><p class="muted">Вес влияет на вероятность среди призов, которые есть на складе.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
+  <form id="prizeForm">
+    <fieldset id="prizeFields" disabled>
+      <legend>Названия и фото призов</legend>
+      <label>Приз <select id="editPrize" required></select></label>
+      <label>Название <input id="prizeName" maxlength="100" required></label>
+      <img id="prizePreview" alt="Текущее фото приза">
+      <label>Новое фото <input id="prizePhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <button type="submit">Сохранить приз</button>
+    </fieldset>
+    <p id="prizeStatus" role="status"></p>
+  </form>
   <form id="stockForm">
     <label>Приз <select id="stockPrize"></select></label>
     <label>Данные аккаунтов, по одному на строку <textarea id="stockLines" required></textarea></label>
@@ -151,6 +166,7 @@ const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
 
 let prizes = [], stock = [], nextAt = null, spinning = false, available = false;
+let prizeSettings = [];
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const landingIndex = 20;
 const artwork = { 1: 2, 2: 3, 3: 4, 4: 7, 5: 6 };
@@ -181,22 +197,31 @@ function showPrizes(values) {
   }));
 }
 
-function makeSlide(prize) {
-  const tile = document.createElement("div");
-  tile.className = "reel-slide";
+function prizeArtwork(prize) {
   const builtIn = "/assets/fortnite-" + (prize.imageIndex + 1) + ".jpg";
   const custom = typeof prize.image === "string" && prize.image !== builtIn &&
     (/^\/(?!\/)/.test(prize.image) || /^https:\/\//i.test(prize.image));
-  const artIndex = artwork[prize.imageIndex];
+  return {
+    src: custom ? prize.image : "/assets/fortnite-" + (artwork[prize.imageIndex] || 7) + ".jpg",
+    custom
+  };
+}
+
+function makeSlide(prize) {
+  const tile = document.createElement("div");
+  tile.className = "reel-slide";
+  const { src, custom } = prizeArtwork(prize);
   const image = document.createElement("img");
-  image.src = custom ? prize.image : "/assets/fortnite-" + (artIndex || 7) + ".jpg";
+  image.src = src;
   image.alt = "";
   image.decoding = "async";
   tile.appendChild(image);
-  if (!custom && !artIndex) {
-    tile.classList.add("with-caption");
+  const plainArt = !custom && !artwork[prize.imageIndex];
+  if (plainArt || custom || prize.customName) {
+    if (plainArt) tile.classList.add("with-caption");
     const caption = document.createElement("div");
     caption.className = "reel-caption";
+    if (!plainArt) caption.classList.add("reel-caption-overlay");
     caption.textContent = prize.name;
     const description = document.createElement("small");
     description.textContent = prize.desc || "";
@@ -406,6 +431,64 @@ async function changeStock(body) {
     $("adminStatus").textContent = error.message;
   }
 }
+
+function renderPrizeEditor() {
+  const prize = prizeSettings.find(item => item.imageIndex === Number($("editPrize").value));
+  if (!prize) return;
+  $("prizeName").value = prize.name;
+  $("prizePreview").src = prizeArtwork(prize).src;
+  $("prizePhoto").value = "";
+}
+
+function showPrizeSettings(values) {
+  const previous = $("editPrize").value;
+  prizeSettings = values;
+  $("editPrize").replaceChildren(...values.map(prize => new Option(prize.name, prize.imageIndex)));
+  if (previous) $("editPrize").value = previous;
+  renderPrizeEditor();
+}
+
+$("editPrize").onchange = () => {
+  $("prizeStatus").textContent = "";
+  renderPrizeEditor();
+};
+
+$("prizeForm").onsubmit = async event => {
+  event.preventDefault();
+  const status = $("prizeStatus");
+  const fields = $("prizeFields");
+  const file = $("prizePhoto").files[0];
+  const body = { index: Number($("editPrize").value), name: $("prizeName").value };
+  fields.disabled = true;
+  status.textContent = "Сохраняем приз…";
+  try {
+    if (file) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3 * 1024 * 1024) {
+        throw new Error("Выберите фото JPG, PNG или WEBP размером до 3 МБ.");
+      }
+      body.imageData = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Не удалось прочитать фото."));
+        reader.readAsDataURL(file);
+      });
+    }
+    const { prizes: values } = await api("/api/admin/roulette-prizes", body);
+    showPrizeSettings(values);
+    const names = new Map(values.map(prize => [prize.imageIndex, prize.name]));
+    for (const label of $("chances").querySelectorAll("[data-prize]")) {
+      label.textContent = names.get(Number(label.dataset.prize));
+    }
+    showStock(stock.map(prize => ({ ...prize, name: names.get(prize.imageIndex) })));
+    await load();
+    status.textContent = "Приз сохранён.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    fields.disabled = false;
+  }
+};
+
 $("admin").addEventListener("toggle", async () => {
   $("adminButton").setAttribute("aria-expanded", String($("admin").open));
   if (!$("admin").open) return;
@@ -413,11 +496,18 @@ $("admin").addEventListener("toggle", async () => {
     const { prizes: values } = await api("/api/admin/chances");
     $("chances").replaceChildren(...values.map(prize => {
       const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.dataset.prize = prize.imageIndex;
+      name.textContent = prize.name;
       const field = document.createElement("input");
       Object.assign(field, { type: "number", min: 0, max: 100, step: .01, required: true, value: prize.weight });
-      label.append(prize.name + " ", field);
+      label.append(name, field);
       return label;
     }));
+    if ($("prizeFields").disabled && !prizeSettings.length) {
+      showPrizeSettings(values);
+      $("prizeFields").disabled = false;
+    }
     const response = await api("/api/admin/roulette-stock");
     showStock(response.prizes);
   } catch (error) {
