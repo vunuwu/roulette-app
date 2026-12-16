@@ -1614,7 +1614,9 @@ function serveStatic(req, res) {
 
   const file = path.resolve(root, "." + rel);
   const ext = path.extname(file).toLowerCase();
-  const contentType = p === "/assets/legal-links.js" ? "text/javascript; charset=utf-8" : MIME[ext];
+  const contentType = ["/assets/legal-links.js", "/assets/telegram-fullscreen.js"].includes(p)
+    ? "text/javascript; charset=utf-8"
+    : MIME[ext];
 
   if (!file.startsWith(root + path.sep) || !contentType) {
     console.warn("static: заблокирован путь", JSON.stringify(req.url.slice(0, 120)));
