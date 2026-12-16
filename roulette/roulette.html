@@ -73,8 +73,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 #result,#login,details{margin-top:13px;padding:14px 16px}
 #result h2{font-size:19px;margin:0 0 4px}
 #result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
-.navigation{margin-top:18px}
+.navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
 .navigation a{display:grid;place-items:center;padding:8px;font-size:13px;font-weight:700;text-align:center}
+.navigation button{padding:8px;font-size:13px}
+.navigation #adminButton{grid-column:1/-1}
 summary{cursor:pointer;font-weight:700}
 .prizes{list-style:none;padding:0;margin:12px 0 0}
 .prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:13px}
@@ -120,8 +122,15 @@ footer{margin-top:18px}
     </form>
   </div>
 <nav class="navigation" aria-label="Разделы рулетки">
-  <a href="/shop.html#purchaseArchive">🎒 Мои призы</a>
+  <a href="/shop.html#purchaseArchive">🎒 Инвентарь</a>
+  <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">📜 История прокруток</button>
+  <button id="adminButton" type="button" aria-controls="admin" aria-expanded="false" hidden>🛠 Админ-меню</button>
 </nav>
+<section id="history" hidden aria-labelledby="historyHeading">
+  <h2 id="historyHeading">Мои бесплатные прокрутки</h2>
+  <p id="historyStatus" class="muted" role="status"></p>
+  <ul class="prizes" id="historyItems"></ul>
+</section>
 <details id="odds" hidden><summary>Призы и вероятности</summary><ul class="prizes" id="prizes"></ul></details>
 <details id="admin" hidden>
   <summary>Настройки бесплатной рулетки</summary>
@@ -254,7 +263,8 @@ async function load() {
   try {
     const state = await api("/api/free-status");
     $("login").hidden = true;
-    $("admin").hidden = !state.canManage;
+    $("adminButton").hidden = !state.canManage;
+    if (!state.canManage) $("admin").hidden = true;
     showPrizes(state.prizes);
     showTiles(state.result);
     available = state.available;
@@ -300,6 +310,40 @@ $("spin").onclick = async () => {
       $("status").textContent = error.message;
     }
   }
+};
+
+$("historyButton").onclick = async () => {
+  const panel = $("history");
+  panel.hidden = !panel.hidden;
+  $("historyButton").setAttribute("aria-expanded", String(!panel.hidden));
+  if (panel.hidden) return;
+  const status = $("historyStatus");
+  const list = $("historyItems");
+  status.textContent = "Загружаем историю…";
+  list.replaceChildren();
+  try {
+    const { items } = await api("/api/inventory");
+    const entries = items.filter(item => item.type === "free");
+    status.textContent = entries.length ? "" : "Бесплатных прокруток пока нет.";
+    for (const entry of entries) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = entry.prize;
+      const date = document.createElement("time");
+      date.textContent = new Date(entry.t).toLocaleString("ru-RU");
+      row.append(name, date);
+      list.appendChild(row);
+    }
+  } catch (error) {
+    status.textContent = error.message || "Не удалось загрузить историю.";
+  }
+};
+
+$("adminButton").onclick = () => {
+  const panel = $("admin");
+  panel.hidden = false;
+  panel.open = !panel.open;
+  if (panel.open) panel.scrollIntoView({ block: "start" });
 };
 
 $("loginStart").onclick = async event => {
@@ -363,6 +407,7 @@ async function changeStock(body) {
   }
 }
 $("admin").addEventListener("toggle", async () => {
+  $("adminButton").setAttribute("aria-expanded", String($("admin").open));
   if (!$("admin").open) return;
   try {
     const { prizes: values } = await api("/api/admin/chances");
