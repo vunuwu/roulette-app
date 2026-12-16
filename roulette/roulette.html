@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Бесплатная рулетка · HonestiStore</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
 <style>
 :root{
   color-scheme:dark;--ink:#f5fafb;--mute:#a8bdc7;--line:rgba(214,245,242,.14);
@@ -136,7 +136,7 @@ footer{margin-top:18px}
 </details>
 <footer data-legal-footer></footer>
 </main>
-<script src="/assets/telegram-fullscreen.js"></script>
+<script src="/assets/telegram-fullscreen.js?v=2"></script>
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
@@ -396,49 +396,11 @@ $("stockForm").onsubmit = event => {
   changeStock({ index: Number($("stockPrize").value), lines: $("stockLines").value });
 };
 
-function startSnow() {
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const canvas = $("snow");
-  const context = canvas.getContext("2d");
-  if (reduce.matches || !context) return;
-  let width, height, flakes;
-  function resize() {
-    width = innerWidth;
-    height = innerHeight;
-    const scale = Math.min(devicePixelRatio || 1, 2);
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    context.setTransform(scale, 0, 0, scale, 0, 0);
-    flakes = Array.from({ length: 32 }, () => ({
-      x: Math.random() * width, y: Math.random() * height,
-      size: .6 + Math.random() * 1.6, speed: 16 + Math.random() * 25
-    }));
-  }
-  let previous;
-  function draw(time) {
-    const elapsed = Math.min((time - (previous ?? time)) / 1000, .05);
-    previous = time;
-    context.clearRect(0, 0, width, height);
-    for (const flake of flakes) {
-      flake.y = (flake.y + flake.speed * elapsed) % height;
-      const x = flake.x + Math.sin(flake.y / 38) * 10;
-      context.fillStyle = "rgba(218,248,255,.72)";
-      context.beginPath();
-      context.arc(x, flake.y, flake.size, 0, Math.PI * 2);
-      context.fill();
-    }
-    if (!reduce.matches) requestAnimationFrame(draw);
-  }
-  resize();
-  addEventListener("resize", resize);
-  requestAnimationFrame(draw);
-}
-
 showTiles();
-startSnow();
 setInterval(updateTimer, 1000);
 load();
 </script>
+<script src="/assets/weather.js"></script>
 <script src="/assets/legal-links.js"></script>
 </body>
 </html>
