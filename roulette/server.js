@@ -135,6 +135,7 @@ function freePrizeOptions() {
     const settings = db.prizeConfig?.[index];
     return {
       name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
+      customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
       image: settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
       imageIndex: index,
@@ -2070,7 +2071,11 @@ const server =
           let roll = crypto.randomInt(totalWeight || prizes.length);
           const prize = prizes.find(p => (roll -= totalWeight ? Math.round(p.weight * 100) : 1) < 0);
           const { account } = prize;
-          const result = { t: now, type: "free", prize: prize.name, desc: prize.desc, imageIndex: prize.imageIndex, credential: account.credential };
+          const result = {
+            t: now, type: "free", prize: prize.name, desc: prize.desc,
+            imageIndex: prize.imageIndex, image: prize.image, customName: prize.customName,
+            credential: account.credential
+          };
           Object.assign(account, { status: "issued", userId: id, issuedAt: now });
           rememberProfile(u);
           const d = user(id);
@@ -2087,6 +2092,51 @@ const server =
           dirty = true;
           backupSoon();
           return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN });
+        }
+
+        if (req.method === "POST" && url === "/api/admin/roulette-prizes") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+
+          const { index, name, imageData } = (await readBody(req)) || {};
+          if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) {
+            return send(res, 400, { error: "Выберите приз." });
+          }
+          const title = typeof name === "string" ? name.trim() : "";
+          if (!title || title.length > 100 || title === "Пусто") {
+            return send(res, 400, { error: "Введите название до 100 символов. Название «Пусто» зарезервировано." });
+          }
+
+          let image;
+          if (imageData !== undefined) {
+            const match = typeof imageData === "string" &&
+              /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(imageData);
+            if (!match) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
+            const bytes = Buffer.from(match[2], "base64");
+            if (!bytes.length || bytes.length > 3 * 1024 * 1024) {
+              return send(res, 400, { error: "Фото должно быть не больше 3 МБ." });
+            }
+            try {
+              image = await uploadShopImage(bytes, `image/${match[1]}`);
+            } catch (error) {
+              console.error("Roulette prize image upload failed:", error.message);
+              return send(res, 502, { error: "Не удалось загрузить фото в Cloudinary. Проверьте настройки и попробуйте снова." });
+            }
+          }
+
+          const previous = db.prizeConfig;
+          const settings = { ...previous?.[index], name: title };
+          if (image) settings.image = image;
+          db.prizeConfig = { ...previous, [index]: settings };
+          if (!flushSave()) {
+            db.prizeConfig = previous;
+            return send(res, 500, { error: "Не удалось сохранить приз." });
+          }
+          dirty = true;
+          backupSoon();
+          return send(res, 200, { prizes: freePrizeOptions() });
         }
 
         if (["/api/admin/chances", "/api/admin/roulette-stock"].includes(url) &&
