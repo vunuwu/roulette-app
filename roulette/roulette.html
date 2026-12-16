@@ -7,40 +7,108 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-*{box-sizing:border-box}html{color-scheme:dark}[hidden]{display:none!important}
-body{margin:0;color:#effcf5;background:radial-gradient(ellipse at 70% 0,#234d45 0,transparent 55%),#10262e;font:15px/1.5 Onest,system-ui,sans-serif;min-height:100vh}
-main{max-width:680px;margin:auto;padding:calc(20px + env(safe-area-inset-top,0px)) 16px 32px}
-.in-telegram main{padding-top:calc(max(64px,var(--telegram-top,0px)) + 14px)}
-nav{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-a{color:#c5f6df}nav a{padding:7px 12px;border:1px solid #476e63;border-radius:10px;text-decoration:none}
-.panel,details{background:#19363c;border:1px solid #3b6259;border-radius:20px;padding:clamp(14px,4vw,26px);margin-bottom:14px}
-h1{font-size:clamp(26px,7vw,40px);line-height:1.12;margin:0 0 8px}p{margin:8px 0}.muted{color:#b9d3cc}
-button,input,select,textarea{font:inherit}button{border:1px solid #6ba689;border-radius:12px;min-height:44px;padding:8px 13px;background:#28584b;color:#effcf5;cursor:pointer}
-button:disabled{opacity:.56;cursor:default}#spin{width:100%;margin-top:12px;font-weight:800;background:#b9edd1;color:#102b25}
-.track{position:relative;overflow:hidden;border-radius:16px;margin:16px 0 0;background:#10262e;min-height:110px}
-.track::before,.track::after{content:"";pointer-events:none;position:absolute;inset:0;z-index:1}
-.track::before{background:linear-gradient(90deg,#10262e,transparent 24%,transparent 76%,#10262e)}
-.track::after{left:calc(50% - 1px);right:auto;width:2px;background:#dcfcaa;box-shadow:0 0 14px #dcfcaa}
-#tiles{display:flex;position:relative;left:50%;gap:8px;width:max-content;padding:12px 0}
-.tile{width:112px;height:92px;flex:0 0 112px;display:grid;place-content:end center;border:1px solid #527970;border-radius:10px;overflow:hidden;background:#254a45 center/cover;color:white;text-align:center;font-size:12px;font-weight:700}
-.tile span{padding:3px 5px;background:#10262eee;border-radius:5px}
-#status{min-height:1.5em;text-align:center}#result{white-space:pre-wrap;overflow-wrap:anywhere}#result h2{font-size:19px;margin:12px 0 4px}#result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
-summary{cursor:pointer;font-weight:700}.prizes{list-style:none;padding:0;margin:12px 0 0}.prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #3b6259;padding:8px 0}
-label{display:block;margin:8px 0}input,select,textarea{max-width:100%;border:1px solid #54766d;border-radius:9px;padding:7px 9px;color:#effcf5;background:#10262e}
-textarea{display:block;width:100%;min-height:90px}#chances label{display:flex;align-items:center;justify-content:space-between;gap:12px}#chances input{width:105px}
+:root{
+  color-scheme:dark;--ink:#f5fafb;--mute:#a8bdc7;--line:rgba(214,245,242,.14);
+  --safe-top:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px));
+  --safe-right:max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px));
+  --safe-bottom:max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px));
+  --safe-left:max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px))
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+  margin:0;min-height:100vh;color:var(--ink);font:15px/1.5 Onest,system-ui,sans-serif;
+  background:radial-gradient(ellipse at 8% 3%,rgba(80,155,137,.23),transparent 32%),
+    radial-gradient(ellipse at 95% 23%,rgba(61,111,150,.25),transparent 35%),
+    radial-gradient(ellipse at 55% 100%,rgba(54,104,91,.16),transparent 40%),#07151f;
+  background-attachment:fixed
+}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.38}
+main{position:relative;max-width:460px;margin:auto;padding:calc(28px + var(--safe-top)) calc(18px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(18px + var(--safe-left))}
+.in-telegram main{padding-top:calc(14px + max(64px,var(--safe-top)))}
+a{color:#c5f6df}p{margin:8px 0}.muted,.sub{color:var(--mute)}
+h1{text-align:center;margin:0 0 8px;font-size:clamp(30px,8vw,42px);line-height:1.12;font-weight:800;letter-spacing:-.06em}
+h1 span{color:#c0f2da}
+.sub{text-align:center;color:#b5cbd0;font-size:13px;margin:0 auto 20px}
+.holiday-lights{position:relative;display:flex;justify-content:space-around;gap:8px;max-width:340px;min-height:17px;margin:0 auto 17px;padding:0 14px 8px;opacity:.7;pointer-events:none}
+.holiday-lights:before{content:"";position:absolute;inset:0 0 auto;height:10px;border-top:1px solid rgba(195,234,228,.5);border-radius:50%;opacity:.5}
+.holiday-lights span{position:relative;flex:0 0 6px;height:9px;margin-top:2px;border-radius:45% 45% 50% 50%;background:radial-gradient(circle at 35% 25%,#fff9dc,#f3c778 52%,#b66d43);box-shadow:0 0 7px rgba(255,219,145,.7),0 0 17px rgba(255,204,115,.25);animation:holiday-glow 3.8s ease-in-out infinite alternate}
+.holiday-lights span:before{content:"";position:absolute;left:1px;top:-3px;width:4px;height:3px;border-radius:1px;background:#9db8b0}
+.holiday-lights span:nth-child(3n+2){background:radial-gradient(circle at 35% 25%,#f0ffff,#93e5e4 55%,#3d9ea9);box-shadow:0 0 8px rgba(151,243,234,.65);animation-delay:-1.3s}
+.holiday-lights span:nth-child(3n){background:radial-gradient(circle at 35% 25%,#fff7ef,#efb3a7 55%,#b96f75);box-shadow:0 0 8px rgba(255,187,174,.6);animation-delay:-2.6s}
+@keyframes holiday-glow{from{opacity:.55;filter:brightness(.8)}to{opacity:1;filter:brightness(1.2)}}
+.shortcut{display:flex;align-items:center;gap:12px;margin-bottom:10px;padding:11px 13px;border:1px solid rgba(220,245,226,.2);border-radius:16px;background:linear-gradient(120deg,rgba(206,239,211,.12),rgba(148,204,192,.05));color:#effff6;text-decoration:none}
+.shortcut-icon{display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:12px;background:rgba(226,225,171,.12);font-size:18px}
+.shortcut-copy{flex:1;min-width:0}
+.shortcut-copy strong,.shortcut-copy small{display:block}
+.shortcut-copy strong{font-size:14px;line-height:1.35}
+.shortcut-copy small{color:#bcd6cb;font-size:11px;margin-top:3px}
+.shortcut-arrow{color:#cfe8d7;font-size:19px}
+.reel-wrap{position:relative;max-width:340px;margin:22px auto 25px;padding:7px;border:1px solid rgba(223,255,246,.2);border-radius:24px;background:linear-gradient(135deg,rgba(214,255,240,.17),rgba(135,205,200,.05));box-shadow:0 20px 55px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px)}
+.reel-frame{position:relative;aspect-ratio:1.38/1;overflow:hidden;border:2px solid rgba(227,255,248,.2);border-radius:16px;background:#142b37}
+.reel-strip{position:absolute;inset:0;display:flex;flex-direction:column;will-change:transform}
+.reel-slide{position:relative;flex:0 0 100%;overflow:hidden;text-align:center;border-bottom:1px solid rgba(255,255,255,.14)}
+.reel-slide img{display:block;width:100%;height:100%;object-fit:cover}
+.reel-slide.with-caption{background:radial-gradient(ellipse at top,#284f70,#152d3f);display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.reel-slide.with-caption img{position:absolute;inset:0;height:56%;object-position:top;mask-image:linear-gradient(black 56%,transparent)}
+.reel-caption{position:relative;padding:8px 14px 12%;font-size:clamp(16px,5vw,27px);font-weight:800;line-height:1.14;text-shadow:0 2px 8px #08152b}
+.reel-caption small{display:block;margin-top:5px;font-size:clamp(10px,2.8vw,13px);font-weight:700;color:#d0e9f9}
+.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(6,20,25,.12),transparent 25%,transparent 75%,rgba(6,20,25,.3))}
+.pointer{position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:0;height:0;border-block:12px solid transparent;border-right:18px solid #f0d9a4;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
+.spin-actions,details,#result{border:1px solid rgba(224,255,247,.16);border-radius:23px;background:linear-gradient(145deg,rgba(203,255,238,.1),rgba(172,222,228,.04));box-shadow:0 16px 40px rgba(0,0,0,.13),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px)}
+.spin-actions{padding:19px}
+.spin-actions h2{font-size:17px;letter-spacing:-.03em;margin:0 0 4px}
+.spin-actions p{margin:0 0 12px;font-size:13px}
+button,input,select,textarea{font:inherit}
+button,.navigation a{min-height:48px;border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);text-decoration:none}
+button{padding:9px 14px;font-weight:700;cursor:pointer;transition:transform .2s ease,filter .2s ease}
+button:not(:disabled):hover{filter:brightness(1.12)}
+button:not(:disabled):active{transform:scale(.98)}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
+#spin{width:100%;min-height:52px;font-size:15px;background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border-color:rgba(209,255,234,.32)}
+#status{display:table;margin:12px auto 0;padding:6px 12px;text-align:center;font-size:12px;border:1px solid rgba(225,255,246,.15);border-radius:30px;background:rgba(190,245,224,.07)}
+#status:empty,#result:empty{display:none}
+#refreshStock{display:block;margin:8px auto 0}
+#result,#login,details{margin-top:13px;padding:14px 16px}
+#result h2{font-size:19px;margin:0 0 4px}
+#result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.navigation{margin-top:18px}
+.navigation a{display:grid;place-items:center;padding:8px;font-size:13px;font-weight:700;text-align:center}
+summary{cursor:pointer;font-weight:700}
+.prizes{list-style:none;padding:0;margin:12px 0 0}
+.prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+.prizes strong{flex:none;font-variant-numeric:tabular-nums}
+label{display:block;margin:8px 0}
+input,select,textarea{max-width:100%;border:1px solid rgba(211,245,236,.16);border-radius:12px;padding:7px 9px;color:var(--ink);background:#0d222b}
+textarea{display:block;width:100%;min-height:90px}
+#chances label{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#chances input{width:105px}
+#stockForm{margin-top:14px;border-top:1px solid var(--line);padding-top:9px}
 footer{margin-top:18px}
+@media(max-width:360px){main{padding-inline:calc(13px + var(--safe-left)) calc(13px + var(--safe-right))}}
+@media(prefers-reduced-motion:reduce){.holiday-lights span,button{animation:none;transition:none}}
 </style>
 </head>
 <body>
+<canvas id="snow" aria-hidden="true"></canvas>
 <main>
-<nav aria-label="Навигация"><a href="/shop.html">← Магазин</a><a href="/shop.html#purchaseArchive">Мои призы</a></nav>
-<section class="panel">
-  <h1>Бесплатная рулетка</h1>
-  <p class="muted">Одна бесплатная попытка каждые 24 часа. Каждая попытка приносит приз из доступных на складе.</p>
-  <div class="track" aria-hidden="true"><div id="tiles"></div></div>
-  <button id="spin" type="button" disabled>Прокрутить бесплатно</button>
-  <p id="status" class="muted" role="status"></p>
-  <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
+  <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+  <h1>Рулетка <span>honestiTG</span></h1>
+  <p class="sub">Гарантированный приз из наличия</p>
+  <a class="shortcut" href="/reviews?from=roulette"><span class="shortcut-icon" aria-hidden="true">⭐</span><span class="shortcut-copy"><strong>Отзывы покупателей</strong><small>Оценки и впечатления о покупках</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
+  <a class="shortcut" href="/shop.html"><span class="shortcut-icon" aria-hidden="true">🛍️</span><span class="shortcut-copy"><strong>Выбрать аккаунт</strong><small>Каталог аккаунтов Fortnite</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
+  <div class="reel-wrap" aria-hidden="true">
+    <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
+    <div class="pointer"></div>
+  </div>
+  <section class="spin-actions">
+    <h2>Бесплатная рулетка</h2>
+    <p class="muted">Одна попытка в сутки. Покупка в магазине не нужна.</p>
+    <button id="spin" type="button" disabled>🎁 Бесплатная прокрутка</button>
+    <p id="status" class="muted" role="status"></p>
+    <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
+  </section>
   <div id="result" aria-live="polite"></div>
   <div id="login" hidden>
     <p><a href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a></p>
@@ -51,7 +119,9 @@ footer{margin-top:18px}
       <button type="submit">Войти</button>
     </form>
   </div>
-</section>
+<nav class="navigation" aria-label="Разделы рулетки">
+  <a href="/shop.html#purchaseArchive">🎒 Мои призы</a>
+</nav>
 <details id="odds" hidden><summary>Призы и вероятности</summary><ul class="prizes" id="prizes"></ul></details>
 <details id="admin" hidden>
   <summary>Настройки бесплатной рулетки</summary>
@@ -66,20 +136,16 @@ footer{margin-top:18px}
 </details>
 <footer data-legal-footer></footer>
 </main>
+<script src="/assets/telegram-fullscreen.js"></script>
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
-tg?.ready();
-tg?.expand();
-if (tg?.initData) {
-  document.documentElement.classList.add("in-telegram");
-  document.documentElement.style.setProperty("--telegram-top", (tg.contentSafeAreaInset?.top || 0) + "px");
-}
 
 let prizes = [], stock = [], nextAt = null, spinning = false, available = false;
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
-const centerOffset = 56;
-const tileStep = 120;
+const landingIndex = 20;
+const artwork = { 1: 2, 2: 3, 3: 4, 4: 7, 5: 6 };
+const reelPreview = { imageIndex: 2, name: "10–20 скинов", desc: "без доступа к почте" };
 
 async function api(path, body) {
   const response = await fetch(path, {
@@ -106,27 +172,47 @@ function showPrizes(values) {
   }));
 }
 
-function showTiles(result) {
-  const winningTile = result && (prizes.find(prize => prize.imageIndex === result.imageIndex) || {
-    name: result.prize,
-    imageIndex: result.imageIndex,
-    image: "/assets/fortnite-" + (result.imageIndex + 1) + ".jpg"
-  });
-  const options = prizes.length ? prizes : winningTile ? [winningTile] : [];
-  const tiles = options.length ? Array.from({ length: 24 }, (_, index) => options[index % options.length]) : [];
-  if (winningTile) tiles[20] = winningTile;
-  $("tiles").replaceChildren(...tiles.map(prize => {
-    const tile = document.createElement("div");
-    tile.className = "tile";
-    if (prize.imageIndex) {
-      const image = new URL(prize.image, location.origin);
-      if (image.origin === location.origin) tile.style.backgroundImage = 'url("' + encodeURI(image.href) + '")';
-    }
-    const text = document.createElement("span");
-    text.textContent = prize.name;
-    tile.appendChild(text);
-    return tile;
-  }));
+function makeSlide(prize) {
+  const tile = document.createElement("div");
+  tile.className = "reel-slide";
+  const builtIn = "/assets/fortnite-" + (prize.imageIndex + 1) + ".jpg";
+  const custom = typeof prize.image === "string" && prize.image !== builtIn &&
+    (/^\/(?!\/)/.test(prize.image) || /^https:\/\//i.test(prize.image));
+  const artIndex = artwork[prize.imageIndex];
+  const image = document.createElement("img");
+  image.src = custom ? prize.image : "/assets/fortnite-" + (artIndex || 7) + ".jpg";
+  image.alt = "";
+  image.decoding = "async";
+  tile.appendChild(image);
+  if (!custom && !artIndex) {
+    tile.classList.add("with-caption");
+    const caption = document.createElement("div");
+    caption.className = "reel-caption";
+    caption.textContent = prize.name;
+    const description = document.createElement("small");
+    description.textContent = prize.desc || "";
+    caption.appendChild(description);
+    tile.appendChild(caption);
+  }
+  return tile;
+}
+
+function reelPosition(index) {
+  return "translateY(-" + index * 100 + "%)";
+}
+
+function showTiles(result, animate = false) {
+  const winner = result && { ...prizes.find(prize => prize.imageIndex === result.imageIndex), ...result, name: result.prize };
+  const first = prizes[0] || reelPreview;
+  const options = prizes.length ? prizes : [winner || first];
+  const slides = animate
+    ? Array.from({ length: landingIndex }, (_, index) => options[index % options.length])
+    : [];
+  slides.push(winner || first);
+  const strip = $("tiles");
+  strip.replaceChildren(...slides.map(makeSlide));
+  strip.style.transform = reelPosition(0);
+  return strip;
 }
 
 function showResult(result) {
@@ -172,7 +258,6 @@ async function load() {
     showPrizes(state.prizes);
     showTiles(state.result);
     available = state.available;
-    $("tiles").style.transform = "translateX(-" + (state.result ? tileStep * 20 + centerOffset : tileStep * 3 + centerOffset) + "px)";
     showResult(state.result);
     nextAt = Date.now() + state.leftMs;
     updateTimer();
@@ -190,15 +275,20 @@ $("spin").onclick = async () => {
   try {
     const { result, leftMs } = await api("/api/free-spin", {});
     nextAt = Date.now() + leftMs;
-    showTiles(result);
-    const end = "translateX(-" + (tileStep * 20 + centerOffset) + "px)";
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && $("tiles").animate) {
-      await $("tiles").animate([
-        { transform: "translateX(-" + (tileStep * 3 + centerOffset) + "px)" },
-        { transform: end }
-      ], { duration: 2100, easing: "cubic-bezier(.18,.75,.24,1)" }).finished;
+    const strip = showTiles(result, true);
+    const end = reelPosition(landingIndex);
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!reducedMotion && strip.animate) {
+      const animation = strip.animate(
+        [{ transform: reelPosition(0) }, { transform: end }],
+        { duration: 3200, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
+      );
+      await animation.finished;
+      strip.style.transform = end;
+      animation.cancel();
+    } else {
+      strip.style.transform = end;
     }
-    $("tiles").style.transform = end;
     showResult(result);
     spinning = false;
     updateTimer();
@@ -306,6 +396,46 @@ $("stockForm").onsubmit = event => {
   changeStock({ index: Number($("stockPrize").value), lines: $("stockLines").value });
 };
 
+function startSnow() {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const canvas = $("snow");
+  const context = canvas.getContext("2d");
+  if (reduce.matches || !context) return;
+  let width, height, flakes;
+  function resize() {
+    width = innerWidth;
+    height = innerHeight;
+    const scale = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    context.setTransform(scale, 0, 0, scale, 0, 0);
+    flakes = Array.from({ length: 32 }, () => ({
+      x: Math.random() * width, y: Math.random() * height,
+      size: .6 + Math.random() * 1.6, speed: 16 + Math.random() * 25
+    }));
+  }
+  let previous;
+  function draw(time) {
+    const elapsed = Math.min((time - (previous ?? time)) / 1000, .05);
+    previous = time;
+    context.clearRect(0, 0, width, height);
+    for (const flake of flakes) {
+      flake.y = (flake.y + flake.speed * elapsed) % height;
+      const x = flake.x + Math.sin(flake.y / 38) * 10;
+      context.fillStyle = "rgba(218,248,255,.72)";
+      context.beginPath();
+      context.arc(x, flake.y, flake.size, 0, Math.PI * 2);
+      context.fill();
+    }
+    if (!reduce.matches) requestAnimationFrame(draw);
+  }
+  resize();
+  addEventListener("resize", resize);
+  requestAnimationFrame(draw);
+}
+
+showTiles();
+startSnow();
 setInterval(updateTimer, 1000);
 load();
 </script>
