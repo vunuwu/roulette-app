@@ -86,8 +86,8 @@ input{margin-bottom:16px;padding:13px 15px;border:1px solid rgba(211,245,236,.16
   <div class="pagebar"><button id="prev" type="button">←</button><span id="pageinfo">1 / 1</span><button id="next" type="button">→</button></div>
   <div class="msg" id="msg"></div>
 </main>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="/assets/telegram-fullscreen.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
+<script src="/assets/telegram-fullscreen.js?v=2"></script>
 <script>
 var API="https://fortnite-api.com/v2/cosmetics/br?language=ru";
 var TYPES=[["outfit","Скины"],["backpack","Рюкзаки"],["pickaxe","Кирки"],["glider","Дельтапланы"],["emote","Эмоции и эмодзи"],["wrap","Обёртки"],["contrail","Следы"],["loadingscreen","Загрузка"],["music","Музыка"],["spray","Спреи"],["toy","Игрушки"],["exclusive","Все эксклюзивы"]];
@@ -146,27 +146,6 @@ function render(){
   document.getElementById("msg").textContent=(!items.length&&(by[cur]||[]).length)?"Ничего не найдено. Проверьте написание.":NOTE;
 }
 </script>
-<script>
-(function(){
-  var c=document.getElementById("snow");
-  if(!c||matchMedia("(prefers-reduced-motion:reduce)").matches)return;
-  var x=c.getContext("2d"),d=Math.min(devicePixelRatio||1,2),f=[],w,h;
-  function rs(){w=innerWidth;h=innerHeight;c.width=w*d;c.height=h*d;x.setTransform(d,0,0,d,0,0)}
-  rs();addEventListener("resize",rs);
-  for(var i=0;i<45;i++)f.push({x:Math.random()*w,y:Math.random()*h,r:Math.random()*2.2+.6,s:Math.random()*.6+.25,p:Math.random()*6.28});
-  function t(){
-    var col=getComputedStyle(document.documentElement).getPropertyValue("--flake").trim()||"235,245,255";
-    x.clearRect(0,0,w,h);
-    f.forEach(function(a){
-      a.y+=a.s;a.p+=.012;a.x+=Math.sin(a.p)*.35;
-      if(a.y>h+4){a.y=-4;a.x=Math.random()*w}
-      x.beginPath();x.arc(a.x,a.y,a.r,0,6.283);
-      x.fillStyle="rgba("+col+","+(.3+a.r*.16)+")";x.fill();
-    });
-    requestAnimationFrame(t);
-  }
-  t();
-})();
-</script>
+<script src="/assets/weather.js"></script>
 <script src="/assets/legal-links.js"></script></body>
 </html>
