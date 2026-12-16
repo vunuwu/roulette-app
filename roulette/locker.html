@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#e8f2fc;--bgimg:radial-gradient(ellipse at 50% 0%,#ffffff 0%,#dcebf9 45%,#e8f2fc 80%);--panel:#fff;--ink:#0f2540;--mute:#5a7692;--line:#c9dcee;--accent:#2467b0;--on:#fff;--flake:90,150,210;--glow:rgba(36,103,176,.16);
-box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+box-sizing:border-box;padding-top:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px));padding-bottom:max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px))}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1424;--bgimg:radial-gradient(ellipse at 50% 0%,#24507f 0%,#12294a 40%,#0a1424 78%);--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.22);--accent:#7cc4ff;--on:#0a1424;--flake:235,245,255;--glow:rgba(91,170,235,.28)}}
 :root[data-theme="dark"]{--bg:#0a1424;--bgimg:radial-gradient(ellipse at 50% 0%,#24507f 0%,#12294a 40%,#0a1424 78%);--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.22);--accent:#7cc4ff;--on:#0a1424;--flake:235,245,255;--glow:rgba(91,170,235,.28)}
 *{box-sizing:border-box}
@@ -70,6 +70,7 @@ input{margin-bottom:16px;padding:13px 15px;border:1px solid rgba(211,245,236,.16
 @media(max-width:520px){main{padding:12px 12px 28px}header{padding:18px;border-radius:20px}.grid,.grid.few,.grid.mid,.grid.big{grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:12px 8px}.card span,.grid.few .card span,.grid.mid .card span,.grid.big .card span{font-size:10px;line-height:13px;min-height:26px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 
+.in-telegram main{padding-left:calc(4px + max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px)));padding-right:calc(4px + max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)))}
 </style>
 </head>
 <body>
@@ -85,6 +86,8 @@ input{margin-bottom:16px;padding:13px 15px;border:1px solid rgba(211,245,236,.16
   <div class="pagebar"><button id="prev" type="button">←</button><span id="pageinfo">1 / 1</span><button id="next" type="button">→</button></div>
   <div class="msg" id="msg"></div>
 </main>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="/assets/telegram-fullscreen.js"></script>
 <script>
 var API="https://fortnite-api.com/v2/cosmetics/br?language=ru";
 var TYPES=[["outfit","Скины"],["backpack","Рюкзаки"],["pickaxe","Кирки"],["glider","Дельтапланы"],["emote","Эмоции и эмодзи"],["wrap","Обёртки"],["contrail","Следы"],["loadingscreen","Загрузка"],["music","Музыка"],["spray","Спреи"],["toy","Игрушки"],["exclusive","Все эксклюзивы"]];
