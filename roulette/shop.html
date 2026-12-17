@@ -293,7 +293,6 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 @media(max-width:520px){.products .card:after{top:9px;right:7px;font-size:13px}}
 .review-link{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:13px 14px;border:1px solid rgba(220,245,226,.2);border-radius:16px;background:linear-gradient(120deg,rgba(206,239,211,.12),rgba(148,204,192,.05));color:#effff6;text-decoration:none;box-sizing:border-box}.review-link-icon{display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:12px;background:rgba(243,222,167,.12);font-size:20px}.review-link-copy{flex:1;min-width:0}.review-link-copy strong,.review-link-copy small{display:block}.review-link-copy strong{font-size:14px}.review-link-copy small{margin-top:4px;color:#bcd6cb;font-size:11px}.review-link-arrow{font-size:20px;color:#cfe8d7}
 
-#purchaseArchive a{color:#c5f6df}
 #archiveItems pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 #storeSettings fieldset{border:0;margin:0;padding:0;min-width:0}
 #promoProducts input,#promoAll{width:auto;margin-right:6px}
@@ -337,10 +336,8 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 <p class="filter-note">Выбранные эмоции должны быть на одном аккаунте. Поиск работает для товаров с привязанным шкафчиком. При выборе характеристики товары без этих данных не показываются.</p><p id="filterError" class="filter-error" role="status"></p><button type="button" id="filterReset">Сбросить фильтры</button></details>
 <div class="filter-results"><span id="filterCount" aria-live="polite"></span><div id="activeFilters" class="active-filters" aria-label="Активные фильтры"></div></div><div id="products" class="products"><div class="empty">Загружаем каталог…</div></div>
 <details class="admin" id="purchaseArchive" hidden>
-  <summary>Архив оплат и призов</summary>
-  <p id="archiveBalance" role="status"></p>
+  <summary>Полученные призы</summary>
   <div id="archiveItems"></div>
-  <p>По старым оплатам и выдаче призов <a href="https://t.me/honestitg">напишите менеджеру</a>.</p>
 </details>
 <footer class="shop-footer">
   <nav data-legal-nav aria-label="Информация о магазине">
@@ -791,18 +788,15 @@ async function loadPromos() {
 async function loadPurchaseArchive() {
   if (!tg?.initData && location.hash !== "#purchaseArchive") return;
   try {
-    const { items, paidCredits } = await getJson("/api/inventory");
+    const { items } = await getJson("/api/inventory");
     const openArchive = location.hash === "#purchaseArchive";
-    if (!items.length && !paidCredits && !openArchive) return;
+    if (!items.length && !openArchive) return;
     $("purchaseArchive").hidden = false;
     if (openArchive) {
       $("purchaseArchive").open = true;
       $("purchaseArchive").scrollIntoView();
     }
     if (!items.length) $("archiveItems").textContent = "Полученных призов пока нет.";
-    $("archiveBalance").textContent = paidCredits
-      ? "Неиспользованных оплаченных попыток: " + paidCredits + ". По ним можно обратиться к менеджеру."
-      : "";
     for (const item of items) {
       const row = document.createElement("article");
       const title = document.createElement("h3");
@@ -818,7 +812,7 @@ async function loadPurchaseArchive() {
       $("archiveItems").appendChild(row);
     }
   } catch (error) {
-    console.warn("Не удалось загрузить архив покупок", error.message);
+    console.warn("Не удалось загрузить призы", error.message);
   }
 }
 
@@ -851,7 +845,7 @@ $("archiveSearch").addEventListener("submit", async event => {
   try {
     const data = await getJson("/api/admin/user?q=" + encodeURIComponent($("archiveQuery").value.trim()));
     status.textContent = data.user
-      ? "Telegram ID " + data.user.userId + " · Неиспользованных оплаченных попыток: " + data.user.paidCredits
+      ? "Telegram ID " + data.user.userId
       : "Найдено несколько пользователей. Уточните Telegram ID.";
     for (const item of data.items || data.candidates) {
       const row = document.createElement("li");
