@@ -259,7 +259,6 @@ function clearRestoredHistoryConsents(data) {
 
 function normalizeDb(x) {
   if (!x.users || typeof x.users !== "object") x.users = {};
-  if (!Array.isArray(x.grants)) x.grants = [];
   if (!x.checkoutContacts || typeof x.checkoutContacts !== "object" || Array.isArray(x.checkoutContacts)) x.checkoutContacts = {};
   if (!x.managers || typeof x.managers !== "object" || Array.isArray(x.managers)) x.managers = {};
   if (!x.reviewInvites || typeof x.reviewInvites !== "object" || Array.isArray(x.reviewInvites)) x.reviewInvites = {};
@@ -276,11 +275,6 @@ function normalizeDb(x) {
   }
   if (!x.chances || typeof x.chances !== "object") x.chances = {};
   if (!validPrizeWeights(x.chances.free)) delete x.chances.free;
-  for (const type of ["paid", "gift"]) {
-    const v = x.chances[type];
-    if (!Array.isArray(v) || v.length !== FREE_PRIZES.length || v.some(n => !Number.isFinite(n) || n < 0 || n > 100 || Math.abs(Math.round(n * 100) - n * 100) > 1e-7) || Math.abs(v.reduce((a,b) => a+b,0)-100) > 0.000001) delete x.chances[type];
-  }
-  if (!Array.isArray(x.payLog)) x.payLog = [];
   if (!x.bot || typeof x.bot !== "object") x.bot = {};
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
   if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
@@ -361,16 +355,12 @@ function user(id) {
     db.users[id] = {
       firstSeen: Date.now(),
       lastFree: 0,
-      paidCredits: 0,
-      history: [],
-      payments: []
+      history: []
     };
   }
 
   const u = db.users[id];
-  if (!Array.isArray(u.payments)) u.payments = [];
   if (!Array.isArray(u.history)) u.history = [];
-  if (!Number.isFinite(u.paidCredits)) u.paidCredits = 0;
   return u;
 }
 
@@ -592,7 +582,7 @@ function adminHistory(params) {
 
   for (const [id, d] of Object.entries(db.users)) {
     for (const h of Array.isArray(d.history) ? d.history : []) {
-      if (!h) continue;
+      if (h?.type !== "free") continue;
       all.push({
         userId: id,
         name: d.name || "",
@@ -609,18 +599,11 @@ function adminHistory(params) {
 
   const stats = {
     total: all.length,
-    wins: all.filter(isWin).length,
-    paid: all.filter(s => s.type === "paid").length,
-    free: all.filter(s => s.type === "free").length,
-    gift: all.filter(s => s.type === "gift").length
+    wins: all.filter(isWin).length
   };
 
   const found = all
-    .filter(s =>
-      filter === "wins" ? isWin(s) :
-      ["paid", "free", "gift"].includes(filter) ? s.type === filter :
-      true
-    )
+    .filter(s => filter !== "wins" || isWin(s))
     .filter(s =>
       !query ||
       [s.userId, s.name, s.username].some(v => v.toLowerCase().includes(query))
@@ -682,7 +665,7 @@ function adminUser(params) {
   }
 
   const d = db.users[id];
-  const hist = (Array.isArray(d.history) ? d.history : []).filter(Boolean);
+  const hist = (Array.isArray(d.history) ? d.history : []).filter(h => h?.type === "free");
   const isWin = h => Boolean(h.prize && h.prize !== "Пусто");
 
   const prizes = {};
@@ -692,7 +675,6 @@ function adminUser(params) {
     .filter(h =>
       filter === "wins" ? isWin(h) :
       filter === "empty" ? !isWin(h) :
-      ["paid", "free", "gift"].includes(filter) ? h.type === filter :
       true
     )
     .sort((a, b) => b.t - a.t);
@@ -705,16 +687,11 @@ function adminUser(params) {
         name: d.name || "",
         username: d.username || "",
         firstSeen: d.firstSeen || 0,
-        lastSpin: hist.length ? Math.max(...hist.map(h => h.t || 0)) : 0,
-        bonusSpins: d.bonusSpins || 0,
-        paidCredits: d.paidCredits || 0
+        lastSpin: hist.length ? Math.max(...hist.map(h => h.t || 0)) : 0
       },
       stats: {
         total: hist.length,
-        wins: hist.filter(isWin).length,
-        paid: hist.filter(h => h.type === "paid").length,
-        free: hist.filter(h => h.type === "free").length,
-        gift: hist.filter(h => h.type === "gift").length
+        wins: hist.filter(isWin).length
       },
       prizes: Object.entries(prizes)
         .sort((a, b) => b[1] - a[1])
@@ -727,22 +704,10 @@ function adminUser(params) {
   };
 }
 
-// ---------- Журнал оплат ----------
-
-function logPayment(userId, chargeId, amount) {
-  if (!Array.isArray(db.payLog)) db.payLog = [];
-  db.payLog.push({
-    t: Date.now(),
-    userId: String(userId),
-    chargeId: chargeId || "",
-    amount: Number.isSafeInteger(Number(amount)) && Number(amount) > 0 ? Number(amount) : 0
-  });
-}
-
 // ---------- События основного бота (старты, проверки шкафчика и т.д.) ----------
 
 const BOT_EVENTS = new Set([
-  "start", "check", "check_ok", "check_fail", "shop", "roulette", "order"
+  "start", "check", "check_ok", "check_fail", "shop", "roulette"
 ]);
 
 function dayKey(t) {
@@ -780,15 +745,6 @@ function trackBotEvent(b) {
     if (kind === "check_ok") u.ok = (u.ok || 0) + 1;
   }
 
-  if (kind === "order") {
-    if (!Array.isArray(bot.orders)) bot.orders = [];
-    const charge = String(b.chargeId || "");
-    if (charge && bot.orders.some(o => o.chargeId === charge)) {
-      return { status: 200, body: { ok: true, duplicate: true } };
-    }
-    bot.orders.push({ t, userId: uid, chargeId: charge, amount: Number(b.amount) || 0 });
-  }
-
   save();
   return { status: 200, body: { ok: true } };
 }
@@ -808,17 +764,15 @@ function computeStats() {
   const users = Object.entries(db.users);
   const perUser = [];
   const prizeMap = {};
-  let paidUnused = 0, bonusOut = 0, withSpins = 0;
+  let withSpins = 0;
 
   for (const [id, d] of users) {
-    const hist = (Array.isArray(d.history) ? d.history : []).filter(Boolean);
-    paidUnused += d.paidCredits || 0;
-    bonusOut += d.bonusSpins || 0;
+    const hist = (Array.isArray(d.history) ? d.history : []).filter(h => h?.type === "free");
     if (hist.length) withSpins++;
 
     let wins = 0;
     for (const h of hist) {
-      spins.push({ id, t: h.t, type: h.type, prize: h.prize });
+      spins.push({ id, t: h.t, prize: h.prize });
       if (isWin(h)) {
         wins++;
         prizeMap[h.prize] = (prizeMap[h.prize] || 0) + 1;
@@ -834,7 +788,6 @@ function computeStats() {
       username: d.username || "",
       spins: hist.length,
       wins,
-      paid: hist.filter(h => h.type === "paid").length,
       first: firstT,
       last: lastT
     });
@@ -843,17 +796,11 @@ function computeStats() {
   const cnt = (arr, from) => arr.filter(x => x.t >= from).length;
   const period = from => ({
     spins: cnt(spins, from),
-    paid: spins.filter(x => x.t >= from && x.type === "paid").length,
-    free: spins.filter(x => x.t >= from && x.type === "free").length,
-    gift: spins.filter(x => x.t >= from && x.type === "gift").length,
     wins: spins.filter(x => x.t >= from && x.prize && x.prize !== "Пусто").length,
     newUsers: perUser.filter(u => u.first && u.first >= from).length,
-    active: new Set(spins.filter(x => x.t >= from).map(x => x.id)).size,
-    stars: db.payLog.filter(p => p.t >= from).reduce((a, p) => a + (p.amount || 0), 0),
-    payments: db.payLog.filter(p => p.t >= from).length
+    active: new Set(spins.filter(x => x.t >= from).map(x => x.id)).size
   });
 
-  const totalPayments = Object.values(db.users).reduce((a, d) => a + (d.payments || []).length, 0);
   const totalWins = spins.filter(x => x.prize && x.prize !== "Пусто").length;
 
   // последние 7 дней по дням
@@ -864,9 +811,7 @@ function computeStats() {
     const day = spins.filter(x => x.t >= from && x.t < to);
     series.push({
       day: dayKey(from + 1),
-      spins: day.length,
-      paid: day.filter(x => x.type === "paid").length,
-      stars: db.payLog.filter(p => p.t >= from && p.t < to).reduce((a, p) => a + (p.amount || 0), 0)
+      spins: day.length
     });
   }
 
@@ -883,7 +828,7 @@ function computeStats() {
   const bot = db.bot;
   const botUsers = Object.entries(bot.users).map(([id, u]) => ({ id, ...u }));
   const sumDaily = (from) => {
-    const r = { start: 0, check: 0, check_ok: 0, check_fail: 0, shop: 0, roulette: 0, order: 0 };
+    const r = { start: 0, check: 0, check_ok: 0, check_fail: 0, shop: 0, roulette: 0 };
     for (const [k, v] of Object.entries(bot.daily)) {
       if (Date.parse(k + "T00:00:00Z") - STATS_TZ * 3600e3 + DAY <= from) continue;
       for (const key of Object.keys(r)) r[key] += v[key] || 0;
@@ -895,7 +840,6 @@ function computeStats() {
     newUsers: botUsers.filter(u => u.first >= from).length,
     active: botUsers.filter(u => u.last >= from).length
   });
-  const orders = Array.isArray(bot.orders) ? bot.orders : [];
 
   const lastBackup = backupState;
 
@@ -906,18 +850,8 @@ function computeStats() {
       users: users.length,
       withSpins,
       totalSpins: spins.length,
-      byType: {
-        paid: spins.filter(x => x.type === "paid").length,
-        free: spins.filter(x => x.type === "free").length,
-        gift: spins.filter(x => x.type === "gift").length
-      },
       wins: totalWins,
       winRate: spins.length ? totalWins / spins.length : 0,
-      payments: totalPayments,
-      stars: db.payLog.reduce((a, p) => a + (Number(p.amount) || 0), 0),
-      paidUnused,
-      bonusOutstanding: bonusOut,
-      grantsTotal: db.grants.reduce((a, g) => a + (g.count > 0 ? g.count : 0), 0),
       today: period(since(1)),
       week: period(since(7)),
       month: period(since(30)),
@@ -930,8 +864,7 @@ function computeStats() {
       totals: botPeriod(0),
       today: botPeriod(since(1)),
       week: botPeriod(since(7)),
-      month: botPeriod(since(30)),
-      orders: { count: orders.length, stars: orders.reduce((a, o) => a + (o.amount || 0), 0) }
+      month: botPeriod(since(30))
     },
     shop: { products: shopDb.products.length },
     storage: {
@@ -1701,11 +1634,10 @@ const server =
         }
 
         if ([
-          "/api/create-invoice", "/api/spin", "/api/gift-spin",
-          "/api/admin/grant", "/api/admin/spin-price", "/api/admin/prizes",
+          "/api/admin/prizes",
           "/api/prize-photos", "/api/public-history", "/api/public-history/consent"
         ].includes(url)) {
-          return send(res, 410, { error: "Платные и подарочные прокрутки отключены. Бесплатная попытка доступна в разделе «Рулетка»." });
+          return send(res, 410, { error: "Этот раздел больше недоступен." });
         }
 
         if (req.method === "POST" && /^\/api\/browser-login\/(start|verify|logout)$/.test(url)) {
@@ -1771,90 +1703,6 @@ const server =
           });
         }
 
-        // ---------- Подтверждение оплаты от основного бота ----------
-
-        if (
-          req.method === "POST" &&
-          url === "/internal/payment"
-        ) {
-
-          if (
-            !internalOk(req)
-          ) {
-            return send(
-              res,
-              403,
-              {
-                error:
-                  "forbidden"
-              }
-            );
-          }
-
-          const b =
-            await readBody(req);
-
-          if (!/^[1-9]\d{0,19}$/.test(String(b.userId || ""))) {
-            return send(res, 400, { error: "bad userId" });
-          }
-
-          // Без chargeId дедупликации нет — такой платёж принять нельзя.
-          if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 512) {
-            return send(res, 400, { error: "chargeId required" });
-          }
-
-          const d =
-            user(b.userId);
-
-          // База не восстановлена после перезапуска: не принимаем оплату,
-          // бот оставит её в очереди и повторит позже.
-          if (backupBlocked) {
-            return send(res, 503, { error: "storage not ready" });
-          }
-
-          if (
-            b.chargeId &&
-            d.payments.includes(
-              b.chargeId
-            )
-          ) {
-            // подтверждаем только то, что реально записано на диск
-            if (!flushSave()) return send(res, 500, { error: "save failed" });
-            return send(
-              res,
-              200,
-              {
-                ok: true,
-                duplicate: true
-              }
-            );
-          }
-
-          if (b.chargeId) {
-            d.payments.push(
-              b.chargeId
-            );
-          }
-
-          d.paidCredits++;
-          logPayment(b.userId, b.chargeId, b.amount);
-
-          const saved = flushSave();
-          dirty = true;
-          backupSoon();
-
-          // не 200: бот повторит, повтор не начислит вторую крутку
-          if (!saved) return send(res, 500, { error: "save failed" });
-
-          return send(
-            res,
-            200,
-            {
-              ok: true
-            }
-          );
-        }
-
         // ---------- Подтверждение покупки рандом-аккаунта от основного бота ----------
         // Основной бот шлёт это после successful_payment с payload "buyacc:...",
         // мы забираем аккаунт со склада (или возвращаем Stars, если он уже раскуплен)
@@ -1898,7 +1746,7 @@ const server =
 
         // ---------- Служебные эндпоинты для основного бота ----------
 
-        if (url.startsWith("/internal/") && url !== "/internal/payment" && url !== "/internal/precheckout" && url !== "/internal/shop-deliver") {
+        if (url.startsWith("/internal/") && url !== "/internal/precheckout" && url !== "/internal/shop-deliver") {
           if (!internalOk(req)) {
             return send(res, 403, { error: "forbidden" });
           }
@@ -1941,14 +1789,6 @@ const server =
               return send(res, 500, { error: "Не удалось сохранить ссылку." });
             }
             return send(res, 200, { token });
-          }
-
-          // зачисленные платежи (для сверки с Telegram)
-          if (req.method === "GET" && url === "/internal/charges") {
-            if (backupBlocked) return send(res, 503, { error: "storage not ready" });
-            return send(res, 200, {
-              charges: Object.values(db.users).flatMap(d => d.payments || [])
-            });
           }
 
           if (url === "/internal/reviews" && req.method === "POST") {
@@ -2217,7 +2057,7 @@ const server =
             )
               .filter(
                 item =>
-                  item &&
+                  item?.type === "free" &&
                   item.prize &&
                   item.prize !==
                     "Пусто"
@@ -2260,8 +2100,7 @@ const server =
             res,
             200,
             {
-              items,
-              paidCredits: d.paidCredits || 0
+              items
             }
           );
         }
@@ -2353,8 +2192,6 @@ const server =
           }));
           return send(res, 200, { items });
         }
-
-        // ---------- Админ: изменить цену платной крутки ----------
 
         if (req.method === "GET" && ["/api/admin/history", "/api/admin/user"].includes(url)) {
           const u = authUser(req, res);
@@ -2880,46 +2717,15 @@ async function handleUpdate(update) {
       return;
     }
 
-    if (!payload.startsWith("spin:")) {
-      // Платёж списан, но ни под один известный вид счёта не подходит —
-      // лучше не начислять наугад, а разобраться вручную.
-      console.error("successful_payment: неизвестный payload", payload, "user", update.message.from.id);
-      if (ADMIN_ID) {
-        tgApi("sendMessage", {
-          chat_id: ADMIN_ID,
-          text: `⚠️ Оплата Stars с неизвестным payload «${payload}» от пользователя ${update.message.from.id}, charge_id: ${sp.telegram_payment_charge_id}. Нужно разобраться вручную.`
-        }).catch(() => {});
-      }
-      return;
+    // Платёж списан, но ни под один известный вид счёта не подходит —
+    // лучше не начислять наугад, а разобраться вручную.
+    console.error("successful_payment: неизвестный payload", payload, "user", update.message.from.id);
+    if (ADMIN_ID) {
+      tgApi("sendMessage", {
+        chat_id: ADMIN_ID,
+        text: `⚠️ Оплата Stars с неизвестным payload «${payload}» от пользователя ${update.message.from.id}, charge_id: ${sp.telegram_payment_charge_id}. Нужно разобраться вручную.`
+      }).catch(() => {});
     }
-
-    const id =
-      update.message.from.id;
-
-    const d =
-      user(id);
-
-    if (
-      d.payments.includes(
-        sp.telegram_payment_charge_id
-      )
-    ) {
-      return;
-    }
-
-    d.payments.push(
-      sp.telegram_payment_charge_id
-    );
-
-    d.paidCredits++;
-    logPayment(id, sp.telegram_payment_charge_id, sp.total_amount);
-
-    save(true);
-    backupSoon();
-
-    console.log(
-      `Оплата: user ${id}, charge ${sp.telegram_payment_charge_id}`
-    );
   }
 }
 
@@ -2955,7 +2761,7 @@ async function startServer() {
     ) {
 
       console.log(
-        "Свой вебхук отключён: оплату должен подтверждать основной бот через /internal/payment."
+        "Свой вебхук отключён: основной бот передаёт покупки через /internal/shop-deliver."
       );
 
     } else if (PUBLIC_URL) {
