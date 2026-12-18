@@ -117,18 +117,12 @@
       <p id="filter-error" class="filter-error" role="status"></p>
       <button id="filter-reset" type="button">Сбросить фильтры</button>
     </details>
-    <nav id="pagination" aria-label="Страницы каталога" hidden>
-      <div class="pagination">
-        <button id="page-prev" type="button">Назад</button>
-        <label for="page-number">Страница</label>
-        <input id="page-number" type="number" min="1" required>
-        <span id="page-total"></span>
-        <button id="page-go" type="button">Перейти</button>
-        <button id="page-next" type="button">Далее</button>
-      </div>
-    </nav>
     <p id="count" class="filter-results" aria-live="polite"></p>
     <div id="products"></div>
+    <div id="feed-end" class="pagination" style="justify-content:center">
+      <p id="feed-status" role="status"></p>
+      <button id="feed-more" type="button" hidden>Показать ещё</button>
+    </div>
   </main>
   <dialog id="product-dialog" aria-labelledby="product-title">
     <div class="product-header">
@@ -193,29 +187,13 @@
     } else if (liveData?.updatedAt) {
       document.querySelector("#catalogNotice").textContent = "Обновлено " + new Date(liveData.updatedAt).toLocaleString("ru-RU");
     }
-    if (liveData?.page && parent !== window) {
-      const page = liveData.page;
-      const pages = liveData.pages;
-      const pageNumber = document.querySelector("#page-number");
-      const prev = document.querySelector("#page-prev");
-      const next = document.querySelector("#page-next");
-      const goToPage = number => {
-        if (Number.isInteger(number) && number >= 1 && number <= pages && number !== page) {
-          parent.postMessage({ type: "catalog-page-request", page: number }, "*");
-        }
-      };
-      pageNumber.max = pages;
-      pageNumber.value = page;
-      document.querySelector("#page-total").textContent = "из " + pages;
-      prev.disabled = page <= 1;
-      next.disabled = page >= pages;
-      prev.onclick = () => goToPage(page - 1);
-      next.onclick = () => goToPage(page + 1);
-      document.querySelector("#page-go").onclick = () => goToPage(pageNumber.valueAsNumber);
-      pageNumber.onkeydown = event => { if (event.key === "Enter") goToPage(pageNumber.valueAsNumber); };
-      document.querySelector("#pagination").hidden = pages <= 1;
-      parent.postMessage({ type: "catalog-page-state", page }, "*");
-    }
+    let loadedPage = liveData?.page || 0;
+    let pageCount = liveData?.pages || 0;
+    let loadingMore = false;
+    let visibleLimit = 60;
+    let filteredCount = 0;
+    const feedStatus = document.querySelector("#feed-status");
+    const moreButton = document.querySelector("#feed-more");
 
     let cosmeticCatalog;
     function loadCosmetics() {
@@ -458,16 +436,21 @@
         .filter(id => controls[id].value !== "").length;
       filterSummary.textContent = activeCount ? "Фильтры · " + activeCount : "Фильтры";
       const { selected = [], error } = selectAccounts();
-      const scope = liveData?.page ? " на странице" : "";
-      document.querySelector("#count").textContent = error ? "" : "Аккаунты" + scope + " · " + selected.length + " из " + items.length;
+      filteredCount = selected.length;
+      const shown = selected.slice(0, visibleLimit);
+      document.querySelector("#count").textContent = error ? "" : "Найдено: " + selected.length + " из " + items.length +
+        (loadedPage && loadedPage < pageCount ? " загруженных аккаунтов" : " аккаунтов") +
+        (shown.length < selected.length ? " · показано " + shown.length : "");
       filterError.textContent = error || "";
       products.replaceChildren();
+      moreButton.hidden = Boolean(error) || (shown.length >= selected.length && loadedPage >= pageCount);
+      moreButton.disabled = loadingMore;
       if (error) return;
       if (!selected.length) {
         const empty = document.createElement("p");
         empty.className = "empty";
-        empty.textContent = liveData?.pages > 1
-          ? "На этой странице нет подходящих аккаунтов. Измените фильтры или перейдите на другую страницу."
+        empty.textContent = loadedPage < pageCount
+          ? "Среди загруженных аккаунтов пока нет подходящих. Можно подгрузить ещё товары."
           : "По выбранным условиям аккаунтов нет.";
         products.append(empty);
         return;
@@ -476,7 +459,7 @@
       const bands = groupBands[group];
       let min = 0;
       for (const [max, label] of bands || [[Infinity, ""]]) {
-        const members = bands ? selected.filter(item => item[group] >= min && item[group] < max) : selected;
+        const members = bands ? shown.filter(item => item[group] >= min && item[group] < max) : shown;
         min = max;
         if (!members.length) continue;
         const section = document.createElement("section");
@@ -497,7 +480,68 @@
       }
     }
 
+    const knownIds = new Set(items.map(item => item.id).filter(Boolean));
+    function loadMore() {
+      if (loadingMore || moreButton.hidden) return;
+      if (visibleLimit < filteredCount) {
+        visibleLimit += 60;
+        render();
+        return;
+      }
+      if (loadedPage >= pageCount || parent === window) return;
+      loadingMore = true;
+      moreButton.disabled = true;
+      feedStatus.textContent = "Загружаем новые аккаунты…";
+      parent.postMessage({ type: "catalog-more-request", page: loadedPage + 1 }, "*");
+    }
+
+    moreButton.onclick = loadMore;
+    let lastScroll = window.scrollY;
+    window.addEventListener("scroll", () => {
+      const position = window.scrollY;
+      const movingDown = position > lastScroll;
+      lastScroll = position;
+      if (movingDown && !dialog.open && !moreButton.hidden &&
+          moreButton.getBoundingClientRect().top <= window.innerHeight + 100) loadMore();
+    }, { passive: true });
+
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "catalog-more-result" || !loadingMore) return;
+      const { data, error } = event.data;
+      loadingMore = false;
+      if (error || !Array.isArray(data?.items) || !Number.isInteger(data.page) || !Number.isInteger(data.pages)) {
+        feedStatus.textContent = error || "Не удалось загрузить товары.";
+        render();
+        return;
+      }
+      if (data.page !== loadedPage + 1) {
+        if (data.pages <= loadedPage) pageCount = loadedPage;
+        feedStatus.textContent = pageCount === loadedPage ? "" : "Каталог изменился. Попробуйте ещё раз.";
+        render();
+        return;
+      }
+      const added = data.items.filter(item => {
+        if (item.id && knownIds.has(item.id)) return false;
+        if (item.id) knownIds.add(item.id);
+        return true;
+      });
+      items.push(...added);
+      loadedPage = data.page;
+      pageCount = data.pages;
+      visibleLimit += 60;
+      feedStatus.textContent = "";
+      if (added.some(item => item.lockerItemIds?.length)) {
+        loadCosmetics().then(catalog => {
+          namesByItem ||= new WeakMap();
+          for (const item of added) namesByItem.set(item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || "");
+          if (controls.search.value.trim()) render();
+        }).catch(() => {});
+      }
+      render();
+    });
+
     function updateFilters() {
+      visibleLimit = 60;
       render();
       if (parent === window) return;
       const values = Object.fromEntries(Object.entries(controls).map(([id, field]) => [id, field.value]));
