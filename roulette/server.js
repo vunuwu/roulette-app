@@ -16,6 +16,7 @@
 //   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
 //   SUPPLIER_CATALOG_URL   HTTPS-адрес согласованной с поставщиком JSON-выгрузки
 //   SUPPLIER_CATALOG_TOKEN   необязательный Bearer-токен выгрузки
+//   SUPPLIER_CATALOG_FILE   путь к полной JSON-выгрузке на сервере (если API нет)
 //   Формат выгрузки: { "products": [{ "available": true, "priceKopecks": 10000,
 //     "skinCount": 12, "lastActive": "2025-03-01", "lockerItemIds": [] }] }
 
@@ -47,6 +48,10 @@ const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
 const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
+const SUPPLIER_CATALOG_FILE = String(process.env.SUPPLIER_CATALOG_FILE || "").trim();
+let completeCatalogSnapshot;
+let completeCatalogRequest;
+const COMPLETE_CATALOG_CACHE_MS = 5 * 60 * 1000;
 const ROBOGAMES_CATALOG = "https://robogames.store/fortnite/account/unique";
 const ROBOGAMES_PRODUCT_API = "https://robogames.store/api/product/epic_games/";
 const ROBOGAMES_PRODUCT_ENDPOINTS = {
@@ -102,22 +107,46 @@ function catalogPreviewItems(products, now = Date.now()) {
   return result;
 }
 
-async function supplierPreviewData(page) {
-  if (!SUPPLIER_CATALOG_URL) return publicCatalogPreview(page);
-  const url = new URL(SUPPLIER_CATALOG_URL);
-  if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
-  const response = await fetch(url, {
-    headers: {
-      Accept: "application/json",
-      ...(SUPPLIER_CATALOG_TOKEN ? { Authorization: "Bearer " + SUPPLIER_CATALOG_TOKEN } : {})
-    },
-    redirect: "error",
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!response.ok) throw new Error("Поставщик не вернул каталог.");
-  const data = await response.json();
+async function refreshCompleteCatalog() {
+  let data;
+  if (SUPPLIER_CATALOG_FILE) {
+    data = JSON.parse(await fs.promises.readFile(SUPPLIER_CATALOG_FILE, "utf8"));
+  } else {
+    const url = new URL(SUPPLIER_CATALOG_URL);
+    if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+        ...(SUPPLIER_CATALOG_TOKEN ? { Authorization: "Bearer " + SUPPLIER_CATALOG_TOKEN } : {})
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Поставщик не вернул каталог.");
+    data = await response.json();
+  }
   if (!Array.isArray(data.products)) throw new Error("Неизвестный формат выгрузки поставщика.");
-  return { items: catalogPreviewItems(data.products), updatedAt: new Date().toISOString() };
+  return { items: catalogPreviewItems(data.products), complete: true, updatedAt: new Date().toISOString() };
+}
+
+async function supplierPreviewData(page) {
+  if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) return publicCatalogPreview(page);
+  if (completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
+    return completeCatalogSnapshot;
+  }
+  if (!completeCatalogRequest) {
+    completeCatalogRequest = refreshCompleteCatalog()
+      .then(snapshot => { completeCatalogSnapshot = snapshot; return snapshot; })
+      .finally(() => { completeCatalogRequest = null; });
+  }
+  return completeCatalogRequest;
+}
+
+function warmCompleteCatalog() {
+  if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) return;
+  void supplierPreviewData(1).catch(() => {
+    console.warn("Не удалось обновить полную выгрузку каталога.");
+  });
 }
 
 function parseRoboGamesCatalog(html) {
@@ -246,7 +275,7 @@ function roboGamesCurrentSeason(data) {
 function normalizeCatalogImport(data) {
   const products = Array.isArray(data) ? data : data?.products;
   if (!Array.isArray(products)) throw new Error("В полученном JSON нет списка товаров products. Выберите файл каталога или вставьте JSON из шаблона.");
-  if (products.length > 10000) throw new Error("В одном файле допускается до 10000 товаров.");
+  if (products.length > 50000) throw new Error("В одном файле допускается до 50000 товаров.");
   return products.map((product, index) => {
     if (!product || typeof product.available !== "boolean" ||
         !Number.isSafeInteger(product.priceKopecks) || product.priceKopecks <= 0 ||
@@ -2688,7 +2717,7 @@ const server =
             const data = mode.get("examples") === "1"
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
               : mode.get("imported") === "1"
-              ? { items: catalogPreviewItems(imported?.products || []), updatedAt: imported?.updatedAt }
+              ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
               : await supplierPreviewData(page);
             if (mode.get("format") === "json") return send(res, 200, data);
             if (data) html = html.replace(
@@ -3248,6 +3277,10 @@ async function startServer() {
 
   setInterval(() => { void sendRestockNotifications(); }, 60 * 1000).unref();
   setTimeout(() => { void sendRestockNotifications(); }, 5000).unref();
+  if (SUPPLIER_CATALOG_URL || SUPPLIER_CATALOG_FILE) {
+    warmCompleteCatalog();
+    setInterval(warmCompleteCatalog, COMPLETE_CATALOG_CACHE_MS).unref();
+  }
 
   if (!process.env.DATA_DIR && !process.env.DATA_FILE) {
     console.warn("DATA_DIR не задан: данные лежат рядом с кодом и пропадут при пересоздании контейнера. Подключите постоянный диск и задайте DATA_DIR либо полагайтесь на бэкап в Telegram.");
