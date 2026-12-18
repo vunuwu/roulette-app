@@ -642,8 +642,10 @@ function renderCategories(){
   }
 
   for(const c of categories){
-    const title=`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`;
-    select.add(new Option(title,c.id));
+    const title=`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`.trim();
+    const option=new Option(title,c.id);
+    if(c.id==='random')option.hidden=true;
+    select.add(option);
     if(categoriesWithoutTabs.has(c.id))continue;
     const row=document.createElement('div'), button=document.createElement('button');
     const custom=c.id.startsWith('custom_');
