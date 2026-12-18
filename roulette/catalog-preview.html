@@ -29,6 +29,11 @@
     h3 { margin: 0 0 6px; font-size: 19px; }
     .age { display: inline-block; border: 1px solid #34715d; background: #143f36; color: #a7edcd; border-radius: 8px; padding: 5px 10px; margin: 14px 0; font-size: 13px; }
     .price { display: block; font-size: 28px; font-weight: 800; color: #d4edff; }
+    details { margin-top: 15px; }
+    summary { cursor: pointer; color: #cbe7ff; }
+    .locker-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(85px, 1fr)); gap: 8px; margin-top: 12px; }
+    .locker-tile { display: flex; flex-direction: column; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
+    .locker-tile img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #18334b; border-radius: 8px; }
     .empty { border: 1px dashed var(--line); border-radius: 14px; padding: 32px; text-align: center; }
     @media (max-width: 540px) { .hero { padding: 28px 20px; } header strong { font-size: 18px; } }
   </style>
@@ -39,7 +44,7 @@
     <section class="hero">
       <h1>Аккаунты Fortnite</h1>
       <p>С последней активностью более 70 дней назад.</p>
-      <p class="notice">Демонстрационная витрина. Цены и карточки приведены для примера.</p>
+      <p id="catalogNotice" class="notice">Демонстрационная витрина. Цены и карточки приведены для примера.</p>
     </section>
     <div class="toolbar">
       <h2 id="count">Каталог</h2>
@@ -58,9 +63,11 @@
         <p>Fortnite</p>
         <div class="age"></div>
         <span class="price"></span>
+        <details hidden><summary>Шкафчик</summary><div class="locker-items"></div></details>
       </div>
     </article>
   </template>
+  <script type="application/json" id="catalog-data">null</script>
   <script>
     const multiplier = 8.5;
     const minimumInactiveDays = 70;
@@ -84,11 +91,62 @@
     }
 
     const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2 });
-    const items = examples.map(item => ({
+    const liveData = JSON.parse(document.querySelector("#catalog-data").textContent);
+    const items = liveData ? liveData.items : examples.map(item => ({
       ...item,
       days: inactiveDays(item.lastActive),
       price: Math.round(item.cost * 100 * multiplier) / 100
     })).filter(item => item.days > minimumInactiveDays);
+
+    if (liveData) {
+      document.querySelector("#catalogNotice").textContent = "Обновлено: " + new Date(liveData.updatedAt).toLocaleString("ru-RU");
+    }
+
+    let cosmeticCatalog;
+    function loadCosmetics() {
+      if (!cosmeticCatalog) {
+        cosmeticCatalog = fetch("https://fortnite-api.com/v2/cosmetics/br?language=ru")
+          .then(response => {
+            if (!response.ok) throw Error("Не удалось загрузить изображения.");
+            return response.json();
+          })
+          .then(data => new Map(data.data.map(item => [item.id.toLowerCase(), item])))
+          .catch(error => {
+            cosmeticCatalog = null;
+            throw error;
+          });
+      }
+      return cosmeticCatalog;
+    }
+
+    async function renderLocker(details, ids) {
+      const grid = details.querySelector(".locker-items");
+      grid.textContent = "Загрузка…";
+      try {
+        const catalog = await loadCosmetics();
+        grid.replaceChildren();
+        for (const id of ids) {
+          const cosmetic = catalog.get(id.toLowerCase());
+          const tile = document.createElement("div");
+          tile.className = "locker-tile";
+          const icon = cosmetic?.images?.smallIcon || cosmetic?.images?.icon;
+          if (typeof icon === "string" && icon.startsWith("https://")) {
+            const image = document.createElement("img");
+            image.src = icon;
+            image.alt = "";
+            image.loading = "lazy";
+            tile.append(image);
+          }
+          const name = document.createElement("span");
+          name.textContent = cosmetic?.name || id;
+          tile.append(name);
+          grid.append(tile);
+        }
+        details.dataset.loaded = "true";
+      } catch {
+        grid.textContent = "Не удалось загрузить шкафчик. Откройте вкладку ещё раз.";
+      }
+    }
 
     const products = document.querySelector("#products");
     const sort = document.querySelector("#sort");
@@ -102,6 +160,13 @@
         card.querySelector("h3").textContent = "Аккаунт Fortnite";
         card.querySelector(".age").textContent = "Отлёжка: " + item.days + " дн.";
         card.querySelector(".price").textContent = rubles.format(item.price);
+        const details = card.querySelector("details");
+        if (item.lockerItemIds?.length) {
+          details.hidden = false;
+          details.addEventListener("toggle", () => {
+            if (details.open && !details.dataset.loaded) renderLocker(details, item.lockerItemIds);
+          });
+        }
         products.append(card);
       }
       if (!sorted.length) {
