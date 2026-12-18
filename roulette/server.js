@@ -201,7 +201,15 @@ const SHOP_CATEGORIES = [
   { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
   { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
 ];
-function shopCategories() { return [...SHOP_CATEGORIES, ...(Array.isArray(shopDb.categories) ? shopDb.categories : [])]; }
+function hiddenShopCategories() {
+  return Array.isArray(shopDb.hiddenCategoryIds) ? shopDb.hiddenCategoryIds : [];
+}
+
+function shopCategories() {
+  const hidden = hiddenShopCategories();
+  const builtIn = SHOP_CATEGORIES.map(c => hidden.includes(c.id) ? { ...c, hidden: true } : c);
+  return [...builtIn, ...(Array.isArray(shopDb.categories) ? shopDb.categories : [])];
+}
 let shopStock = {}; // { [productId]: { auto, priceStars, items:[{id,cred,status,soldTo,soldToName,soldAt,chargeId}], processedCharges:[] } }
 
 function stockOf(productId) {
@@ -505,8 +513,7 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
       text:
         `✅ Оплата получена! Ваш товар «${escTg(name)}»:\n\n<code>${escTg(item.cred)}</code>\n\n` +
         (product?.withEmail ? escTg(product.emailNotice || "📹 Перед входом на аккаунт начните видеозапись.\nЕсли пароль Epic Games не подходит, попробуйте сбросить его через почту аккаунта.") + "\n\n" : "") +
-        "Сохраните данные сразу — это сообщение больше нигде не продублируется. " +
-        "Если что-то не подходит, напишите менеджеру @honestitg." +
+        "Сохраните данные сразу — это сообщение больше нигде не продублируется." +
         (reviewToken ? "\n\n⭐ Будем рады вашему отзыву о покупке!" : ""),
       parse_mode: "HTML",
       ...(reviewToken ? { reply_markup: { inline_keyboard: [[{ text: "⭐ Оставить отзыв", url: `https://t.me/HonestiStore_bot?start=review_${reviewToken}` }]] } } : {})
@@ -532,6 +539,15 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
     }).catch(() => {});
   }
   if (!deliveredToBuyer) throw new Error("delivery message failed");
+
+  try {
+    await tgApi("sendMessage", {
+      chat_id: from.id,
+      text: "💬 Поддержка по покупке — @honestitg"
+    }, AbortSignal.timeout(5000));
+  } catch (e) {
+    console.error("Не удалось отправить контакт поддержки:", e.message);
+  }
 }
 
 // ---------- История круток ----------
@@ -2266,6 +2282,18 @@ const server =
           const u = authUser(req, res); if (!u) return;
           if (!canEditShop(u)) return send(res, 403, { error: "Нет доступа к управлению магазином." });
           const b = await readBody(req);
+          if (b.action === "setVisibility") {
+            const id = String(b.id || "");
+            if (id === "stock" || !SHOP_CATEGORIES.some(c => c.id === id)) return send(res, 404, { error: "Вкладка не найдена." });
+            if (typeof b.hidden !== "boolean") return send(res, 400, { error: "Укажите, нужно ли скрыть вкладку." });
+            const previous = shopDb.hiddenCategoryIds;
+            const hidden = new Set(hiddenShopCategories());
+            if (b.hidden) hidden.add(id);
+            else hidden.delete(id);
+            shopDb.hiddenCategoryIds = [...hidden];
+            try { saveShop(); } catch { shopDb.hiddenCategoryIds = previous; return send(res, 500, { error: "Не удалось сохранить видимость вкладки." }); }
+            return send(res, 200, { categories: shopCategories() });
+          }
           if (!Array.isArray(shopDb.categories)) shopDb.categories = [];
           const previous = shopDb.categories.slice();
           if (b.action === "delete") {
