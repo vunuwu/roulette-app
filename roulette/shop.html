@@ -308,6 +308,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 .in-telegram .modal{padding-top:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px))}
 .in-telegram .sheet{max-height:min(92vh,100%)}
 .in-telegram .locker-overlay{padding-bottom:max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px))}
+.category-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 12px}
+.category-tools .category-help{flex:1 1 180px;margin:0}
+#copyCategoryLink{width:auto;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:transparent;color:#d4ece4;font-size:12px}
+#copyCategoryLink:hover{background:rgba(220,255,245,.08)}
+#categoryLinkValue{flex:1 0 100%;margin:0}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <div class="top winter-snowcap"><svg class="hero-snowflake" viewBox="0 0 200 200" role="button" tabindex="0" aria-label="Оживить снежинку">
@@ -325,7 +330,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 </svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Бесплатная рулетка</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
-<div id="categoryHelp" class="category-help">Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности.</div>
+<div class="category-tools">
+  <div id="categoryHelp" class="category-help">Аккаунты из всех разделов магазина.</div>
+  <button id="copyCategoryLink" type="button" hidden>🔗 Скопировать ссылку</button>
+  <input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
+</div>
 <a class="review-link" href="/reviews?from=shop"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsSummary">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
 <div class="catalog-toolbar"><label class="catalog-search"><span>Поиск по каталогу</span><input id="filterSearch" type="search" placeholder="Название или описание аккаунта" autocomplete="off"></label><label><span>Сортировка</span><select id="filterSort"><option value="new">Сначала новые</option><option value="priceAsc">Цена: по возрастанию</option><option value="priceDesc">Цена: по убыванию</option><option value="skinsDesc">Больше скинов</option><option value="skinsAsc">Меньше скинов</option></select></label></div>
 <details class="shop-filters" id="shopFilters"><summary>⚙️ Фильтры <span id="filterBadge"></span></summary>
@@ -446,6 +455,18 @@ const API_BASE=location.origin;
 const BOT_USERNAME="HonestiStore_bot";
 const MINIAPP_SHORT="shop";
 const productLink=id=>{const key="p_"+id;if(BOT_USERNAME)return MINIAPP_SHORT?`https://t.me/${BOT_USERNAME}/${MINIAPP_SHORT}?startapp=${key}&mode=fullscreen`:`https://t.me/${BOT_USERNAME}?start=${key}`;return `${location.origin}${location.pathname}?product=${id}`};
+function categoryLink(id){
+  const key=encodeURIComponent(id);
+  if(tg?.initData&&BOT_USERNAME&&MINIAPP_SHORT){
+    return `https://t.me/${BOT_USERNAME}/${MINIAPP_SHORT}?startapp=cat_${key}&mode=fullscreen`;
+  }
+  return `${location.origin}${location.pathname}?category=${key}`;
+}
+function categoryFromLink(){
+  const params=new URLSearchParams(location.search);
+  const start=tg?.initDataUnsafe?.start_param||params.get('tgWebAppStartParam')||'';
+  return /^cat_([a-z0-9_]+)$/.exec(start)?.[1]||params.get('category')||'all_accounts';
+}
 // ===== Менеджер для покупки =====
 const MANAGER_USERNAME="honestitg";
 const MANAGER_LINK=`https://t.me/${MANAGER_USERNAME}`;
@@ -484,7 +505,7 @@ $('lockerMakePhoto').onclick=async()=>{const status=$('lockerPhotoStatus'),butto
 const defaultEmailNotice="📹 Перед входом на аккаунт начните видеозапись.\nЕсли пароль Epic Games не подходит, попробуйте сбросить его через почту аккаунта.";
 $("emailNotice").value=defaultEmailNotice;
 // ===== Разделы каталога =====
-let tab="all_accounts", categories=[], accountAvailableId=null;
+let tab=categoryFromLink(), categories=[], accountAvailableId=null;
 let adminView="product", shopOwner=false;
 function showAdmin(view){
   adminView=view;
@@ -640,6 +661,8 @@ function renderCategories(){
   }
   select.value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab);
   $('categoryHelp').textContent=tab==='all_accounts'?'Аккаунты из всех разделов магазина.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
+  $('copyCategoryLink').hidden=false;
+  $('categoryLinkValue').hidden=true;
 }
 async function changeCategory(body){
   const status=$('categoryStatus'),button=$('addCategory');
@@ -751,6 +774,21 @@ let openedId=null,toastT;
 function toast(t){const el=$("toast");el.textContent=t;el.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("show"),2000)}
 async function copyText(t){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch{}
 try{const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0;top:0";document.body.appendChild(a);a.focus();a.select();const ok=document.execCommand("copy");a.remove();return ok}catch{return false}}
+
+$('copyCategoryLink').onclick=async()=>{
+  const selectedTab=tab, link=categoryLink(selectedTab);
+  const copied=await copyText(link);
+  if(tab!==selectedTab)return;
+  const field=$('categoryLinkValue');
+  field.hidden=copied;
+  if(copied){
+    toast('Ссылка на раздел скопирована');
+  }else{
+    field.value=link;
+    field.focus();
+    field.select();
+  }
+};
 
 function checkoutEmail() {
   const field = $("buyerEmail");
