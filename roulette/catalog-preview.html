@@ -13,18 +13,36 @@
     header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
     header strong { font-size: 21px; letter-spacing: -.6px; }
     .brand { display: flex; align-items: center; gap: 9px; }
-    .brand-mark { width: 24px; height: 20px; background: #a8e6d1; clip-path: polygon(0 25%, 26% 53%, 50% 0, 74% 53%, 100% 25%, 85% 95%, 15% 95%); }
+    .brand-mark { width: 38px; height: 27px; object-fit: contain; border-radius: 5px; }
     a { color: #cbe7ff; text-decoration: none; }
     header a { padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; }
-    .hero { padding: 46px 28px; border-radius: 24px; border: 1px solid var(--line); background: linear-gradient(90deg, #16334c, #16334c88), url("assets/winter-landscape.svg") center / cover; }
+    .hero { padding: 46px 28px; border-radius: 24px; border: 1px solid var(--line); background: linear-gradient(90deg, #16334c, #16334c88), url("/assets/winter-landscape.svg") center / cover; }
     h1 { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: 8px 0 14px; letter-spacing: -1px; }
     p { margin: 0; color: var(--muted); }
     .notice { font-size: 13px; margin-top: 12px; color: #b8d5ed; }
     .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 28px 0 16px; }
     .toolbar h2 { font-size: 20px; margin: 0; }
+    .toolbar input, .pagination input { background: #132a42; color: var(--text); font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
     select { background: #132a42; color: var(--text); font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
     .products { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
-    .card { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #11233b; }
+    .card { position: relative; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #11233b; }
+    .card:hover, .card:focus-within { border-color: #a8e6d1; }
+    .card-open { border: 0; padding: 0; color: #a8e6d1; background: none; font: inherit; cursor: pointer; }
+    .card-open::after { content: ""; position: absolute; inset: 0; }
+    .card-open:focus-visible::after { outline: 2px solid #a8e6d1; outline-offset: -3px; border-radius: 18px; }
+    dialog { width: min(650px, calc(100% - 28px)); max-height: calc(100% - 28px); border: 1px solid var(--line); border-radius: 18px; background: #11233b; color: var(--text); padding: 20px; }
+    dialog::backdrop { background: #040b17cc; }
+    .product-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .product-header h2 { margin: 0; font-size: 22px; }
+    .product-header button { background: #1c3753; color: var(--text); font: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+    .product-tabs, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
+    .product-tabs button, .pagination button { background: #1c3753; color: var(--text); font: inherit; cursor: pointer; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+    .product-tabs button[aria-pressed="true"] { color: #142838; background: #a8e6d1; }
+    .pagination button:disabled { cursor: default; opacity: .55; }
+    .pagination input { width: 93px; }
+    .data-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; border-bottom: 1px solid var(--line); padding: 9px 0; }
+    .data-row span { color: var(--muted); }
+    .locker-category h4 { margin: 16px 0 0; }
     .cover { height: 150px; display: flex; flex-direction: column; justify-content: center; align-items: center; background: radial-gradient(ellipse at 75% 0%, #468ac0, transparent 65%), linear-gradient(140deg, #1e3e61, #13233f); }
     .cover strong { font-size: 58px; line-height: 1; letter-spacing: -3px; }
     .cover span { color: #c5e0fa; font-weight: 600; }
@@ -45,7 +63,7 @@
 </head>
 <body>
   <main>
-    <header><strong class="brand"><span class="brand-mark" aria-hidden="true"></span>HonestiStore</strong></header>
+    <header><strong class="brand"><img class="brand-mark" src="/assets/honesti-crown.webp" alt="">HonestiStore</strong></header>
     <section class="hero">
       <h1>Личные аккаунты Fortnite</h1>
       <p>С последней активностью более 70 дней назад.</p>
@@ -53,7 +71,7 @@
     </section>
     <div class="toolbar">
       <h2 id="count">Каталог</h2>
-      <input id="search" type="search" placeholder="Название скина" aria-label="Поиск по названию скина">
+      <input id="search" type="search" placeholder="Поиск на странице" aria-label="Поиск по названию скина на странице">
       <select id="sort" aria-label="Сортировка товаров">
         <option value="recent">По порядку каталога</option>
         <option value="price">Сначала дешевле</option>
@@ -61,7 +79,32 @@
       </select>
     </div>
     <section class="products" id="products" aria-live="polite"></section>
+    <nav id="pagination" aria-label="Страницы каталога" hidden>
+      <div class="pagination">
+        <button id="page-prev" type="button">Назад</button>
+        <label for="page-number">Страница</label>
+        <input id="page-number" type="number" min="1" required>
+        <span id="page-total"></span>
+        <button id="page-go" type="button">Перейти</button>
+        <button id="page-next" type="button">Далее</button>
+      </div>
+    </nav>
   </main>
+  <dialog id="product-dialog" aria-labelledby="product-title">
+    <div class="product-header">
+      <h2 id="product-title"></h2>
+      <button type="button" id="product-close" aria-label="Закрыть карточку" autofocus>Закрыть</button>
+    </div>
+    <p id="product-info"></p>
+    <span id="product-price" class="price"></span>
+    <div id="product-tabs" class="product-tabs" role="group" aria-label="Разделы товара">
+      <button type="button" data-section="account" aria-pressed="false">Учётная запись</button>
+      <button type="button" data-section="locker" aria-pressed="false">Шкафчик</button>
+      <button type="button" data-section="seasons" aria-pressed="false">Сезоны</button>
+    </div>
+    <p id="product-status" role="status"></p>
+    <div id="product-content"></div>
+  </dialog>
   <template id="card-template">
     <article class="card">
       <div class="cover"><strong></strong><span>скинов</span></div>
@@ -70,7 +113,7 @@
         <p class="skin-count"></p>
         <div class="age"></div>
         <span class="price"></span>
-        <details hidden><summary>Шкафчик</summary><div class="locker-items"></div></details>
+        <button type="button" class="card-open">Открыть карточку</button>
       </div>
     </article>
   </template>
@@ -108,8 +151,30 @@
     if (liveData?.example) {
       document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
     } else if (liveData?.updatedAt) {
-      document.querySelector("#catalogNotice").textContent = "Обновлено " + new Date(liveData.updatedAt).toLocaleString("ru-RU") +
-        (liveData.pages ? " · Первые " + liveData.pages + " страницы каталога" : "");
+      document.querySelector("#catalogNotice").textContent = "Обновлено " + new Date(liveData.updatedAt).toLocaleString("ru-RU");
+    }
+    if (liveData?.page && parent !== window) {
+      const page = liveData.page;
+      const pages = liveData.pages;
+      const pageNumber = document.querySelector("#page-number");
+      const prev = document.querySelector("#page-prev");
+      const next = document.querySelector("#page-next");
+      const goToPage = number => {
+        if (Number.isInteger(number) && number >= 1 && number <= pages && number !== page) {
+          parent.postMessage({ type: "catalog-page-request", page: number }, "*");
+        }
+      };
+      pageNumber.max = pages;
+      pageNumber.value = page;
+      document.querySelector("#page-total").textContent = "из " + pages;
+      prev.disabled = page <= 1;
+      next.disabled = page >= pages;
+      prev.onclick = () => goToPage(page - 1);
+      next.onclick = () => goToPage(page + 1);
+      document.querySelector("#page-go").onclick = () => goToPage(pageNumber.valueAsNumber);
+      pageNumber.onkeydown = event => { if (event.key === "Enter") goToPage(pageNumber.valueAsNumber); };
+      document.querySelector("#pagination").hidden = pages <= 1;
+      parent.postMessage({ type: "catalog-page-state", page }, "*");
     }
 
     let cosmeticCatalog;
@@ -129,34 +194,129 @@
       return cosmeticCatalog;
     }
 
-    async function renderLocker(details, ids) {
-      const grid = details.querySelector(".locker-items");
-      grid.textContent = "Загрузка…";
-      try {
-        const catalog = await loadCosmetics();
-        grid.replaceChildren();
-        for (const id of ids) {
-          const cosmetic = catalog.get(id.toLowerCase());
+    const dialog = document.querySelector("#product-dialog");
+    const lockerStatus = document.querySelector("#product-status");
+    const lockerSections = document.querySelector("#product-content");
+    const productTabs = [...document.querySelectorAll("#product-tabs button")];
+    document.querySelector("#product-close").onclick = () => dialog.close();
+    let lockerRequestId = 0;
+    let selectedProduct;
+    let sectionResults = new Map();
+
+    function renderLocker(sections) {
+      lockerSections.replaceChildren();
+      lockerStatus.textContent = sections.length ? "" : "В шкафчике нет предметов для отображения.";
+      for (const { title, items } of sections) {
+        const section = document.createElement("section");
+        section.className = "locker-category";
+        const heading = document.createElement("h4");
+        heading.textContent = title + " · " + items.length;
+        const grid = document.createElement("div");
+        grid.className = "locker-items";
+        for (const item of items) {
           const tile = document.createElement("div");
           tile.className = "locker-tile";
-          const icon = cosmetic?.images?.smallIcon || cosmetic?.images?.icon;
-          if (typeof icon === "string" && icon.startsWith("https://")) {
+          if (typeof item.image === "string" && item.image.startsWith("https://")) {
             const image = document.createElement("img");
-            image.src = icon;
+            image.src = item.image;
             image.alt = "";
             image.loading = "lazy";
+            image.referrerPolicy = "no-referrer";
             tile.append(image);
           }
           const name = document.createElement("span");
-          name.textContent = cosmetic?.name || id;
+          name.textContent = item.name;
           tile.append(name);
           grid.append(tile);
         }
-        details.dataset.loaded = "true";
-      } catch {
-        grid.textContent = "Не удалось загрузить шкафчик. Откройте вкладку ещё раз.";
+        section.append(heading, grid);
+        lockerSections.append(section);
       }
     }
+
+    function renderProductSection(section, result) {
+      if (section === "locker" && Array.isArray(result.sections)) {
+        renderLocker(result.sections);
+        return;
+      }
+      lockerSections.replaceChildren();
+      const seasons = [...(result.current ? [result.current] : []), ...(result.seasons || [])];
+      const rows = section === "account" ? result.rows : seasons.map(season => [
+        (season === result.current ? "Сейчас · " : "") + "Глава " + season.chapter + " · Сезон " + season.season,
+        [
+          season.level === null ? "" : "Уровень " + season.level,
+          season.wins === null ? "" : "Победы " + season.wins,
+          season.battlePass ? "Боевой пропуск" : "",
+          season.battleRoyaleRank ? "Королевская битва: " + season.battleRoyaleRank : "",
+          season.zeroBuildRank ? "Без строительства: " + season.zeroBuildRank : ""
+        ].filter(Boolean).join(" · ")
+      ]);
+      lockerStatus.textContent = result.error || (rows?.length ? "" : "Данные пока недоступны.");
+      for (const [label, value] of rows || []) {
+        const row = document.createElement("div");
+        row.className = "data-row";
+        const title = document.createElement("strong");
+        title.textContent = label;
+        const detail = document.createElement("span");
+        detail.textContent = value;
+        row.append(title, detail);
+        lockerSections.append(row);
+      }
+    }
+
+    function openProduct(item) {
+      selectedProduct = item;
+      sectionResults = new Map();
+      document.querySelector("#product-title").textContent = item.name || "Аккаунт Fortnite";
+      document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · Отлёжка " + item.days + " дн.";
+      document.querySelector("#product-price").textContent = rubles.format(item.price);
+      const hasSupplierDetails = Boolean(liveData?.page && item.id && parent !== window);
+      for (const tab of productTabs) tab.hidden = !hasSupplierDetails && tab.dataset.section !== "locker";
+      dialog.showModal();
+      if (parent !== window) parent.postMessage({ type: "catalog-product-state", open: true }, "*");
+      showProductSection("locker");
+    }
+
+    async function showProductSection(section) {
+      const item = selectedProduct;
+      const requestId = ++lockerRequestId;
+      for (const tab of productTabs) tab.setAttribute("aria-pressed", String(tab.dataset.section === section));
+      if (sectionResults.has(section)) {
+        renderProductSection(section, sectionResults.get(section));
+        return;
+      }
+      lockerSections.replaceChildren();
+      lockerStatus.textContent = "Загружаем…";
+      if (liveData?.page && item.id && parent !== window) {
+        parent.postMessage({ type: "catalog-detail-request", section, id: item.id, requestId }, "*");
+        return;
+      }
+      if (!item.lockerItemIds?.length) {
+        lockerStatus.textContent = "Данных о шкафчике нет.";
+        return;
+      }
+      const catalog = await loadCosmetics().catch(() => null);
+      if (requestId !== lockerRequestId || !dialog.open) return;
+      const items = item.lockerItemIds.map(id => {
+        const cosmetic = catalog?.get(id.toLowerCase());
+        return { name: cosmetic?.name || id, image: cosmetic?.images?.smallIcon || cosmetic?.images?.icon };
+      });
+      renderLocker([{ title: item.partialLocker || liveData?.example ? "Предметы из примера" : "Предметы", items }]);
+    }
+
+    for (const tab of productTabs) tab.onclick = () => showProductSection(tab.dataset.section);
+    dialog.addEventListener("close", () => {
+      lockerRequestId++;
+      if (parent !== window) parent.postMessage({ type: "catalog-product-state", open: false }, "*");
+    });
+    window.addEventListener("message", event => {
+      const message = event.data;
+      if (event.source !== parent || message?.type !== "catalog-detail-result" ||
+          message.requestId !== lockerRequestId || !dialog.open) return;
+      const result = message.result || {};
+      if (!result.error) sectionResults.set(message.section, result);
+      renderProductSection(message.section, result);
+    });
 
     const products = document.querySelector("#products");
     const sort = document.querySelector("#sort");
@@ -175,7 +335,9 @@
         card.querySelector(".skin-count").textContent = "Скины · " + item.skins;
         card.querySelector(".age").textContent = "Отлёжка: " + item.days + " дн.";
         card.querySelector(".price").textContent = rubles.format(item.price);
-        const details = card.querySelector("details");
+        const open = card.querySelector(".card-open");
+        open.setAttribute("aria-label", "Открыть карточку: " + (item.name || item.skins + " скинов"));
+        open.onclick = () => openProduct(item);
         if (item.lockerItemIds?.length) {
           const cover = card.querySelector(".cover");
           loadCosmetics().then(catalog => {
@@ -194,11 +356,6 @@
               cover.classList.add("with-images");
             }
           }).catch(() => {});
-          details.hidden = false;
-          if (item.partialLocker) details.querySelector("summary").textContent = "Видимые предметы шкафчика";
-          details.addEventListener("toggle", () => {
-            if (details.open && !details.dataset.loaded) renderLocker(details, item.lockerItemIds);
-          });
         }
         products.append(card);
       }
