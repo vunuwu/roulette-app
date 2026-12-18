@@ -803,7 +803,8 @@ const SHOP_EDITOR_IDS = new Set(
     .filter(x => /^[1-9]\d{0,19}$/.test(x))
 );
 
-const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation", "purchase_archive"];
+const CATALOG_PREVIEW_PERMISSION = "catalog_preview";
+const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation", "purchase_archive", CATALOG_PREVIEW_PERMISSION];
 function isAdmin(u) { return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID); }
 function permissionsFor(u) {
   if (isAdmin(u)) return MANAGER_PERMISSIONS.slice();
@@ -2080,13 +2081,13 @@ const server =
           if (url === "/internal/locker-share-permission" && req.method === "POST") {
             const b = await readBody(req), id = String(b.userId || "");
             if (!/^[1-9]\d{0,19}$/.test(id)) return send(res, 400, { error: "invalid user" });
-            return send(res, 200, { allowed: isAdmin({ id }) || permissionsFor({ id }).length > 0 });
+            return send(res, 200, { allowed: permissionsFor({ id }).some(permission => permission !== CATALOG_PREVIEW_PERMISSION) });
           }
 
           if (url === "/internal/locker-share" && req.method === "POST") {
             if (backupBlocked) return send(res, 503, { error: "storage not ready" });
             const b = await readBody(req), id = String(b?.userId || "");
-            if (!/^[1-9]\d{0,19}$/.test(id) || !(isAdmin({ id }) || permissionsFor({ id }).length > 0)) return send(res, 403, { error: "Нет доступа." });
+            if (!/^[1-9]\d{0,19}$/.test(id) || !permissionsFor({ id }).some(permission => permission !== CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа." });
             const { accountKey, itemIds, skinCount } = b;
             if (typeof accountKey !== "string" || !/^[a-f0-9]{64}$/.test(accountKey) ||
                 !Array.isArray(itemIds) || itemIds.length > 20000 || itemIds.some(item => typeof item !== "string" || !/^[a-z0-9_-]{1,160}$/.test(item)) ||
@@ -2647,7 +2648,7 @@ const server =
         if (previewLocker && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
           if (![...publicCatalogPages.values()].some(page => page.items.some(item => item.id === productId))) {
             return send(res, 404, { error: "Товар больше не отображается в каталоге." });
@@ -2675,10 +2676,13 @@ const server =
         if (url === "/api/admin/catalog-preview" && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const mode = new URLSearchParams(req.url.split("?")[1]);
+          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) ||
+              (!isAdmin(u) && (mode.has("examples") || mode.has("imported")))) {
+            return send(res, 403, { error: "Нет доступа к этому каталогу." });
+          }
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
-            const mode = new URLSearchParams(req.url.split("?")[1]);
             const page = /^\d{1,6}$/.test(mode.get("page") || "") ? Math.max(1, Number(mode.get("page"))) : 1;
             const imported = mode.get("imported") === "1" ? shopDb.catalogPreviewImport : null;
             const data = mode.get("examples") === "1"
