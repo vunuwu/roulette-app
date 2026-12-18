@@ -375,7 +375,13 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <p id="catalogImportStatus" role="status"></p>
   </details>
   <button id="catalogPreviewRefresh" type="button">Обновить каталог</button>
-  <label><input id="catalogPreviewExamples" type="checkbox" style="display:inline;width:auto"> Показать встроенные карточки</label>
+  <label>Источник каталога
+    <select id="catalogPreviewSource">
+      <option value="">Каталог поставщика</option>
+      <option value="?imported=1">Загруженный файл</option>
+      <option value="?examples=1">Встроенные карточки</option>
+    </select>
+  </label>
   <p id="catalogPreviewStatus" role="status"></p>
   <iframe id="catalogPreviewFrame" title="Предпросмотр каталога" sandbox="allow-scripts" style="width:100%;height:75vh;border:0;border-radius:12px" hidden></iframe>
 </section>
@@ -552,7 +558,7 @@ async function loadCatalogPreview(){
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
   status.textContent='Обновление…';
   try{
-    const previewUrl='/api/admin/catalog-preview'+($('catalogPreviewExamples').checked?'?examples=1':'');
+    const previewUrl='/api/admin/catalog-preview'+$('catalogPreviewSource').value;
     const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
     if(!response.ok)throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     const previewHtml=await response.text();
@@ -598,7 +604,7 @@ $('adminLaunch').onclick=()=>{
 };
 $('adminClose').onclick=()=>{stopCatalogPreview();$('adminOverlay').hidden=true};
 $('catalogPreviewRefresh').onclick=loadCatalogPreview;
-$('catalogPreviewExamples').onchange=loadCatalogPreview;
+$('catalogPreviewSource').onchange=loadCatalogPreview;
 const catalogImportExample={products:[
   {available:true,priceKopecks:1000,skinCount:5,lastActive:"2025-01-05",lockerItemIds:[]},
   {available:true,priceKopecks:1000,skinCount:12,lastActive:"2025-03-01",lockerItemIds:[]}
@@ -638,7 +644,7 @@ $('catalogImportSave').onclick=async()=>{
     });
     const result=await response.json();
     if(!response.ok)throw Error(result.error||'Не удалось сохранить каталог.');
-    $('catalogPreviewExamples').checked=false;
+    $('catalogPreviewSource').value='?imported=1';
     status.textContent='Загружено: '+result.imported+'. Подходят по фильтру: '+result.visible+'.';
     await loadCatalogPreview();
   }catch(error){status.textContent=error instanceof SyntaxError?'Некорректный JSON-файл.':error.message}
