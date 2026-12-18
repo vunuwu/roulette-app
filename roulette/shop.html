@@ -313,6 +313,12 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 #copyCategoryLink{width:auto;min-height:40px;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:transparent;color:#d4ece4;font-size:12px}
 #copyCategoryLink:hover{background:rgba(220,255,245,.08)}
 #categoryLinkValue{flex:1 0 100%;margin:0}
+#catalogPreview{overscroll-behavior:contain}
+.catalog-preview-inner{max-width:960px;margin:auto;display:flex;flex-direction:column;gap:12px;min-height:100%}
+.catalog-preview-frame{display:block;width:100%;height:76vh;min-height:400px;border:1px solid var(--glass-edge);border-radius:18px}
+.catalog-preview-frame[hidden]{display:none}
+.catalog-preview-tools{padding:12px 16px}
+#catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
 <div class="top winter-snowcap"><svg class="hero-snowflake" viewBox="0 0 200 200" role="button" tabindex="0" aria-label="Оживить снежинку">
@@ -329,6 +335,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <g class="snowflake-sparkles" fill="#d9fff1"><circle cx="27" cy="52" r="2"/><circle cx="169" cy="47" r="2.5"/><circle cx="175" cy="144" r="1.8"/><circle cx="40" cy="154" r="1.5"/></g>
 </svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Бесплатная рулетка</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
+<button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
 <div class="category-tools">
   <div id="categoryHelp" class="category-help">Аккаунты из всех разделов магазина.</div>
@@ -356,9 +363,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   </nav>
   <small>verplatega</small>
 </footer>
-<div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button><button id="navCatalogPreview" type="button" hidden>Тестовый каталог</button></div>
-<section id="catalogPreview" class="admin" hidden>
-  <h2>Тестовый каталог</h2>
+<section id="catalogPreview" class="admin-overlay" aria-labelledby="catalogPreviewTitle" hidden>
+  <div class="catalog-preview-inner">
+  <header class="admin-header"><h2 id="catalogPreviewTitle">Тестовый каталог</h2><button id="catalogPreviewClose" type="button">Вернуться в магазин</button></header>
+  <details id="catalogPreviewTools" class="admin catalog-preview-tools" hidden>
+    <summary>Управление каталогом</summary>
   <details>
     <summary>Импорт своего каталога (по желанию)</summary>
   <label>Файл каталога (JSON)<input id="catalogImportFile" type="file" accept=".json,application/json"></label>
@@ -382,9 +391,12 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
       <option value="?examples=1">Встроенные карточки</option>
     </select>
   </label>
+  </details>
   <p id="catalogPreviewStatus" role="status"></p>
-  <iframe id="catalogPreviewFrame" title="Предпросмотр каталога" sandbox="allow-scripts" style="width:100%;height:75vh;border:0;border-radius:12px" hidden></iframe>
+  <iframe id="catalogPreviewFrame" class="catalog-preview-frame" title="Аккаунты Fortnite HonestiStore" sandbox="allow-scripts" hidden></iframe>
+  </div>
 </section>
+<div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button></div>
 <section id="adminPurchases" class="admin" hidden>
   <h2>Архив покупок</h2>
   <form id="purchaseSearch">
@@ -398,7 +410,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <button id="purchaseNext" type="button" hidden>Дальше</button>
   </div>
 </section>
-<section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="purchase_archive" style="width:auto"> Просмотр архива покупок</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
+<section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="catalog_preview" style="width:auto"> Просмотр тестового каталога</label><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="purchase_archive" style="width:auto"> Просмотр архива покупок</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
 <section id="storeSettings" class="admin" hidden><h2>Настройки магазина</h2>
     <details id="legalEditor"><summary>Документы</summary>
       <p style="color:var(--mute);font-size:13px">Можно заполнить текст, ссылку или оба поля. Сохранённые изменения видны в магазине.</p>
@@ -537,15 +549,14 @@ let tab=categoryFromLink(), categories=[], accountAvailableId=null;
 let adminView="product", shopOwner=false;
 let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, previewDetailRequest=null, previewPage=1;
 function showAdmin(view){
-  stopCatalogPreview();
-  previewProductOpen=false;
-  previewDetailRequest?.abort();
   adminView=view;
   $('adminOverlay').hidden=false;
   updateAdminMenu();
   $('adminOverlay').scrollTop=0;
   if(view==='purchases'&&!$('adminPurchases').hidden)loadAdminPurchases();
-  if(view==='catalog-preview'&&!$('catalogPreview').hidden)loadCatalogPreview();
+}
+function canUseCatalogPreview(){
+  return (shopOwner||window.__rights?.includes('catalog_preview'))&&!$('catalogPreview').hidden;
 }
 function stopCatalogPreview(){
   clearTimeout(previewRefreshTimer);
@@ -554,12 +565,8 @@ function stopCatalogPreview(){
 }
 async function loadCatalogPreview(automatic=false){
   stopCatalogPreview();
-  if(!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
+  if(!canUseCatalogPreview())return;
   const replaceOpenProduct=!automatic&&previewProductOpen;
-  if(automatic&&previewProductOpen){
-    previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),60000);
-    return;
-  }
   if(!automatic){
     previewProductOpen=false;
     previewDetailRequest?.abort();
@@ -568,40 +575,48 @@ async function loadCatalogPreview(automatic=false){
   previewRequest=request;
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
   status.textContent='Обновление…';
+  let accessDenied=false;
   try{
-    const mode=$('catalogPreviewSource').value;
+    const mode=shopOwner?$('catalogPreviewSource').value:'';
     const previewUrl='/api/admin/catalog-preview'+(mode||'?page='+previewPage);
     const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
-    if(!response.ok)throw Error((await response.json()).error||'Не удалось загрузить каталог.');
+    if(!response.ok){
+      accessDenied=response.status===401||response.status===403;
+      throw Error((await response.json()).error||'Не удалось загрузить каталог.');
+    }
     const previewHtml=await response.text();
-    if(request!==previewRequest||!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
-    if(automatic&&previewProductOpen)return;
-    if(replaceOpenProduct||frame.srcdoc!==previewHtml)frame.srcdoc=previewHtml;
+    if(request!==previewRequest||!canUseCatalogPreview())return;
+    if(!(automatic&&previewProductOpen)&&(replaceOpenProduct||frame.srcdoc!==previewHtml))frame.srcdoc=previewHtml;
     frame.hidden=false;
     status.textContent='Проверено: '+new Date().toLocaleTimeString('ru-RU');
   }catch(error){
-    if(request!==previewRequest||(automatic&&previewProductOpen))return;
+    if(request!==previewRequest||(automatic&&previewProductOpen&&!accessDenied))return;
     frame.hidden=true;
     frame.removeAttribute('srcdoc');
     status.textContent=error.message;
+    if(accessDenied){
+      previewProductOpen=false;
+      previewDetailRequest?.abort();
+      $('catalogPreviewLaunch').hidden=true;
+    }
   }finally{
     if(request===previewRequest){
       previewRequest=null;
-      if(shopOwner&&adminView==='catalog-preview'&&!$('adminOverlay').hidden)
+      if(canUseCatalogPreview()&&!accessDenied)
         previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),60000);
     }
   }
 }
 window.addEventListener('message',async event=>{
   const frame=$('catalogPreviewFrame');
-  if(event.source!==frame.contentWindow||event.origin!=='null'||!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
+  if(event.source!==frame.contentWindow||event.origin!=='null'||!canUseCatalogPreview())return;
   const message=event.data;
   if(message?.type==='catalog-page-state'&&Number.isSafeInteger(message.page)&&message.page>=1&&message.page<=999999){
     previewPage=message.page;
     return;
   }
   if(message?.type==='catalog-page-request'&&Number.isSafeInteger(message.page)&&message.page>=1&&message.page<=999999&&
-     !previewProductOpen&&!$('catalogPreviewSource').value){
+     !previewProductOpen&&(!shopOwner||!$('catalogPreviewSource').value)){
     previewPage=message.page;
     await loadCatalogPreview();
     return;
@@ -636,11 +651,12 @@ function updateAdminMenu(){
     ['purchases','navPurchases','adminPurchases',rights.includes('purchase_archive')],
     ['reviews','navReviews','reviewAdmin',rights.includes('review_invites')||rights.includes('review_moderation')],
     ['managers','navManagers','managerAdmin',shopOwner],
-    ['settings','navSettings','storeSettings',shopOwner],
-    ['catalog-preview','navCatalogPreview','catalogPreview',shopOwner]
+    ['settings','navSettings','storeSettings',shopOwner]
   ];
   $('adminLaunch').hidden=!sections.some(([, , , allowed])=>allowed);
-  if(!shopOwner)stopCatalogPreview();
+  const canPreview=shopOwner||rights.includes('catalog_preview');
+  $('catalogPreviewLaunch').hidden=!canPreview;
+  if(!canPreview&&!$('catalogPreview').hidden)$('catalogPreviewClose').click();
   for(const [view,nav,section,allowed] of sections){
     $(nav).hidden=!allowed;
     $(nav).dataset.view=view;
@@ -652,7 +668,26 @@ $('adminLaunch').onclick=()=>{
   const button=document.querySelector('.admin-nav button[data-view]:not([hidden])');
   if(button)showAdmin(button.dataset.view);
 };
-$('adminClose').onclick=()=>{stopCatalogPreview();previewDetailRequest?.abort();$('adminOverlay').hidden=true};
+function openCatalogPreview(){
+  const rights=window.__rights||[];
+  if(!(shopOwner||rights.includes('catalog_preview')))return;
+  $('catalogPreview').hidden=false;
+  $('catalogPreviewTools').hidden=!shopOwner;
+  $('catalogPreviewClose').focus();
+  previewPage=1;
+  loadCatalogPreview();
+}
+$('catalogPreviewLaunch').onclick=openCatalogPreview;
+$('catalogPreviewClose').onclick=()=>{
+  stopCatalogPreview();
+  previewDetailRequest?.abort();
+  previewProductOpen=false;
+  $('catalogPreviewFrame').removeAttribute('srcdoc');
+  $('catalogPreviewFrame').hidden=true;
+  $('catalogPreview').hidden=true;
+  $('catalogPreviewLaunch').focus();
+};
+$('adminClose').onclick=()=>{$('adminOverlay').hidden=true};
 $('catalogPreviewRefresh').onclick=()=>loadCatalogPreview();
 $('catalogPreviewSource').onchange=()=>loadCatalogPreview();
 const catalogImportExample={products:[
@@ -700,7 +735,7 @@ $('catalogImportSave').onclick=async()=>{
   }catch(error){status.textContent=error instanceof SyntaxError?'Некорректный JSON-файл.':error.message}
   finally{button.disabled=false}
 };
-for(const id of ['navProduct','navPurchases','navReviews','navManagers','navSettings','navCatalogPreview']){
+for(const id of ['navProduct','navPurchases','navReviews','navManagers','navSettings']){
   $(id).onclick=()=>showAdmin($(id).dataset.view);
 }
 const catOf=p=>categories.some(c=>c.id===p.category)?p.category:"stock";
@@ -1021,7 +1056,7 @@ function openFromLink(){if(linkHandled)return;linkHandled=true;let id=null;const
 if(!id){const q=new URLSearchParams(location.search).get("product");if(q&&/^\d+$/.test(q))id=q}
 if(id){if(products.some(x=>Number(x.id)===Number(id)))openProduct(id);else toast("Этот товар больше недоступен")}}
 
-const managerLabels={products:"Товары",stock:"Склад",purchase_archive:"Архив покупок",review_invites:"Ссылки для отзывов",review_moderation:"Модерация отзывов"};
+const managerLabels={catalog_preview:"Тестовый каталог",products:"Товары",stock:"Склад",purchase_archive:"Архив покупок",review_invites:"Ссылки для отзывов",review_moderation:"Модерация отзывов"};
 async function loadManagers(){try{const r=await api("/api/admin/managers");const d=await r.json();if(!r.ok)throw Error(d.error);const host=$("managerList");host.replaceChildren();if(!d.managers.length)host.textContent="Менеджеров пока нет.";for(const m of d.managers){const row=document.createElement("div");row.className="review-item";const info=document.createElement("div");info.textContent=`ID ${m.userId}: ${m.permissions.map(p=>managerLabels[p]).join(", ")||"доступ отозван"}${m.fromEnvironment?" · задан в окружении":""}`;row.appendChild(info);const editButton=document.createElement("button");editButton.type="button";editButton.textContent="Изменить права";editButton.onclick=()=>{$("managerId").value=m.userId;document.querySelectorAll("#managerRights input").forEach(x=>x.checked=m.permissions.includes(x.value));$("managerId").scrollIntoView({behavior:"smooth",block:"center"})};row.appendChild(editButton);const revoke=document.createElement("button");revoke.type="button";revoke.textContent="Отозвать доступ";revoke.onclick=()=>saveManager(m.userId,[]);row.appendChild(revoke);host.appendChild(row)}}catch(e){$("managerStatus").textContent=e.message}}
 async function saveManager(userId,permissions){try{const r=await api("/api/admin/managers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({userId,permissions})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить права.");$("managerStatus").textContent="Права сохранены.";await loadManagers()}catch(e){$("managerStatus").textContent=e.message}}
 $("managerSave").onclick=()=>saveManager($("managerId").value,[...document.querySelectorAll("#managerRights input:checked")].map(x=>x.value));
