@@ -137,7 +137,7 @@ function freePrizeOptions() {
       name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
       customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
-      image: settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
+      image: settings?.image === null ? null : settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
       imageIndex: index,
       weight: db.chances.free?.[index] ?? prize.chance
     };
@@ -1977,13 +1977,16 @@ const server =
           const lastFree = Number(d?.lastFree) || 0;
           const prizes = availableFreePrizes();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
+          const result = Array.isArray(d?.history)
+            ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree)
+            : null;
           return send(res, 200, {
             leftMs: Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
             available: prizes.length > 0 && !backupBlocked,
             prizes: prizes.map(({ account, weight, ...prize }) => ({
               ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 100 / prizes.length
             })),
-            result: Array.isArray(d?.history) ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree) || null : null,
+            result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
             canManage: isAdmin(u) && !u.browserLogin
           });
         }
@@ -2042,8 +2045,8 @@ const server =
             return send(res, 400, { error: "Введите название до 100 символов. Название «Пусто» зарезервировано." });
           }
 
-          let image;
-          if (imageData !== undefined) {
+          let image = imageData === null ? null : undefined;
+          if (imageData != null) {
             const match = typeof imageData === "string" &&
               /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(imageData);
             if (!match) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
@@ -2061,7 +2064,7 @@ const server =
 
           const previous = db.prizeConfig;
           const settings = { ...previous?.[index], name: title };
-          if (image) settings.image = image;
+          if (image !== undefined) settings.image = image;
           db.prizeConfig = { ...previous, [index]: settings };
           if (!flushSave()) {
             db.prizeConfig = previous;
