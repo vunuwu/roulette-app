@@ -47,6 +47,10 @@ const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
 const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
+const ROBOGAMES_CATALOG = "https://robogames.store/fortnite/account/unique";
+const ROBOGAMES_PREVIEW_PAGES = 3;
+let publicCatalogSnapshot;
+let publicCatalogRefresh;
 const CATALOG_PREVIEW_EXAMPLES = [
   {
     available: true, priceKopecks: 1000, skinCount: 5, lastActive: "2025-01-05",
@@ -79,6 +83,9 @@ function catalogPreviewItems(products, now = Date.now()) {
     const retailKopecks = Math.round(product.priceKopecks * 8.5);
     if (days <= 70 || !Number.isSafeInteger(retailKopecks)) continue;
     result.push({
+      ...(typeof product.id === "string" && /^\d+$/.test(product.id) ? { id: product.id } : {}),
+      ...(typeof product.name === "string" ? { name: product.name } : {}),
+      ...(product.partialLocker ? { partialLocker: true } : {}),
       skins: product.skinCount,
       days,
       price: retailKopecks / 100,
@@ -91,15 +98,7 @@ function catalogPreviewItems(products, now = Date.now()) {
 }
 
 async function supplierPreviewData() {
-  if (shopDb.catalogPreviewImport) {
-    return {
-      items: catalogPreviewItems(shopDb.catalogPreviewImport.products),
-      updatedAt: shopDb.catalogPreviewImport.updatedAt
-    };
-  }
-  if (!SUPPLIER_CATALOG_URL) {
-    return { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true };
-  }
+  if (!SUPPLIER_CATALOG_URL) return publicCatalogPreview();
   const url = new URL(SUPPLIER_CATALOG_URL);
   if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
   const response = await fetch(url, {
@@ -114,6 +113,59 @@ async function supplierPreviewData() {
   const data = await response.json();
   if (!Array.isArray(data.products)) throw new Error("Неизвестный формат выгрузки поставщика.");
   return { items: catalogPreviewItems(data.products), updatedAt: new Date().toISOString() };
+}
+
+function parseRoboGamesCatalog(html) {
+  const rows = new Map();
+  const cards = html.matchAll(/<a\b(?=[^>]*\bhref="\/fortnite\/account\/unique\/(\d+)-[^"]+")(?=[^>]*\baria-label="Fortnite account:\s*([^"]+)")[^>]*>([\s\S]*?)<\/a>/gi);
+  for (const [, id, label, card] of cards) {
+    const title = /^(\d+) skins?\s*\|\s*(.*?)\s*\|\s*\d+ exclusives?\s*\|\s*([\d\s\u00a0\u202f]+(?:[.,]\d{1,2})?)\s*₽$/i.exec(label);
+    const activity = /Последний актив\s*[-–—]\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(card);
+    if (!title || !activity || !/<button\b(?![^>]*\bdisabled\b)[^>]*>(?:(?!<\/button>)[\s\S])*?Купить сейчас/i.test(card)) continue;
+    rows.set(id, {
+      id,
+      name: title[2].replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"'),
+      available: true,
+      priceKopecks: Math.round(Number(title[3].replace(/\s/g, "").replace(",", ".")) * 100),
+      skinCount: Number(title[1]),
+      lastActive: activity[3] + "-" + activity[2] + "-" + activity[1],
+      lockerItemIds: [...new Set(Array.from(card.matchAll(/\/fortnite_skins\/([\w-]+)\/icon\.(?:png|webp)/gi), match => match[1]))],
+      partialLocker: true
+    });
+  }
+  if (!html.includes("pagination-top") || !html.includes('aria-label="Fortnite account:')) {
+    throw new Error("Разметка каталога RoboGames изменилась.");
+  }
+  return rows;
+}
+
+async function refreshRoboGamesCatalog() {
+  const products = new Map();
+  for (let page = 1; page <= ROBOGAMES_PREVIEW_PAGES; page++) {
+    const url = page === 1 ? ROBOGAMES_CATALOG : ROBOGAMES_CATALOG + "/page/" + page;
+    const response = await fetch(url, {
+      headers: { Accept: "text/html", "Accept-Language": "ru" },
+      redirect: "error",
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) throw new Error("RoboGames вернул HTTP " + response.status);
+    for (const [id, product] of parseRoboGamesCatalog(await response.text())) products.set(id, product);
+  }
+  return {
+    items: catalogPreviewItems(products.values()),
+    updatedAt: new Date().toISOString(),
+    pages: ROBOGAMES_PREVIEW_PAGES
+  };
+}
+
+async function publicCatalogPreview() {
+  if (publicCatalogSnapshot && Date.now() - Date.parse(publicCatalogSnapshot.updatedAt) < 55000) return publicCatalogSnapshot;
+  if (!publicCatalogRefresh) {
+    publicCatalogRefresh = refreshRoboGamesCatalog()
+      .then(snapshot => { publicCatalogSnapshot = snapshot; return snapshot; })
+      .finally(() => { publicCatalogRefresh = null; });
+  }
+  return publicCatalogRefresh;
 }
 
 function normalizeCatalogImport(data) {
@@ -2522,15 +2574,19 @@ const server =
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
-            const data = new URLSearchParams(req.url.split("?")[1]).get("examples") === "1"
+            const mode = new URLSearchParams(req.url.split("?")[1]);
+            const imported = shopDb.catalogPreviewImport;
+            const data = mode.get("examples") === "1"
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
+              : mode.get("imported") === "1"
+              ? { items: catalogPreviewItems(imported?.products || []), updatedAt: imported?.updatedAt }
               : await supplierPreviewData();
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
             );
           } catch {
-            return send(res, 502, { error: "Не удалось обновить каталог поставщика. Проверьте адрес и формат выгрузки." });
+            return send(res, 502, { error: "Не удалось обновить каталог поставщика. Повторите попытку позже." });
           }
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
