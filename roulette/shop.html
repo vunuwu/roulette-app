@@ -535,9 +535,11 @@ $("emailNotice").value=defaultEmailNotice;
 // ===== Разделы каталога =====
 let tab=categoryFromLink(), categories=[], accountAvailableId=null;
 let adminView="product", shopOwner=false;
-let previewRefreshTimer=null, previewRequest=null;
+let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, previewDetailRequest=null, previewPage=1;
 function showAdmin(view){
   stopCatalogPreview();
+  previewProductOpen=false;
+  previewDetailRequest?.abort();
   adminView=view;
   $('adminOverlay').hidden=false;
   updateAdminMenu();
@@ -550,24 +552,35 @@ function stopCatalogPreview(){
   previewRequest?.abort();
   previewRequest=null;
 }
-async function loadCatalogPreview(){
+async function loadCatalogPreview(automatic=false){
   stopCatalogPreview();
   if(!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
+  const replaceOpenProduct=!automatic&&previewProductOpen;
+  if(automatic&&previewProductOpen){
+    previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),60000);
+    return;
+  }
+  if(!automatic){
+    previewProductOpen=false;
+    previewDetailRequest?.abort();
+  }
   const request=new AbortController();
   previewRequest=request;
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
   status.textContent='Обновление…';
   try{
-    const previewUrl='/api/admin/catalog-preview'+$('catalogPreviewSource').value;
+    const mode=$('catalogPreviewSource').value;
+    const previewUrl='/api/admin/catalog-preview'+(mode||'?page='+previewPage);
     const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
     if(!response.ok)throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     const previewHtml=await response.text();
     if(request!==previewRequest||!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
-    if(frame.srcdoc!==previewHtml)frame.srcdoc=previewHtml;
+    if(automatic&&previewProductOpen)return;
+    if(replaceOpenProduct||frame.srcdoc!==previewHtml)frame.srcdoc=previewHtml;
     frame.hidden=false;
     status.textContent='Проверено: '+new Date().toLocaleTimeString('ru-RU');
   }catch(error){
-    if(request!==previewRequest)return;
+    if(request!==previewRequest||(automatic&&previewProductOpen))return;
     frame.hidden=true;
     frame.removeAttribute('srcdoc');
     status.textContent=error.message;
@@ -575,10 +588,47 @@ async function loadCatalogPreview(){
     if(request===previewRequest){
       previewRequest=null;
       if(shopOwner&&adminView==='catalog-preview'&&!$('adminOverlay').hidden)
-        previewRefreshTimer=setTimeout(loadCatalogPreview,60000);
+        previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),60000);
     }
   }
 }
+window.addEventListener('message',async event=>{
+  const frame=$('catalogPreviewFrame');
+  if(event.source!==frame.contentWindow||event.origin!=='null'||!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
+  const message=event.data;
+  if(message?.type==='catalog-page-state'&&Number.isSafeInteger(message.page)&&message.page>=1&&message.page<=999999){
+    previewPage=message.page;
+    return;
+  }
+  if(message?.type==='catalog-page-request'&&Number.isSafeInteger(message.page)&&message.page>=1&&message.page<=999999&&
+     !previewProductOpen&&!$('catalogPreviewSource').value){
+    previewPage=message.page;
+    await loadCatalogPreview();
+    return;
+  }
+  if(message?.type==='catalog-product-state'){
+    previewProductOpen=message.open===true;
+    if(!previewProductOpen)previewDetailRequest?.abort();
+    return;
+  }
+  if(message?.type!=='catalog-detail-request'||!previewProductOpen||
+     !['account','locker','seasons'].includes(message.section)||
+     typeof message.id!=='string'||!/^\d{1,12}$/.test(message.id)||!Number.isSafeInteger(message.requestId))return;
+  previewDetailRequest?.abort();
+  const request=new AbortController();
+  previewDetailRequest=request;
+  let result;
+  try{
+    const response=await api('/api/admin/catalog-preview/'+message.section+'/'+message.id,{cache:'no-store',signal:request.signal});
+    result=await response.json();
+    if(!response.ok)throw Error(result.error||'Данные товара недоступны.');
+  }catch(error){
+    result={error:error.message};
+  }
+  if(!request.signal.aborted&&request===previewDetailRequest){
+    event.source.postMessage({type:'catalog-detail-result',section:message.section,requestId:message.requestId,result},'*');
+  }
+});
 function updateAdminMenu(){
   const rights=window.__rights||[];
   const sections=[
@@ -602,9 +652,9 @@ $('adminLaunch').onclick=()=>{
   const button=document.querySelector('.admin-nav button[data-view]:not([hidden])');
   if(button)showAdmin(button.dataset.view);
 };
-$('adminClose').onclick=()=>{stopCatalogPreview();$('adminOverlay').hidden=true};
-$('catalogPreviewRefresh').onclick=loadCatalogPreview;
-$('catalogPreviewSource').onchange=loadCatalogPreview;
+$('adminClose').onclick=()=>{stopCatalogPreview();previewDetailRequest?.abort();$('adminOverlay').hidden=true};
+$('catalogPreviewRefresh').onclick=()=>loadCatalogPreview();
+$('catalogPreviewSource').onchange=()=>loadCatalogPreview();
 const catalogImportExample={products:[
   {available:true,priceKopecks:1000,skinCount:5,lastActive:"2025-01-05",lockerItemIds:[]},
   {available:true,priceKopecks:1000,skinCount:12,lastActive:"2025-03-01",lockerItemIds:[]}
