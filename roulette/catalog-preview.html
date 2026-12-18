@@ -184,6 +184,11 @@
 
     if (liveData?.example) {
       document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
+    } else if (liveData?.roboGames) {
+      document.querySelector("#catalogNotice").textContent = liveData.complete
+        ? "Поиск и фильтры работают по всему собранному каталогу. Аккаунтов: " + items.length + "."
+        : "Собираем каталог в фоне. " + (liveData.total ? "Проверено " + liveData.scanned + " из " + liveData.total + " страниц. " : "") +
+          "Сейчас в поиске " + items.length + " аккаунтов.";
     } else if (liveData?.complete) {
       document.querySelector("#catalogNotice").textContent = "Полная выгрузка загружена: " + items.length + " аккаунтов. Поиск и фильтры работают по всему списку.";
     } else if (liveData?.updatedAt) {
@@ -290,7 +295,7 @@
       document.querySelector("#product-title").textContent = item.name || "Аккаунт Fortnite";
       document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · Отлёжка " + item.days + " дн.";
       document.querySelector("#product-price").textContent = rubles.format(item.price);
-      const hasSupplierDetails = Boolean(liveData?.page && item.id && parent !== window);
+      const hasSupplierDetails = Boolean(liveData?.roboGames && item.id && parent !== window);
       for (const tab of productTabs) tab.hidden = !hasSupplierDetails && tab.dataset.section !== "locker";
       dialog.showModal();
       if (parent !== window) parent.postMessage({ type: "catalog-product-state", open: true }, "*");
@@ -307,7 +312,7 @@
       }
       lockerSections.replaceChildren();
       lockerStatus.textContent = "Загружаем…";
-      if (liveData?.page && item.id && parent !== window) {
+      if (liveData?.roboGames && item.id && parent !== window) {
         parent.postMessage({ type: "catalog-detail-request", section, id: item.id, requestId }, "*");
         return;
       }
