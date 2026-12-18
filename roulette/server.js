@@ -61,6 +61,9 @@ const ROBOGAMES_PRODUCT_ENDPOINTS = {
 };
 const publicCatalogPages = new Map();
 const publicCatalogRequests = new Map();
+let roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
+let roboGamesPublishedIndex;
+let roboGamesIndexTask;
 const CATALOG_PREVIEW_EXAMPLES = [
   {
     available: true, priceKopecks: 1000, skinCount: 5, lastActive: "2025-01-05",
@@ -129,8 +132,18 @@ async function refreshCompleteCatalog() {
   return { items: catalogPreviewItems(data.products), complete: true, updatedAt: new Date().toISOString() };
 }
 
-async function supplierPreviewData(page) {
-  if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) return publicCatalogPreview(page);
+async function supplierPreviewData() {
+  if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
+    const current = roboGamesPublishedIndex || roboGamesIndex;
+    return {
+      items: [...current.items.values()],
+      complete: Boolean(roboGamesPublishedIndex),
+      roboGames: true,
+      updatedAt: current.updatedAt,
+      scanned: current.scanned,
+      total: current.total
+    };
+  }
   if (completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
     return completeCatalogSnapshot;
   }
@@ -144,7 +157,7 @@ async function supplierPreviewData(page) {
 
 function warmCompleteCatalog() {
   if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) return;
-  void supplierPreviewData(1).catch(() => {
+  void supplierPreviewData().catch(() => {
     console.warn("Не удалось обновить полную выгрузку каталога.");
   });
 }
@@ -187,6 +200,8 @@ async function refreshRoboGamesCatalog(page) {
   }
   if (!response.ok) throw new Error("RoboGames вернул HTTP " + response.status);
   const html = await response.text();
+  const actualPage = Number(/data-current-page="(\d+)"/.exec(html)?.[1]);
+  if (actualPage !== page) throw new Error("RoboGames вернул страницу " + (actualPage || "без номера") + " вместо " + page + ".");
   const products = parseRoboGamesCatalog(html);
   const pages = Math.max(page, ...Array.from(
     html.matchAll(/<a\b[^>]*\bhref="\/fortnite\/account\/unique\/page\/(\d{1,6})"/gi),
@@ -214,6 +229,40 @@ async function publicCatalogPreview(page) {
     publicCatalogRequests.set(page, refresh);
   }
   return publicCatalogRequests.get(page);
+}
+
+async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  const index = roboGamesIndex;
+  while (!index.total || index.scanned < index.total) {
+    if (index.scanned) await wait(1500);
+    const page = index.scanned + 1;
+    const batch = await readPage(page);
+    if (batch.page !== page) {
+      if (batch.pages > index.scanned) throw new Error("RoboGames вернул другую страницу.");
+      index.total = batch.pages;
+      break;
+    }
+    for (const item of batch.items) index.items.set(item.id, item);
+    index.total = batch.pages;
+    index.scanned = page;
+    index.updatedAt = batch.updatedAt;
+  }
+  roboGamesPublishedIndex = { ...index, updatedAt: new Date().toISOString() };
+  roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
+}
+
+function refreshRoboGamesIndex() {
+  if (roboGamesIndexTask) return;
+  let next = 6 * 60 * 60 * 1000;
+  roboGamesIndexTask = indexRoboGames()
+    .catch(error => {
+      console.warn("Фоновый сбор каталога RoboGames приостановлен:", error.message);
+      next = 15 * 60 * 1000;
+    })
+    .finally(() => {
+      roboGamesIndexTask = null;
+      setTimeout(refreshRoboGamesIndex, next).unref();
+    });
 }
 
 function roboGamesLockerSections(data) {
@@ -2679,7 +2728,7 @@ const server =
           if (!u) return;
           if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
-          if (![...publicCatalogPages.values()].some(page => page.items.some(item => item.id === productId))) {
+          if (!(roboGamesPublishedIndex || roboGamesIndex).items.has(productId)) {
             return send(res, 404, { error: "Товар больше не отображается в каталоге." });
           }
           try {
@@ -2712,13 +2761,12 @@ const server =
           }
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
-            const page = /^\d{1,6}$/.test(mode.get("page") || "") ? Math.max(1, Number(mode.get("page"))) : 1;
             const imported = mode.get("imported") === "1" ? shopDb.catalogPreviewImport : null;
             const data = mode.get("examples") === "1"
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
-              : await supplierPreviewData(page);
+              : await supplierPreviewData();
             if (mode.get("format") === "json") return send(res, 200, data);
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
@@ -3210,6 +3258,7 @@ async function startServer() {
   server.listen(
   PORT,
   async () => {
+    if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) refreshRoboGamesIndex();
 
     console.log(
       "Сервер запущен на порту",
