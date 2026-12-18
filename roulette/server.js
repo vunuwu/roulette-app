@@ -1001,17 +1001,17 @@ function buildBackup() {
   };
 }
 
-async function tgUpload(method, fields, fileField, fileName, buffer) {
+async function tgUpload(method, fields, fileField, fileName, buffer, contentType = "application/json") {
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) form.append(k, String(v));
-  form.append(fileField, new Blob([buffer], { type: "application/json" }), fileName);
+  form.append(fileField, new Blob([buffer], { type: contentType }), fileName);
 
   const r = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
     method: "POST",
     body: form
   });
   const data = await r.json().catch(() => ({}));
-  if (!data.ok) throw new Error(`${method}: ${data.description || r.status}`);
+  if (!data.ok) throw Object.assign(new Error(`${method}: ${data.description || r.status}`), { telegramCode: data.error_code });
   return data.result;
 }
 
@@ -1170,9 +1170,9 @@ async function tgApi(method, body, signal) {
     await r.json().catch(() => ({}));
 
   if (!data.ok) {
-    throw new Error(
+    throw Object.assign(new Error(
       `${method}: ${data.description || r.status}`
-    );
+    ), { telegramCode: data.error_code });
   }
 
   return data.result;
@@ -1182,15 +1182,48 @@ async function tgApi(method, body, signal) {
 let restockSending = false;
 function enqueueRestock(product, added, available) {
   if (!Array.isArray(shopDb.restockNotifications)) shopDb.restockNotifications = [];
+  const stock = shopStock[String(product.id)];
   shopDb.restockNotifications.push({
     id: crypto.randomUUID(), productId: String(product.id), name: String(product.name || "Аккаунт").slice(0, 120),
     category: product.category === "random" ? "random" : "stock",
+    priceKopecks: priceKopecks(product.price),
+    priceStars: stock?.auto ? stock.priceStars : null,
+    photo: product.images?.[0] || product.image || null,
     added, available
   });
   saveShop();
   void sendRestockNotifications();
 }
 
+async function sendRestockPost(photo, text, replyMarkup) {
+  const fields = { chat_id: SHOP_CHANNEL_ID, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) };
+  try {
+    if (typeof photo === "string" && photo.startsWith("https://")) {
+      const url = photo.replace(/^https:\/\/res\.cloudinary\.com\/([\w-]+)\/image\/upload\//,
+        "https://res.cloudinary.com/$1/image/upload/f_jpg/");
+      await tgApi("sendPhoto", { ...fields, photo: url, caption: text });
+      return;
+    }
+    const local = typeof photo === "string" && /^\/product-images\/([\w.-]+\.(jpe?g|png|webp))$/i.exec(photo);
+    if (local) {
+      const [, name, ext] = local;
+      const bytes = await fs.promises.readFile(path.join(SHOP_IMAGES_DIR, name));
+      const mime = ext.toLowerCase().replace(/^jpg$/, "jpeg");
+      await tgUpload("sendPhoto", {
+        chat_id: SHOP_CHANNEL_ID,
+        caption: text,
+        ...(replyMarkup ? { reply_markup: JSON.stringify(replyMarkup) } : {})
+      }, "photo", name, bytes, "image/" + mime);
+      return;
+    }
+  } catch (e) {
+    if (e.telegramCode !== 400 && e.code !== "ENOENT") throw e;
+    console.warn("Не удалось прикрепить фото к пополнению:", e.message);
+  }
+  await tgApi("sendMessage", { ...fields, text });
+}
+
+const restockRubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB" });
 async function sendRestockNotifications() {
   if (restockSending) return;
   restockSending = true;
@@ -1198,13 +1231,18 @@ async function sendRestockNotifications() {
     while (Array.isArray(shopDb.restockNotifications) && shopDb.restockNotifications.length) {
       const item = shopDb.restockNotifications[0];
       const section = item.category === "random" ? "🎲 Рандом-аккаунты" : "📦 Аккаунты в наличии";
-      await tgApi("sendMessage", {
-        chat_id: SHOP_CHANNEL_ID,
-        text: `🛍 Пополнение магазина!\n\n${section}\n${item.name}\nДобавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`,
-        ...(/^\d+$/.test(String(item.productId || "")) ? {
-          reply_markup: { inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]] }
-        } : {})
-      });
+      const product = shopDb.products.find(p => p && String(p.id) === item.productId);
+      const amount = item.priceKopecks === undefined ? priceKopecks(product?.price) : item.priceKopecks;
+      const photo = item.photo === undefined ? product?.images?.[0] || product?.image : item.photo;
+      const stock = shopStock[item.productId];
+      const stars = item.priceStars === undefined && stock?.auto ? stock.priceStars : item.priceStars;
+      const prices = [amount > 0 && restockRubles.format(amount / 100).replace(/,00(?=\s)/, ""), stars > 0 && `${stars} ⭐`].filter(Boolean);
+      const priceLine = prices.length ? `Цена: ${prices.join(" · ")}\n` : "";
+      const text = `🛍 Пополнение магазина!\n\n${section}\n${item.name}\n${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
+      const replyMarkup = /^\d+$/.test(String(item.productId || "")) ? {
+        inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]]
+      } : undefined;
+      await sendRestockPost(photo, text, replyMarkup);
       // Удаляем только отправленное событие, даже если каталог восстановили во время запроса.
       shopDb.restockNotifications = (shopDb.restockNotifications || []).filter(x => x.id !== item.id);
       saveShop();
@@ -2427,9 +2465,10 @@ const server =
             st.auto = auto;
             st.priceStars = price;
             saveShopStock();
-            const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
-            if (!wasAuto && auto && product && product.category === "random" && stockAvailable(productId) > 0) {
-              try { enqueueRestock(product, stockAvailable(productId), stockAvailable(productId)); }
+            const available = stockAvailable(productId);
+            const previousQuantity = stockProduct.category === "random" ? 0 : Number(stockProduct.quantity) || 0;
+            if (!wasAuto && auto && available > previousQuantity) {
+              try { enqueueRestock(stockProduct, available - previousQuantity, available); }
               catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
             }
             return send(res, 200, { ok: true, auto: st.auto, priceStars: st.priceStars });
@@ -2446,6 +2485,10 @@ const server =
             st.items = st.items.filter(it => it.status !== "available");
             st.items.push({ id: Date.now() + crypto.randomInt(1, 100000), cred, status: "available", addedAt: Date.now() });
             try { saveShopStock(); } catch { st.items = previous; return send(res, 500, { error: "Не удалось сохранить данные аккаунта." }); }
+            if (st.auto && available.length === 0) {
+              try { enqueueRestock(stockProduct, 1, 1); }
+              catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
+            }
             return send(res, 200, { ok: true });
           }
 
@@ -2469,9 +2512,8 @@ const server =
               });
             }
             saveShopStock();
-            const product = shopDb.products.find(p => String(p.id) === productId && p.active !== false);
-            if (product && product.category === "random" && st.auto) {
-              try { enqueueRestock(product, lines.length, stockAvailable(productId)); }
+            if (st.auto) {
+              try { enqueueRestock(stockProduct, lines.length, stockAvailable(productId)); }
               catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
             }
             return send(res, 200, { ok: true, added: lines.length, available: stockAvailable(productId) });
