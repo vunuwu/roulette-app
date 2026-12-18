@@ -196,8 +196,8 @@ let db = {
 // Отдельное постоянное хранилище каталога магазина.
 let shopDb = { products: [] };
 const SHOP_CATEGORIES = [
-  { id: "stock", name: "В наличии", icon: "📦", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
-  { id: "random", name: "Рандом", icon: "🎲", description: "Аккаунт из выбранной категории. Характеристики и условия указаны в карточке товара." },
+  { id: "stock", name: "Без отдельного раздела", icon: "", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
+  { id: "random", name: "Без отдельного раздела (автовыдача)", icon: "", description: "Характеристики и условия указаны в карточке товара." },
   { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
   { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
 ];
@@ -1185,7 +1185,6 @@ function enqueueRestock(product, added, available) {
   const stock = shopStock[String(product.id)];
   shopDb.restockNotifications.push({
     id: crypto.randomUUID(), productId: String(product.id), name: String(product.name || "Аккаунт").slice(0, 120),
-    category: product.category === "random" ? "random" : "stock",
     priceKopecks: priceKopecks(product.price),
     priceStars: stock?.auto ? stock.priceStars : null,
     photo: product.images?.[0] || product.image || null,
@@ -1230,7 +1229,6 @@ async function sendRestockNotifications() {
   try {
     while (Array.isArray(shopDb.restockNotifications) && shopDb.restockNotifications.length) {
       const item = shopDb.restockNotifications[0];
-      const section = item.category === "random" ? "🎲 Рандом-аккаунты" : "📦 Аккаунты в наличии";
       const product = shopDb.products.find(p => p && String(p.id) === item.productId);
       const amount = item.priceKopecks === undefined ? priceKopecks(product?.price) : item.priceKopecks;
       const photo = item.photo === undefined ? product?.images?.[0] || product?.image : item.photo;
@@ -1238,7 +1236,7 @@ async function sendRestockNotifications() {
       const stars = item.priceStars === undefined && stock?.auto ? stock.priceStars : item.priceStars;
       const prices = [amount > 0 && restockRubles.format(amount / 100).replace(/,00(?=\s)/, ""), stars > 0 && `${stars} ⭐`].filter(Boolean);
       const priceLine = prices.length ? `Цена: ${prices.join(" · ")}\n` : "";
-      const text = `🛍 Пополнение магазина!\n\n${section}\n${item.name}\n${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
+      const text = `🛍 Пополнение магазина!\n\n${item.name}\n${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
       const replyMarkup = /^\d+$/.test(String(item.productId || "")) ? {
         inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]]
       } : undefined;
