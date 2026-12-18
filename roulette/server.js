@@ -1238,7 +1238,7 @@ async function sendRestockNotifications() {
       const priceLine = prices.length ? `Цена: ${prices.join(" · ")}\n` : "";
       const text = `🛍 Пополнение магазина!\n\n${item.name}\n${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
       const replyMarkup = /^\d+$/.test(String(item.productId || "")) ? {
-        inline_keyboard: [[{ text: "🛒 Открыть товар", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]]
+        inline_keyboard: [[{ text: "🛒 Открыть товар", style: "primary", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]]
       } : undefined;
       await sendRestockPost(photo, text, replyMarkup);
       // Удаляем только отправленное событие, даже если каталог восстановили во время запроса.
