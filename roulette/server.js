@@ -265,6 +265,7 @@ function refreshRoboGamesIndex() {
     });
 }
 
+
 function roboGamesLockerSections(data) {
   const categories = {
     skins: "Скины", backpacks: "Рюкзаки", pickaxes: "Кирки",
