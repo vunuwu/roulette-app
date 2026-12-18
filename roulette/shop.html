@@ -356,7 +356,12 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   </nav>
   <small>verplatega</small>
 </footer>
-<div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button></div>
+<div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button><button id="navCatalogPreview" type="button" hidden>Тестовый каталог</button></div>
+<section id="catalogPreview" class="admin" hidden>
+  <h2>Тестовый каталог</h2>
+  <p id="catalogPreviewStatus" role="status"></p>
+  <iframe id="catalogPreviewFrame" title="Предпросмотр каталога" sandbox="allow-scripts" style="width:100%;height:75vh;border:0;border-radius:12px" hidden></iframe>
+</section>
 <section id="adminPurchases" class="admin" hidden>
   <h2>Архив покупок</h2>
   <form id="purchaseSearch">
@@ -513,6 +518,22 @@ function showAdmin(view){
   updateAdminMenu();
   $('adminOverlay').scrollTop=0;
   if(view==='purchases'&&!$('adminPurchases').hidden)loadAdminPurchases();
+  if(view==='catalog-preview'&&!$('catalogPreview').hidden)loadCatalogPreview();
+}
+async function loadCatalogPreview(){
+  const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
+  frame.hidden=true;
+  frame.removeAttribute('srcdoc');
+  status.textContent='Загрузка…';
+  try{
+    const response=await api('/api/admin/catalog-preview',{cache:'no-store'});
+    if(!response.ok)throw Error((await response.json()).error||'Не удалось загрузить каталог.');
+    const previewHtml=await response.text();
+    if(!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
+    frame.srcdoc=previewHtml;
+    frame.hidden=false;
+    status.textContent='';
+  }catch(error){status.textContent=error.message}
 }
 function updateAdminMenu(){
   const rights=window.__rights||[];
@@ -521,7 +542,8 @@ function updateAdminMenu(){
     ['purchases','navPurchases','adminPurchases',rights.includes('purchase_archive')],
     ['reviews','navReviews','reviewAdmin',rights.includes('review_invites')||rights.includes('review_moderation')],
     ['managers','navManagers','managerAdmin',shopOwner],
-    ['settings','navSettings','storeSettings',shopOwner]
+    ['settings','navSettings','storeSettings',shopOwner],
+    ['catalog-preview','navCatalogPreview','catalogPreview',shopOwner]
   ];
   $('adminLaunch').hidden=!sections.some(([, , , allowed])=>allowed);
   for(const [view,nav,section,allowed] of sections){
@@ -536,7 +558,7 @@ $('adminLaunch').onclick=()=>{
   if(button)showAdmin(button.dataset.view);
 };
 $('adminClose').onclick=()=>{$('adminOverlay').hidden=true};
-for(const id of ['navProduct','navPurchases','navReviews','navManagers','navSettings']){
+for(const id of ['navProduct','navPurchases','navReviews','navManagers','navSettings','navCatalogPreview']){
   $(id).onclick=()=>showAdmin($(id).dataset.view);
 }
 const catOf=p=>categories.some(c=>c.id===p.category)?p.category:"stock";
