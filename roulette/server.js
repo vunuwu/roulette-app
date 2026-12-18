@@ -2690,6 +2690,7 @@ const server =
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), updatedAt: imported?.updatedAt }
               : await supplierPreviewData(page);
+            if (mode.get("format") === "json") return send(res, 200, data);
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
