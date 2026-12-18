@@ -14,6 +14,10 @@
 //   BACKUP_MINUTES  как часто делать бэкап в Telegram, если данные менялись (по умолчанию 10)
 //   SHOP_EDITOR_IDS Telegram ID людей, которым можно управлять товарами магазина (через запятую)
 //   STATS_TZ        сдвиг часового пояса для статистики по дням, часы (по умолчанию 3 = МСК)
+//   SUPPLIER_CATALOG_URL   HTTPS-адрес согласованной с поставщиком JSON-выгрузки
+//   SUPPLIER_CATALOG_TOKEN   необязательный Bearer-токен выгрузки
+//   Формат выгрузки: { "products": [{ "available": true, "priceKopecks": 10000,
+//     "skinCount": 12, "lastActive": "2025-03-01", "lockerItemIds": [] }] }
 
 const http = require("http");
 const fs = require("fs");
@@ -41,6 +45,81 @@ const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1
 const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
 const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
 const MAX_PLATEGA_KOPECKS = 1000000;
+const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
+const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
+
+function catalogPreviewItems(products, now = Date.now()) {
+  const dayMs = 86400000;
+  const today = Math.floor(now / dayMs);
+  const result = [];
+  for (const product of products) {
+    if (!product || product.available !== true || !Number.isSafeInteger(product.priceKopecks) ||
+        product.priceKopecks <= 0 || !Number.isSafeInteger(product.skinCount) || product.skinCount < 0 ||
+        typeof product.lastActive !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(product.lastActive)) continue;
+    const lastActive = Date.parse(product.lastActive + "T00:00:00Z");
+    if (!Number.isFinite(lastActive) || new Date(lastActive).toISOString().slice(0, 10) !== product.lastActive) continue;
+    const days = today - Math.floor(lastActive / dayMs);
+    const retailKopecks = Math.round(product.priceKopecks * 8.5);
+    if (days <= 70 || !Number.isSafeInteger(retailKopecks)) continue;
+    result.push({
+      skins: product.skinCount,
+      days,
+      price: retailKopecks / 100,
+      lockerItemIds: Array.isArray(product.lockerItemIds)
+        ? [...new Set(product.lockerItemIds.filter(id => typeof id === "string" && /^[\w-]{1,150}$/.test(id)))]
+        : []
+    });
+  }
+  return result;
+}
+
+async function supplierPreviewData() {
+  if (shopDb.catalogPreviewImport) {
+    return {
+      items: catalogPreviewItems(shopDb.catalogPreviewImport.products),
+      updatedAt: shopDb.catalogPreviewImport.updatedAt
+    };
+  }
+  if (!SUPPLIER_CATALOG_URL) return null;
+  const url = new URL(SUPPLIER_CATALOG_URL);
+  if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      ...(SUPPLIER_CATALOG_TOKEN ? { Authorization: "Bearer " + SUPPLIER_CATALOG_TOKEN } : {})
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error("Поставщик не вернул каталог.");
+  const data = await response.json();
+  if (!Array.isArray(data.products)) throw new Error("Неизвестный формат выгрузки поставщика.");
+  return { items: catalogPreviewItems(data.products), updatedAt: new Date().toISOString() };
+}
+
+function normalizeCatalogImport(data) {
+  if (!Array.isArray(data?.products) || data.products.length > 10000) throw new Error("Ожидается JSON с массивом products, до 10000 товаров.");
+  return data.products.map((product, index) => {
+    if (!product || typeof product.available !== "boolean" ||
+        !Number.isSafeInteger(product.priceKopecks) || product.priceKopecks <= 0 ||
+        !Number.isSafeInteger(product.skinCount) || product.skinCount < 0 ||
+        (product.lastActive !== null && (typeof product.lastActive !== "string" ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(product.lastActive) ||
+          !Number.isFinite(Date.parse(product.lastActive + "T00:00:00Z")) ||
+          new Date(product.lastActive + "T00:00:00Z").toISOString().slice(0, 10) !== product.lastActive)) ||
+        (product.lockerItemIds !== undefined && (!Array.isArray(product.lockerItemIds) ||
+          product.lockerItemIds.some(id => typeof id !== "string" || !/^[\w-]{1,150}$/.test(id))))) {
+      throw new Error("Проверьте поля товара №" + (index + 1) + ".");
+    }
+    return {
+      available: product.available,
+      priceKopecks: product.priceKopecks,
+      skinCount: product.skinCount,
+      lastActive: product.lastActive,
+      lockerItemIds: [...new Set(product.lockerItemIds || [])]
+    };
+  });
+}
 
 if (!BOT_TOKEN || !WEBHOOK_SECRET) {
   console.error("Задайте переменные BOT_TOKEN и WEBHOOK_SECRET");
@@ -2394,11 +2473,42 @@ const server =
           return send(res, 200, { announcement: db.announcement || null });
         }
 
+        if (url === "/api/admin/catalog-preview/import" && req.method === "POST") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const body = await readBody(req);
+          let products;
+          try {
+            products = normalizeCatalogImport(body);
+          } catch (error) {
+            return send(res, 400, { error: error.message });
+          }
+          const previous = shopDb.catalogPreviewImport;
+          shopDb.catalogPreviewImport = { products, updatedAt: new Date().toISOString() };
+          try {
+            saveShop();
+          } catch {
+            shopDb.catalogPreviewImport = previous;
+            return send(res, 500, { error: "Не удалось сохранить каталог." });
+          }
+          return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).length });
+        }
+
         if (url === "/api/admin/catalog-preview" && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
-          const html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"));
+          let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
+          try {
+            const data = await supplierPreviewData();
+            if (data) html = html.replace(
+              '<script type="application/json" id="catalog-data">null</script>',
+              () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
+            );
+          } catch {
+            return send(res, 502, { error: "Не удалось обновить каталог поставщика. Проверьте адрес и формат выгрузки." });
+          }
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "private, no-store",
