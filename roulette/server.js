@@ -47,6 +47,23 @@ const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
 const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
+const CATALOG_PREVIEW_EXAMPLES = [
+  {
+    available: true, priceKopecks: 1000, skinCount: 5, lastActive: "2025-01-05",
+    lockerItemIds: [
+      "Character_AlmondSplash", "Character_Blowwire",
+      "Character_CardboardCrew_Holiday", "Character_WeepingWoodsFestive"
+    ]
+  },
+  {
+    available: true, priceKopecks: 1000, skinCount: 12, lastActive: "2025-03-01",
+    lockerItemIds: [
+      "CID_777_Athena_Commando_M_RacerZero", "CID_845_Athena_Commando_M_HightowerTapas",
+      "CID_772_Athena_Commando_M_Sandcastle", "CID_770_Athena_Commando_F_MechanicalEngineer",
+      "CID_776_Athena_Commando_M_ProfessorPup", "CID_774_Athena_Commando_M_TacticalScuba"
+    ]
+  }
+];
 
 function catalogPreviewItems(products, now = Date.now()) {
   const dayMs = 86400000;
@@ -80,7 +97,9 @@ async function supplierPreviewData() {
       updatedAt: shopDb.catalogPreviewImport.updatedAt
     };
   }
-  if (!SUPPLIER_CATALOG_URL) return null;
+  if (!SUPPLIER_CATALOG_URL) {
+    return { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true };
+  }
   const url = new URL(SUPPLIER_CATALOG_URL);
   if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
   const response = await fetch(url, {
@@ -98,8 +117,10 @@ async function supplierPreviewData() {
 }
 
 function normalizeCatalogImport(data) {
-  if (!Array.isArray(data?.products) || data.products.length > 10000) throw new Error("Ожидается JSON с массивом products, до 10000 товаров.");
-  return data.products.map((product, index) => {
+  const products = Array.isArray(data) ? data : data?.products;
+  if (!Array.isArray(products)) throw new Error("В полученном JSON нет списка товаров products. Выберите файл каталога или вставьте JSON из шаблона.");
+  if (products.length > 10000) throw new Error("В одном файле допускается до 10000 товаров.");
+  return products.map((product, index) => {
     if (!product || typeof product.available !== "boolean" ||
         !Number.isSafeInteger(product.priceKopecks) || product.priceKopecks <= 0 ||
         !Number.isSafeInteger(product.skinCount) || product.skinCount < 0 ||
@@ -2501,7 +2522,9 @@ const server =
           if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
-            const data = await supplierPreviewData();
+            const data = new URLSearchParams(req.url.split("?")[1]).get("examples") === "1"
+              ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
+              : await supplierPreviewData();
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
