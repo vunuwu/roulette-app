@@ -18,8 +18,17 @@
     p { margin: 0; color: var(--muted); }
     .notice, .filter-results { font-size: 12px; margin: 12px 0; color: #b9d3cc; }
     .toolbar { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(145px, 1fr); gap: 10px; margin: 14px 0 10px; }
-    .toolbar label { display: grid; gap: 6px; min-width: 0; color: #bdd3d1; font-size: 12px; }
-    .toolbar input, .pagination input, select { min-width: 0; background: rgba(2,17,25,.4); color: var(--text); font: 14px Onest, system-ui, sans-serif; padding: 11px 12px; border-radius: 14px; border: 1px solid var(--line); box-shadow: inset 0 1px 8px rgba(0,0,0,.1); }
+    .toolbar label, .filters label { display: grid; gap: 6px; min-width: 0; color: #bdd3d1; font-size: 12px; }
+    .toolbar input, .filters input, .pagination input, select { width: 100%; min-width: 0; background: rgba(2,17,25,.4); color: var(--text); font: 14px Onest, system-ui, sans-serif; padding: 11px 12px; border-radius: 14px; border: 1px solid var(--line); box-shadow: inset 0 1px 8px rgba(0,0,0,.1); }
+    .toolbar > label:first-child { grid-column: 1 / -1; }
+    .filters { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: rgba(217,255,245,.045); }
+    .filters summary { cursor: pointer; font-weight: 700; }
+    .filter-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 12px 0; }
+    .filter-error { color: #ffd1c5; font-size: 12px; }
+    .filter-error:empty { display: none; }
+    .catalog-group + .catalog-group { margin-top: 22px; }
+    .catalog-group h2 { margin: 0 0 8px; font-size: 16px; }
+    .catalog-group h2 span { color: var(--muted); font-size: 12px; font-weight: 500; margin-left: 6px; }
     :is(button, input, select):focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
     .products { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
     .card { min-width: 0; position: relative; display: flex; flex-direction: column; border: 1px solid rgba(204,241,224,.3); border-radius: 18px; overflow: hidden; background: linear-gradient(155deg, #234b42, #15352f 48%, #102b32); box-shadow: 0 12px 28px rgba(0,0,0,.24), inset 0 1px rgba(255,255,255,.14); }
@@ -32,7 +41,7 @@
     dialog::backdrop { background: #040b17cc; }
     .product-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .product-header h2 { margin: 0; font-size: 22px; }
-    .product-header button, .product-tabs button, .pagination button { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+    .product-header button, .product-tabs button, .pagination button, .filters button { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
     .product-tabs, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
     .product-tabs button[aria-pressed="true"] { border-color: rgba(231,255,246,.3); color: #f4fffa; background: linear-gradient(135deg, rgba(206,255,234,.29), rgba(151,220,208,.15)); }
     .pagination button:disabled { cursor: default; opacity: .55; }
@@ -58,7 +67,7 @@
     @media (max-width: 520px) {
       main { padding: 12px 9px 26px; }
       .hero { padding: 25px 18px; border-radius: 24px; }
-      .toolbar { grid-template-columns: 1fr; }
+      .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .products { gap: 7px; }
       .card { border-radius: 14px; }
       .card-body { padding: 9px 7px; }
@@ -79,11 +88,35 @@
       <label>Сортировка<select id="sort">
         <option value="recent">По порядку каталога</option>
         <option value="price">Сначала дешевле</option>
-        <option value="skins">Сначала больше скинов</option>
+        <option value="price-desc">Сначала дороже</option>
+        <option value="skins">Больше скинов</option>
+        <option value="skins-asc">Меньше скинов</option>
+        <option value="days">Дольше без активности</option>
+      </select></label>
+      <label>Группировка<select id="group">
+        <option value="none">Общий список</option>
+        <option value="skins">По числу скинов</option>
+        <option value="price">По цене</option>
+        <option value="days">По отлёжке</option>
       </select></label>
     </div>
-    <p id="count" class="filter-results" aria-live="polite"></p>
-    <section class="products" id="products" aria-live="polite"></section>
+    <details id="filters" class="filters">
+      <summary id="filter-summary">Фильтры</summary>
+      <div class="filter-grid">
+        <label>Цена от, ₽<input id="price-min" type="number" min="0" step="0.01" placeholder="Любая"></label>
+        <label>Цена до, ₽<input id="price-max" type="number" min="0" step="0.01" placeholder="Любая"></label>
+        <label>Скинов от<input id="skins-min" type="number" min="0" step="1" placeholder="Любое"></label>
+        <label>Скинов до<input id="skins-max" type="number" min="0" step="1" placeholder="Любое"></label>
+        <label>Отлёжка<select id="days-min">
+          <option value="">Больше 70 дней</option>
+          <option value="90">От 90 дней</option>
+          <option value="180">От 180 дней</option>
+          <option value="365">От года</option>
+        </select></label>
+      </div>
+      <p id="filter-error" class="filter-error" role="status"></p>
+      <button id="filter-reset" type="button">Сбросить фильтры</button>
+    </details>
     <nav id="pagination" aria-label="Страницы каталога" hidden>
       <div class="pagination">
         <button id="page-prev" type="button">Назад</button>
@@ -94,6 +127,8 @@
         <button id="page-next" type="button">Далее</button>
       </div>
     </nav>
+    <p id="count" class="filter-results" aria-live="polite"></p>
+    <div id="products"></div>
   </main>
   <dialog id="product-dialog" aria-labelledby="product-title">
     <div class="product-header">
@@ -324,16 +359,67 @@
     });
 
     const products = document.querySelector("#products");
-    const sort = document.querySelector("#sort");
-    const search = document.querySelector("#search");
-    function render() {
-      const query = search.value.trim().toLowerCase();
-      const sorted = items.filter(item => (item.name || "Аккаунт Fortnite").toLowerCase().includes(query));
-      if (sort.value === "skins") sorted.sort((a, b) => b.skins - a.skins);
-      if (sort.value === "price") sorted.sort((a, b) => a.price - b.price);
-      document.querySelector("#count").textContent = "Найдено аккаунтов: " + sorted.length;
-      products.replaceChildren();
-      for (const item of sorted) {
+    const controls = Object.fromEntries(
+      ["search", "sort", "group", "price-min", "price-max", "skins-min", "skins-max", "days-min"]
+        .map(id => [id, document.getElementById(id)])
+    );
+    const rangeFields = [
+      ["price", "price-min", "price-max", "цены"],
+      ["skins", "skins-min", "skins-max", "числа скинов"],
+      ["days", "days-min", null, "отлёжки"]
+    ];
+    const filters = document.querySelector("#filters");
+    const filterSummary = document.querySelector("#filter-summary");
+    const filterError = document.querySelector("#filter-error");
+    const cardNodes = new WeakMap();
+    const sorts = {
+      price: (a, b) => a.price - b.price,
+      "price-desc": (a, b) => b.price - a.price,
+      skins: (a, b) => b.skins - a.skins,
+      "skins-asc": (a, b) => a.skins - b.skins,
+      days: (a, b) => b.days - a.days
+    };
+    const groupBands = {
+      skins: [[20, "До 20 скинов"], [50, "20–49 скинов"], [100, "50–99 скинов"], [Infinity, "100+ скинов"]],
+      price: [[500, "До 500 ₽"], [1500, "500–1 499,99 ₽"], [5000, "1 500–4 999,99 ₽"], [Infinity, "От 5 000 ₽"]],
+      days: [[90, "71–89 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"]]
+    };
+    const normalizeSearch = value => value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+    let namesByItem;
+    if (items.some(item => item.lockerItemIds?.length)) {
+      loadCosmetics().then(catalog => {
+        namesByItem = new WeakMap(items.map(item => [
+          item,
+          item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || ""
+        ]));
+        if (controls.search.value.trim()) render();
+      }).catch(() => {});
+    }
+
+    function selectAccounts() {
+      const bounds = [];
+      for (const [key, minId, maxId, label] of rangeFields) {
+        const minField = controls[minId];
+        const maxField = controls[maxId];
+        const min = minField.value === "" ? 0 : Number(minField.value);
+        const max = !maxField || maxField.value === "" ? Infinity : Number(maxField.value);
+        if (!minField.validity.valid || (maxField && !maxField.validity.valid) || min > max) {
+          return { error: "Проверьте диапазон " + label + "." };
+        }
+        bounds.push([key, min, max]);
+      }
+      const terms = normalizeSearch(controls.search.value.trim()).split(/\s+/).filter(Boolean);
+      const selected = items.filter(item => {
+        const name = normalizeSearch((item.name || "Аккаунт Fortnite") + " " + (namesByItem?.get(item) || ""));
+        return terms.every(term => name.includes(term)) && bounds.every(([key, min, max]) => item[key] >= min && item[key] <= max);
+      });
+      const compare = sorts[controls.sort.value];
+      if (compare) selected.sort(compare);
+      return { selected };
+    }
+
+    function catalogCard(item) {
+        if (cardNodes.has(item)) return cardNodes.get(item);
         const card = document.querySelector("#card-template").content.cloneNode(true);
         card.querySelector(".cover strong").textContent = item.skins;
         card.querySelector("h3").textContent = item.name || "Аккаунт Fortnite";
@@ -362,18 +448,80 @@
             }
           }).catch(() => {});
         }
-        products.append(card);
-      }
-      if (!sorted.length) {
+        const article = card.firstElementChild;
+        cardNodes.set(item, article);
+        return article;
+    }
+
+    function render() {
+      const activeCount = ["price-min", "price-max", "skins-min", "skins-max", "days-min"]
+        .filter(id => controls[id].value !== "").length;
+      filterSummary.textContent = activeCount ? "Фильтры · " + activeCount : "Фильтры";
+      const { selected = [], error } = selectAccounts();
+      const scope = liveData?.page ? " на странице" : "";
+      document.querySelector("#count").textContent = error ? "" : "Аккаунты" + scope + " · " + selected.length + " из " + items.length;
+      filterError.textContent = error || "";
+      products.replaceChildren();
+      if (error) return;
+      if (!selected.length) {
         const empty = document.createElement("p");
         empty.className = "empty";
-        empty.textContent = "Подходящих аккаунтов пока нет.";
+        empty.textContent = liveData?.pages > 1
+          ? "На этой странице нет подходящих аккаунтов. Измените фильтры или перейдите на другую страницу."
+          : "По выбранным условиям аккаунтов нет.";
         products.append(empty);
+        return;
+      }
+      const group = controls.group.value;
+      const bands = groupBands[group];
+      let min = 0;
+      for (const [max, label] of bands || [[Infinity, ""]]) {
+        const members = bands ? selected.filter(item => item[group] >= min && item[group] < max) : selected;
+        min = max;
+        if (!members.length) continue;
+        const section = document.createElement("section");
+        section.className = "catalog-group";
+        if (label) {
+          const heading = document.createElement("h2");
+          const count = document.createElement("span");
+          heading.textContent = label;
+          count.textContent = String(members.length);
+          heading.append(count);
+          section.append(heading);
+        }
+        const grid = document.createElement("div");
+        grid.className = "products";
+        for (const item of members) grid.append(catalogCard(item));
+        section.append(grid);
+        products.append(section);
       }
     }
-    sort.addEventListener("change", render);
-    search.addEventListener("input", render);
+
+    function updateFilters() {
+      render();
+      if (parent === window) return;
+      const values = Object.fromEntries(Object.entries(controls).map(([id, field]) => [id, field.value]));
+      parent.postMessage({ type: "catalog-filter-state", values, expanded: filters.open }, "*");
+    }
+    for (const field of Object.values(controls)) field.addEventListener("input", updateFilters);
+    filters.addEventListener("toggle", updateFilters);
+    document.querySelector("#filter-reset").onclick = () => {
+      for (const [id, field] of Object.entries(controls)) {
+        field.value = id === "sort" ? "recent" : id === "group" ? "none" : "";
+      }
+      updateFilters();
+    };
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "catalog-filter-restore") return;
+      const { values, expanded } = event.data;
+      for (const [id, field] of Object.entries(controls)) {
+        if (typeof values?.[id] === "string") field.value = values[id];
+      }
+      filters.open = expanded === true;
+      render();
+    });
     render();
+    if (parent !== window) parent.postMessage({ type: "catalog-filter-ready" }, "*");
   </script>
 </body>
 </html>
