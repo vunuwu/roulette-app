@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Наличие магазина — honestiTG</title>
+<title>Магазин аккаунтов Fortnite — honestiTG</title>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0a1424;--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.2);--blue:#398fd0}
@@ -496,13 +496,8 @@ function matchesFilters(p){
   if(selectedEmotes.size){const ids=productEmotes.get(p.id);if(!ids||![...selectedEmotes].every(id=>ids.has(id)))return false}
   return true;
 }
-const accountCategories=new Set(['stock','full','accounts']);
 const visible=()=>{
-  const allCategories=new Set([...accountCategories, ...categories.filter(c=>c.hidden).map(c=>c.id)]);
-  const list=products.filter(p=>{
-    const category=catOf(p);
-    return (tab==='all_accounts'?allCategories.has(category):category===tab)&&matchesFilters(p);
-  });
+  const list=products.filter(p=>(tab==='all_accounts'||catOf(p)===tab)&&matchesFilters(p));
   const sort=$('filterSort').value;if(sort!=='new'){const price=sort.startsWith('price'),desc=sort.endsWith('Desc');list.sort((a,b)=>{const x=price?filterPrice(a):(Number.isInteger(a.skinCount)?a.skinCount:null),y=price?filterPrice(b):(Number.isInteger(b.skinCount)?b.skinCount:null);if(x===null||y===null)return x===null?(y===null?0:1):-1;return (desc?y-x:x-y)||Number(b.id)-Number(a.id)})}return list
 };
 const filterDefaults={filterSearch:'',filterSort:'new',filterCurrency:'rub',filterPriceMin:'',filterPriceMax:'',filterSkinsMin:'',filterSkinsMax:'',filterAvailability:'all',filterEmail:'all',filterPurchase:'all'};
@@ -553,8 +548,9 @@ $('filterEmoteSearch').oninput=renderEmoteChoices;
 document.querySelector('.shop-filters').addEventListener('toggle',e=>{if(e.currentTarget.open)loadEmoteCatalog()});
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const categoriesWithoutTabs=new Set(['stock','random']);
 function renderCategories(){
-  const tabs=categories.filter(c=>c.id!=='stock'&&!c.hidden);
+  const tabs=categories.filter(c=>!categoriesWithoutTabs.has(c.id)&&!c.hidden);
   if(tab!=='all_accounts'&&!tabs.some(c=>c.id===tab))tab='all_accounts';
   const select=$('category'), current=select.value, tabHost=$('shopTabs'), managed=$('managedCategories');
   tabHost.replaceChildren();
@@ -586,7 +582,7 @@ function renderCategories(){
   for(const c of categories){
     const title=`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`;
     select.add(new Option(title,c.id));
-    if(c.id==='stock')continue;
+    if(categoriesWithoutTabs.has(c.id))continue;
     const row=document.createElement('div'), button=document.createElement('button');
     const custom=c.id.startsWith('custom_');
     button.type='button';
@@ -602,7 +598,7 @@ function renderCategories(){
     managed.appendChild(row);
   }
   select.value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab);
-  $('categoryHelp').textContent=tab==='all_accounts'?'Все доступные аккаунты в одном разделе.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
+  $('categoryHelp').textContent=tab==='all_accounts'?'Аккаунты из всех разделов магазина.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
 }
 async function changeCategory(body){
   const status=$('categoryStatus'),button=$('addCategory');
