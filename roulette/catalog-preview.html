@@ -98,7 +98,9 @@
       price: Math.round(item.cost * 100 * multiplier) / 100
     })).filter(item => item.days > minimumInactiveDays);
 
-    if (liveData) {
+    if (liveData?.example) {
+      document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
+    } else if (liveData) {
       document.querySelector("#catalogNotice").textContent = "Обновлено: " + new Date(liveData.updatedAt).toLocaleString("ru-RU");
     }
 
