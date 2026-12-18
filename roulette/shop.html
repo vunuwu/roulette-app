@@ -393,7 +393,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <ul id="archiveSearchItems"></ul>
 </details></section>
 <section id="reviewAdmin" class="admin" hidden><div id="reviewInviteControls"><h2>💬 Отзывы покупателей</h2><p class="muted">1. Укажите Telegram ID покупателя и название товара.<br>2. Создайте ссылку и отправьте её покупателю лично.<br>3. Покупатель выберет оценку и напишет отзыв в боте. Ссылка одноразовая и работает только для указанного ID.</p><label>Telegram ID покупателя<input id="reviewUser" inputmode="numeric" placeholder="Например, 123456789"></label><label>Название товара<input id="reviewProduct" maxlength="120" placeholder="Что купил покупатель"></label><button type="button" id="reviewInvite">Создать ссылку</button><div id="reviewInviteStatus" class="status" aria-live="polite"></div><input id="reviewInviteLink" readonly hidden aria-label="Ссылка для отзыва"><button type="button" id="reviewInviteCopy" hidden>Скопировать ссылку</button></div><details id="reviewModerationControls"><summary>👁 Управление опубликованными и скрытыми отзывами</summary><p class="muted">Здесь можно скрыть отзыв из магазина или вернуть его обратно.</p><div id="reviewModeration"></div></details></section>
-<section id="admin" class="admin" hidden><div id="productEditor"><details><summary>📁 Управление разделами</summary><label>Название раздела<input id="newCategoryName" maxlength="40" placeholder="Например, Подписки"></label><label>Иконка (эмодзи)<input id="newCategoryIcon" maxlength="16" placeholder="🛍️"></label><label>Подпись под названием<input id="newCategorySubtitle" maxlength="60" placeholder="Необязательно"></label><button type="button" id="addCategory">Добавить раздел</button><div id="categoryStatus" class="status" role="status" aria-live="polite"></div><div id="customCategories"></div></details><h2 id="formTitle" style="margin:12px 0">➕ Добавить товар</h2><input id="pid" type="hidden">
+<section id="admin" class="admin" hidden><div id="productEditor"><details><summary>📁 Управление разделами</summary><div id="managedCategories"></div><label>Название раздела<input id="newCategoryName" maxlength="40" placeholder="Например, Подписки"></label><label>Иконка (эмодзи)<input id="newCategoryIcon" maxlength="16" placeholder="🛍️"></label><label>Подпись под названием<input id="newCategorySubtitle" maxlength="60" placeholder="Необязательно"></label><button type="button" id="addCategory">Добавить раздел</button><div id="categoryStatus" class="status" role="status" aria-live="polite"></div></details><h2 id="formTitle" style="margin:12px 0">➕ Добавить товар</h2><input id="pid" type="hidden">
 <label>Фото товара — до 7 изображений (JPG, PNG, WEBP)<input id="photo" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><div id="photoPreviews" class="photo-previews"></div><div class="muted" style="font-size:12px">До 7 фото, каждое не более 3 МБ. При редактировании новые фото заменят старые, если выбрать файлы.</div>
 <label>Раздел<select id="category"></select></label>
 <label><input type="checkbox" id="withEmail" style="width:auto"> Аккаунт с доступом к почте</label>
@@ -497,7 +497,14 @@ function matchesFilters(p){
   return true;
 }
 const accountCategories=new Set(['stock','full','accounts']);
-const visible=()=>{const list=products.filter(p=>(tab==='all_accounts'?accountCategories.has(catOf(p)):catOf(p)===tab)&&matchesFilters(p)),sort=$('filterSort').value;if(sort!=='new'){const price=sort.startsWith('price'),desc=sort.endsWith('Desc');list.sort((a,b)=>{const x=price?filterPrice(a):(Number.isInteger(a.skinCount)?a.skinCount:null),y=price?filterPrice(b):(Number.isInteger(b.skinCount)?b.skinCount:null);if(x===null||y===null)return x===null?(y===null?0:1):-1;return (desc?y-x:x-y)||Number(b.id)-Number(a.id)})}return list};
+const visible=()=>{
+  const allCategories=new Set([...accountCategories, ...categories.filter(c=>c.hidden).map(c=>c.id)]);
+  const list=products.filter(p=>{
+    const category=catOf(p);
+    return (tab==='all_accounts'?allCategories.has(category):category===tab)&&matchesFilters(p);
+  });
+  const sort=$('filterSort').value;if(sort!=='new'){const price=sort.startsWith('price'),desc=sort.endsWith('Desc');list.sort((a,b)=>{const x=price?filterPrice(a):(Number.isInteger(a.skinCount)?a.skinCount:null),y=price?filterPrice(b):(Number.isInteger(b.skinCount)?b.skinCount:null);if(x===null||y===null)return x===null?(y===null?0:1):-1;return (desc?y-x:x-y)||Number(b.id)-Number(a.id)})}return list
+};
 const filterDefaults={filterSearch:'',filterSort:'new',filterCurrency:'rub',filterPriceMin:'',filterPriceMax:'',filterSkinsMin:'',filterSkinsMax:'',filterAvailability:'all',filterEmail:'all',filterPurchase:'all'};
 function updateFilterUI(){const chipHost=$('activeFilters');chipHost.replaceChildren();let count=0;const add=(label,clear)=>{count++;const button=document.createElement('button');button.type='button';button.className='active-filter';button.textContent=label+' ×';button.setAttribute('aria-label','Убрать фильтр: '+label);button.onclick=()=>{clear();renderCatalog()};chipHost.appendChild(button)};
  const values=[['filterSearch','Поиск: '],['filterPriceMin','Цена от '],['filterPriceMax','Цена до '],['filterSkinsMin','Скинов от '],['filterSkinsMax','Скинов до ']];for(const [id,label] of values)if($(id).value!=='')add(label+$(id).value,()=>$(id).value='');for(const id of ['filterAvailability','filterEmail','filterPurchase'])if($(id).value!=='all')add($(id).selectedOptions[0].textContent,()=>$(id).value='all');if($('filterCurrency').value!=='rub')add('Цена в Stars',()=>{$('filterCurrency').value='rub'});for(const id of selectedEmotes){const item=emoteCatalog?.find(x=>x.id===id);add('Эмоция: '+(item?.name||id),()=>{selectedEmotes.delete(id);renderEmoteChoices()})} $('filterBadge').textContent=count?String(count):'';
@@ -547,14 +554,59 @@ document.querySelector('.shop-filters').addEventListener('toggle',e=>{if(e.curre
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function renderCategories(){
-  if(tab!=="all_accounts"&&(tab==="stock"||!categories.some(c=>c.id===tab)))tab="all_accounts";
-  const current=$('category').value; $('shopTabs').replaceChildren(); $('category').replaceChildren(); $('customCategories').replaceChildren();
-  const allButton=document.createElement('button');allButton.type='button';allButton.className='shop-tab'+(tab==='all_accounts'?' active':'');allButton.setAttribute('role','tab');allButton.setAttribute('aria-selected',String(tab==='all_accounts'));allButton.textContent='👥 Все аккаунты';allButton.onclick=()=>{if(tab==='all_accounts')return;tab='all_accounts';reset();renderCategories();load()};$('shopTabs').appendChild(allButton);
-  categories.forEach(c=>{const button=document.createElement('button');button.type='button';button.className='shop-tab'+(c.id===tab?' active':'');button.setAttribute('role','tab');button.setAttribute('aria-selected',String(c.id===tab));button.append(document.createTextNode(`${c.icon} ${c.name}`));if(c.subtitle){const small=document.createElement('small');small.textContent=c.subtitle;button.appendChild(small)}button.onclick=()=>{if(tab===c.id)return;tab=c.id;reset();renderCategories();load()};if(c.id!=='stock')$('shopTabs').appendChild(button);$('category').add(new Option(`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`,c.id));if(c.id.startsWith('custom_')){const row=document.createElement('div'),remove=document.createElement('button');row.append(document.createTextNode(`${c.icon} ${c.name} `));remove.type='button';remove.textContent='Удалить';remove.onclick=async()=>{if(!confirm('Удалить раздел «'+c.name+'»?'))return;await changeCategory({action:'delete',id:c.id})};row.appendChild(remove);$('customCategories').appendChild(row)}});
-  $('category').value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab); $('categoryHelp').textContent=tab==='all_accounts'?'Все доступные аккаунты в одном разделе.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
+  const tabs=categories.filter(c=>c.id!=='stock'&&!c.hidden);
+  if(tab!=='all_accounts'&&!tabs.some(c=>c.id===tab))tab='all_accounts';
+  const select=$('category'), current=select.value, tabHost=$('shopTabs'), managed=$('managedCategories');
+  tabHost.replaceChildren();
+  select.replaceChildren();
+  managed.replaceChildren();
+
+  for(const c of [{id:'all_accounts',icon:'👥',name:'Все аккаунты'}, ...tabs]){
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='shop-tab'+(c.id===tab?' active':'');
+    button.setAttribute('role','tab');
+    button.setAttribute('aria-selected',String(c.id===tab));
+    button.textContent=`${c.icon} ${c.name}`;
+    if(c.subtitle){
+      const subtitle=document.createElement('small');
+      subtitle.textContent=c.subtitle;
+      button.appendChild(subtitle);
+    }
+    button.onclick=()=>{
+      if(tab===c.id)return;
+      tab=c.id;
+      reset();
+      renderCategories();
+      load();
+    };
+    tabHost.appendChild(button);
+  }
+
+  for(const c of categories){
+    const title=`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`;
+    select.add(new Option(title,c.id));
+    if(c.id==='stock')continue;
+    const row=document.createElement('div'), button=document.createElement('button');
+    const custom=c.id.startsWith('custom_');
+    button.type='button';
+    button.textContent=custom?'Удалить раздел':c.hidden?'Показать вкладку':'Скрыть вкладку';
+    button.onclick=async()=>{
+      if(custom&&!confirm('Удалить раздел «'+c.name+'»?'))return;
+      button.disabled=true;
+      try{
+        await changeCategory(custom?{action:'delete',id:c.id}:{action:'setVisibility',id:c.id,hidden:!c.hidden});
+      }finally{button.disabled=false}
+    };
+    row.append(document.createTextNode(title+' '),button);
+    managed.appendChild(row);
+  }
+  select.value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab);
+  $('categoryHelp').textContent=tab==='all_accounts'?'Все доступные аккаунты в одном разделе.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
 }
 async function changeCategory(body){
   const status=$('categoryStatus'),button=$('addCategory');
+  if(button.disabled)return false;
   if(body.action==='add'&&!body.name.trim()){status.textContent='Введите название раздела.';$('newCategoryName').focus();return false}
   button.disabled=true;status.textContent='Сохраняем…';
   try{
@@ -564,10 +616,11 @@ async function changeCategory(body){
     if(!Array.isArray(d.categories))throw Error('Сервер не вернул список разделов. Обновите магазин.');
     const previous=new Set(categories.map(c=>c.id));categories=d.categories;
     const added=body.action==='add'?categories.find(c=>!previous.has(c.id)):null;
-    if(body.action==='delete'&&tab===body.id)tab='all_accounts';
     renderCategories();
+    renderCatalog();
     if(added){$('category').value=added.id;refreshStockBox()}
-    status.textContent=added?'Раздел добавлен и выбран для нового товара.':'Раздел удалён.';
+    if(body.action==='setVisibility')status.textContent=body.hidden?'Вкладка скрыта. Товары доступны во вкладке «Все аккаунты».':'Вкладка снова видна в магазине.';
+    else status.textContent=added?'Раздел добавлен и выбран для нового товара.':'Раздел удалён.';
     return true;
   }catch(e){status.textContent='Не удалось сохранить: '+e.message;return false}
   finally{button.disabled=false}
