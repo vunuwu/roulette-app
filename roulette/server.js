@@ -489,7 +489,9 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
   item.status = "sold";
   item.soldTo = from.id;
   item.soldToName = from.username ? `@${from.username}` : (from.first_name || "");
-  item.soldAt = Date.now();
+  item.soldAt ??= Date.now();
+  item.productName ??= product?.name;
+  item.priceStars ??= acc.price;
   item.chargeId = chargeId;
   item.deliveryPending = true;
   if (!st.processedCharges.includes(chargeId)) st.processedCharges.push(chargeId);
@@ -574,7 +576,7 @@ const SHOP_EDITOR_IDS = new Set(
     .filter(x => /^[1-9]\d{0,19}$/.test(x))
 );
 
-const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation"];
+const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation", "purchase_archive"];
 function isAdmin(u) { return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID); }
 function permissionsFor(u) {
   if (isAdmin(u)) return MANAGER_PERMISSIONS.slice();
@@ -586,6 +588,43 @@ function permissionsFor(u) {
 }
 function hasPermission(u, permission) { return permissionsFor(u).includes(permission); }
 function canEditShop(u) { return hasPermission(u, "products"); }
+
+function purchaseArchive(params) {
+  const query = (params.get("q") || "").trim().replace(/^@/, "").toLowerCase();
+  const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
+  const limit = 50;
+  const productNames = new Map(shopDb.products.filter(Boolean).map(p => [String(p.id), p.name]));
+  const inviteNames = new Map(Object.values(db.reviewInvites).filter(i => i?.chargeId).map(i => [i.chargeId, i.product]));
+  const promoPrices = new Map(db.promoHistory.filter(e => e?.status === "paid" && e.chargeId)
+    .map(e => [e.chargeId, e.price ?? db.promoInvoices[e.payload]?.price]));
+  const purchases = [];
+
+  for (const [productId, stock] of Object.entries(shopStock)) {
+    if (!Array.isArray(stock?.items)) continue;
+    for (const item of stock.items) {
+      if (item?.status !== "sold") continue;
+      const productName = item.productName || inviteNames.get(item.chargeId) || productNames.get(productId) || "Товар " + productId;
+      const buyerId = String(item.soldTo ?? "");
+      const buyerName = String(item.soldToName || "");
+      if (query && ![productName, productId, buyerId, buyerName].some(value => value.toLowerCase().includes(query))) continue;
+      const price = item.priceStars ?? promoPrices.get(item.chargeId);
+      purchases.push({
+        productId, productName, buyerId, buyerName,
+        soldAt: item.soldAt || null,
+        priceStars: Number.isSafeInteger(price) && price > 0 ? price : null,
+        deliveryPending: Boolean(item.deliveryPending)
+      });
+    }
+  }
+
+  purchases.sort((a, b) => b.soldAt - a.soldAt);
+  return {
+    items: purchases.slice(offset, offset + limit),
+    total: purchases.length,
+    previousOffset: offset > 0 ? Math.max(0, offset - limit) : null,
+    nextOffset: offset + limit < purchases.length ? offset + limit : null
+  };
+}
 
 // Все крутки всех пользователей, новые сверху.
 function adminHistory(params) {
@@ -2452,6 +2491,14 @@ const server =
         }
 
         // ---------- Счёт на покупку рандом-аккаунта (авто-выдача) ----------
+
+        if (url === "/api/admin/purchases" && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!hasPermission(u, "purchase_archive")) return send(res, 403, { error: "Нет доступа к архиву покупок." });
+          const params = new URL(req.url, "http://localhost").searchParams;
+          return send(res, 200, purchaseArchive(params));
+        }
 
         if (url === "/api/admin/checkout-contacts" && req.method === "GET") {
           const u = authUser(req, res);
