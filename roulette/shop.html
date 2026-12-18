@@ -359,7 +359,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 <div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button><button id="navCatalogPreview" type="button" hidden>Тестовый каталог</button></div>
 <section id="catalogPreview" class="admin" hidden>
   <h2>Тестовый каталог</h2>
+  <details>
+    <summary>Импорт своего каталога (по желанию)</summary>
   <label>Файл каталога (JSON)<input id="catalogImportFile" type="file" accept=".json,application/json"></label>
+  <label>Или вставьте JSON из файла<textarea id="catalogImportText" rows="4" placeholder='{"products":[...]}'></textarea></label>
+  <button id="catalogImportExample" type="button">Вставить тестовый пример</button>
   <p class="muted">Загрузка полностью заменяет тестовый каталог. Отмечайте проданные товары как недоступные.</p>
   <details>
     <summary>Формат файла</summary>
@@ -369,7 +373,9 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   </details>
   <button id="catalogImportSave" type="button">Загрузить файл</button>
   <p id="catalogImportStatus" role="status"></p>
+  </details>
   <button id="catalogPreviewRefresh" type="button">Обновить каталог</button>
+  <label><input id="catalogPreviewExamples" type="checkbox" style="display:inline;width:auto"> Показать встроенные карточки</label>
   <p id="catalogPreviewStatus" role="status"></p>
   <iframe id="catalogPreviewFrame" title="Предпросмотр каталога" sandbox="allow-scripts" style="width:100%;height:75vh;border:0;border-radius:12px" hidden></iframe>
 </section>
@@ -546,7 +552,8 @@ async function loadCatalogPreview(){
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
   status.textContent='Обновление…';
   try{
-    const response=await api('/api/admin/catalog-preview',{cache:'no-store',signal:request.signal});
+    const previewUrl='/api/admin/catalog-preview'+($('catalogPreviewExamples').checked?'?examples=1':'');
+    const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
     if(!response.ok)throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     const previewHtml=await response.text();
     if(request!==previewRequest||!shopOwner||adminView!=='catalog-preview'||$('adminOverlay').hidden)return;
@@ -591,6 +598,17 @@ $('adminLaunch').onclick=()=>{
 };
 $('adminClose').onclick=()=>{stopCatalogPreview();$('adminOverlay').hidden=true};
 $('catalogPreviewRefresh').onclick=loadCatalogPreview;
+$('catalogPreviewExamples').onchange=loadCatalogPreview;
+const catalogImportExample={products:[
+  {available:true,priceKopecks:1000,skinCount:5,lastActive:"2025-01-05",lockerItemIds:[]},
+  {available:true,priceKopecks:1000,skinCount:12,lastActive:"2025-03-01",lockerItemIds:[]}
+]};
+$('catalogImportExample').onclick=()=>{
+  $('catalogImportFile').value='';
+  $('catalogImportText').value=JSON.stringify(catalogImportExample,null,2);
+};
+$('catalogImportFile').onchange=()=>{$('catalogImportText').value=''};
+$('catalogImportText').oninput=()=>{$('catalogImportFile').value=''};
 $('catalogImportTemplate').onclick=()=>{
   const example={products:[{available:true,priceKopecks:10000,skinCount:12,lastActive:"2025-03-01",lockerItemIds:[]}]};
   const url=URL.createObjectURL(new Blob([JSON.stringify(example,null,2)],{type:"application/json"}));
@@ -605,17 +623,22 @@ $('catalogImportTemplate').onclick=()=>{
 $('catalogImportSave').onclick=async()=>{
   const status=$('catalogImportStatus'),button=$('catalogImportSave');
   const file=$('catalogImportFile').files[0];
-  if(!file){status.textContent='Выберите JSON-файл.';return}
-  if(file.size>10*1024*1024){status.textContent='Максимальный размер файла — 10 МБ.';return}
+  const pasted=$('catalogImportText').value.trim();
+  if(!file&&!pasted){status.textContent='Выберите JSON-файл или вставьте JSON.';return}
+  if(file?.size>10*1024*1024||pasted.length>10*1024*1024){status.textContent='Максимальный размер файла — 10 МБ.';return}
   button.disabled=true;
   status.textContent='Загружаем…';
   try{
-    const payload=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+    const payload=JSON.parse((file?await file.text():pasted).replace(/^\uFEFF/,''));
+    const products=Array.isArray(payload)?payload:payload?.products;
+    if(!Array.isArray(products))throw Error('В выбранном JSON нет списка products. Выберите catalog-test.json или вставьте пример.');
+    if(products.length>10000)throw Error('В одном файле допускается до 10000 товаров.');
     const response=await api('/api/admin/catalog-preview/import',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({products})
     });
     const result=await response.json();
     if(!response.ok)throw Error(result.error||'Не удалось сохранить каталог.');
+    $('catalogPreviewExamples').checked=false;
     status.textContent='Загружено: '+result.imported+'. Подходят по фильтру: '+result.visible+'.';
     await loadCatalogPreview();
   }catch(error){status.textContent=error instanceof SyntaxError?'Некорректный JSON-файл.':error.message}
