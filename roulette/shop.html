@@ -548,6 +548,7 @@ $("emailNotice").value=defaultEmailNotice;
 let tab=categoryFromLink(), categories=[], accountAvailableId=null;
 let adminView="product", shopOwner=false;
 let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, previewDetailRequest=null, previewPage=1;
+let previewFilters={values:{},expanded:false};
 function showAdmin(view){
   adminView=view;
   $('adminOverlay').hidden=false;
@@ -611,6 +612,19 @@ window.addEventListener('message',async event=>{
   const frame=$('catalogPreviewFrame');
   if(event.source!==frame.contentWindow||event.origin!=='null'||!canUseCatalogPreview())return;
   const message=event.data;
+  if(message?.type==='catalog-filter-ready'){
+    frame.contentWindow.postMessage({type:'catalog-filter-restore',...previewFilters},'*');
+    return;
+  }
+  if(message?.type==='catalog-filter-state'){
+    const values={};
+    for(const id of ['search','sort','group','price-min','price-max','skins-min','skins-max','days-min']){
+      const value=message.values?.[id];
+      if(typeof value==='string')values[id]=value.slice(0,200);
+    }
+    previewFilters={values,expanded:message.expanded===true};
+    return;
+  }
   if(message?.type==='catalog-page-state'&&Number.isSafeInteger(message.page)&&message.page>=1&&message.page<=999999){
     previewPage=message.page;
     return;
