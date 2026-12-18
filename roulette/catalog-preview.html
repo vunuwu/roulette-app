@@ -184,8 +184,10 @@
 
     if (liveData?.example) {
       document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
+    } else if (liveData?.complete) {
+      document.querySelector("#catalogNotice").textContent = "Полная выгрузка загружена: " + items.length + " аккаунтов. Поиск и фильтры работают по всему списку.";
     } else if (liveData?.updatedAt) {
-      document.querySelector("#catalogNotice").textContent = "Обновлено " + new Date(liveData.updatedAt).toLocaleString("ru-RU");
+      document.querySelector("#catalogNotice").textContent = "Публичная витрина подгружается при прокрутке. Фильтры работают по загруженным товарам.";
     }
     let loadedPage = liveData?.page || 0;
     let pageCount = liveData?.pages || 0;
