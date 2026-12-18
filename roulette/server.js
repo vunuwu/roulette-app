@@ -48,9 +48,14 @@ const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
 const ROBOGAMES_CATALOG = "https://robogames.store/fortnite/account/unique";
-const ROBOGAMES_PREVIEW_PAGES = 3;
-let publicCatalogSnapshot;
-let publicCatalogRefresh;
+const ROBOGAMES_PRODUCT_API = "https://robogames.store/api/product/epic_games/";
+const ROBOGAMES_PRODUCT_ENDPOINTS = {
+  account: "get_fortnite_main_info",
+  locker: "get_fortnite_cosmetics",
+  seasons: "get_fortnite_seasons"
+};
+const publicCatalogPages = new Map();
+const publicCatalogRequests = new Map();
 const CATALOG_PREVIEW_EXAMPLES = [
   {
     available: true, priceKopecks: 1000, skinCount: 5, lastActive: "2025-01-05",
@@ -97,8 +102,8 @@ function catalogPreviewItems(products, now = Date.now()) {
   return result;
 }
 
-async function supplierPreviewData() {
-  if (!SUPPLIER_CATALOG_URL) return publicCatalogPreview();
+async function supplierPreviewData(page) {
+  if (!SUPPLIER_CATALOG_URL) return publicCatalogPreview(page);
   const url = new URL(SUPPLIER_CATALOG_URL);
   if (url.protocol !== "https:") throw new Error("Для выгрузки нужен HTTPS.");
   const response = await fetch(url, {
@@ -139,33 +144,103 @@ function parseRoboGamesCatalog(html) {
   return rows;
 }
 
-async function refreshRoboGamesCatalog() {
-  const products = new Map();
-  for (let page = 1; page <= ROBOGAMES_PREVIEW_PAGES; page++) {
-    const url = page === 1 ? ROBOGAMES_CATALOG : ROBOGAMES_CATALOG + "/page/" + page;
-    const response = await fetch(url, {
-      headers: { Accept: "text/html", "Accept-Language": "ru" },
-      redirect: "error",
-      signal: AbortSignal.timeout(7000)
-    });
-    if (!response.ok) throw new Error("RoboGames вернул HTTP " + response.status);
-    for (const [id, product] of parseRoboGamesCatalog(await response.text())) products.set(id, product);
+async function refreshRoboGamesCatalog(page) {
+  const url = page === 1 ? ROBOGAMES_CATALOG : ROBOGAMES_CATALOG + "/page/" + page;
+  const response = await fetch(url, {
+    headers: { Accept: "text/html", "Accept-Language": "ru" },
+    redirect: "error",
+    signal: AbortSignal.timeout(7000)
+  });
+  if (page > 1 && [404, 410].includes(response.status)) {
+    publicCatalogPages.delete(1);
+    const first = await publicCatalogPreview(1);
+    if (page > first.pages) return first.pages === 1 ? first : publicCatalogPreview(first.pages);
   }
+  if (!response.ok) throw new Error("RoboGames вернул HTTP " + response.status);
+  const html = await response.text();
+  const products = parseRoboGamesCatalog(html);
+  const pages = Math.max(page, ...Array.from(
+    html.matchAll(/<a\b[^>]*\bhref="\/fortnite\/account\/unique\/page\/(\d{1,6})"/gi),
+    match => Number(match[1])
+  ));
   return {
     items: catalogPreviewItems(products.values()),
     updatedAt: new Date().toISOString(),
-    pages: ROBOGAMES_PREVIEW_PAGES
+    page, pages
   };
 }
 
-async function publicCatalogPreview() {
-  if (publicCatalogSnapshot && Date.now() - Date.parse(publicCatalogSnapshot.updatedAt) < 55000) return publicCatalogSnapshot;
-  if (!publicCatalogRefresh) {
-    publicCatalogRefresh = refreshRoboGamesCatalog()
-      .then(snapshot => { publicCatalogSnapshot = snapshot; return snapshot; })
-      .finally(() => { publicCatalogRefresh = null; });
+async function publicCatalogPreview(page) {
+  const cached = publicCatalogPages.get(page);
+  if (cached && Date.now() - Date.parse(cached.updatedAt) < 55000) return cached;
+  if (!publicCatalogRequests.has(page)) {
+    const refresh = refreshRoboGamesCatalog(page)
+      .then(snapshot => {
+        publicCatalogPages.delete(snapshot.page);
+        publicCatalogPages.set(snapshot.page, snapshot);
+        if (publicCatalogPages.size > 48) publicCatalogPages.delete(publicCatalogPages.keys().next().value);
+        return snapshot;
+      })
+      .finally(() => publicCatalogRequests.delete(page));
+    publicCatalogRequests.set(page, refresh);
   }
-  return publicCatalogRefresh;
+  return publicCatalogRequests.get(page);
+}
+
+function roboGamesLockerSections(data) {
+  const categories = {
+    skins: "Скины", backpacks: "Рюкзаки", pickaxes: "Кирки",
+    gliders: "Дельтапланы", emotes: "Эмоции", exclusives: "Эксклюзивы"
+  };
+  const sections = [];
+  for (const [key, title] of Object.entries(categories)) {
+    const category = data?.[key];
+    if (!Array.isArray(category?.content) || !category.content.length) continue;
+    const items = category.content.filter(item => typeof item?.id === "string").map(item => ({
+      name: [item.name?.ru, item.name?.en, item.id].find(name => typeof name === "string" && name.trim()),
+      image: typeof item.url === "string" && /^https:\/\/cdn\.robogames\.sale\/fortnite_skins\/[\w-]+\/[\w.-]+\.(?:png|webp|jpg)$/i.test(item.url)
+        ? item.url : ""
+    }));
+    if (items.length) sections.push({ title, items });
+  }
+  return sections;
+}
+
+function roboGamesAccountRows(data) {
+  const stats = data?.user_stat;
+  return [
+    ["Уровень аккаунта", data?.account_level], ["Победы", stats?.winns], ["Матчи", stats?.matches],
+    ["V-Bucks", stats?.vbucks], ["Скины", stats?.skins], ["Рюкзаки", stats?.backpacks],
+    ["Кирки", stats?.pickaxes], ["Дельтапланы", stats?.gliders], ["Эмоции", stats?.emotions],
+    ["Эксклюзивы", stats?.exclusives]
+  ].filter(([, value]) => Number.isFinite(value));
+}
+
+function roboGamesSeasons(data) {
+  const history = Array.isArray(data?.past_seasons)
+    ? data.past_seasons.flatMap(chapter => Array.isArray(chapter?.list) ? chapter.list : [])
+    : [];
+  return history.filter(season => Number.isInteger(season?.chapter_number) && Number.isInteger(season?.season_number))
+    .map(season => ({
+      chapter: season.chapter_number, season: season.season_number,
+      level: Number.isFinite(season.level) ? season.level : null,
+      wins: Number.isFinite(season.wins) ? season.wins : null,
+      battlePass: season.battlepass_purchased === true
+    }));
+}
+
+function roboGamesCurrentSeason(data) {
+  const season = data?.current;
+  if (!season || !Number.isInteger(data.current_chapter_number) || !Number.isInteger(data.current_season_number)) return null;
+  return {
+    chapter: data.current_chapter_number,
+    season: data.current_season_number,
+    level: Number.isFinite(season.level) ? season.level : null,
+    wins: Number.isFinite(season.wins) ? season.wins : null,
+    battlePass: season.battlepass_purchased === true,
+    battleRoyaleRank: typeof season.battle_royale === "string" ? season.battle_royale : "",
+    zeroBuildRank: typeof season.zero_build === "string" ? season.zero_build : ""
+  };
 }
 
 function normalizeCatalogImport(data) {
@@ -2568,6 +2643,35 @@ const server =
           return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).length });
         }
 
+        const previewLocker = /^\/api\/admin\/catalog-preview\/(account|locker|seasons)\/(\d{1,12})$/.exec(url);
+        if (previewLocker && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const [, section, productId] = previewLocker;
+          if (![...publicCatalogPages.values()].some(page => page.items.some(item => item.id === productId))) {
+            return send(res, 404, { error: "Товар больше не отображается в каталоге." });
+          }
+          try {
+            const response = await fetch(ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + productId, {
+              headers: { Accept: "application/json" },
+              redirect: "error",
+              signal: AbortSignal.timeout(10000)
+            });
+            if ([404, 410].includes(response.status)) {
+              return send(res, 404, { error: "Аккаунт снят с продажи или продан." });
+            }
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const data = await response.json();
+            if (section === "account") return send(res, 200, { rows: roboGamesAccountRows(data) });
+            if (section === "seasons") return send(res, 200, { current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
+            if (!Array.isArray(data?.skins?.content)) throw new Error("Неизвестный формат шкафчика.");
+            return send(res, 200, { sections: roboGamesLockerSections(data) });
+          } catch {
+            return send(res, 502, { error: "Данные товара временно недоступны. Попробуйте ещё раз." });
+          }
+        }
+
         if (url === "/api/admin/catalog-preview" && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
@@ -2575,12 +2679,13 @@ const server =
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
             const mode = new URLSearchParams(req.url.split("?")[1]);
-            const imported = shopDb.catalogPreviewImport;
+            const page = /^\d{1,6}$/.test(mode.get("page") || "") ? Math.max(1, Number(mode.get("page"))) : 1;
+            const imported = mode.get("imported") === "1" ? shopDb.catalogPreviewImport : null;
             const data = mode.get("examples") === "1"
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), updatedAt: imported?.updatedAt }
-              : await supplierPreviewData();
+              : await supplierPreviewData(page);
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
