@@ -51,6 +51,8 @@ h1 span{color:#c0f2da}
 .reel-slide img{display:block;width:100%;height:100%;object-fit:cover}
 .reel-slide.with-caption{background:radial-gradient(ellipse at top,#284f70,#152d3f);display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
 .reel-slide.with-caption img{position:absolute;inset:0;height:56%;object-position:top;mask-image:linear-gradient(black 56%,transparent)}
+.reel-slide.no-photo{justify-content:center}
+.reel-slide.no-photo .reel-caption{padding:12px}
 .reel-caption{position:relative;padding:8px 14px 12%;font-size:clamp(16px,5vw,27px);font-weight:800;line-height:1.14;text-shadow:0 2px 8px #08152b}
 .reel-caption small{display:block;margin-top:5px;font-size:clamp(10px,2.8vw,13px);font-weight:700;color:#d0e9f9}
 .reel-slide .reel-caption-overlay{position:absolute;inset:auto 0 0;padding:20px 12px 10px;background:linear-gradient(transparent,rgba(8,21,43,.96))}
@@ -146,6 +148,7 @@ footer{margin-top:18px}
       <label>Название <input id="prizeName" maxlength="100" required></label>
       <img id="prizePreview" alt="Текущее фото приза">
       <label>Новое фото <input id="prizePhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <label><input id="removePrizePhoto" type="checkbox"> Удалить фото приза</label>
       <button type="submit">Сохранить приз</button>
     </fieldset>
     <p id="prizeStatus" role="status"></p>
@@ -198,6 +201,7 @@ function showPrizes(values) {
 }
 
 function prizeArtwork(prize) {
+  if (prize.image === null) return { src: null, custom: false };
   const builtIn = "/assets/fortnite-" + (prize.imageIndex + 1) + ".jpg";
   const custom = typeof prize.image === "string" && prize.image !== builtIn &&
     (/^\/(?!\/)/.test(prize.image) || /^https:\/\//i.test(prize.image));
@@ -211,12 +215,16 @@ function makeSlide(prize) {
   const tile = document.createElement("div");
   tile.className = "reel-slide";
   const { src, custom } = prizeArtwork(prize);
-  const image = document.createElement("img");
-  image.src = src;
-  image.alt = "";
-  image.decoding = "async";
-  tile.appendChild(image);
-  const plainArt = !custom && !artwork[prize.imageIndex];
+  if (src) {
+    const image = document.createElement("img");
+    image.src = src;
+    image.alt = "";
+    image.decoding = "async";
+    tile.appendChild(image);
+  } else {
+    tile.classList.add("no-photo");
+  }
+  const plainArt = !src || (!custom && !artwork[prize.imageIndex]);
   if (plainArt || custom || prize.customName) {
     if (plainArt) tile.classList.add("with-caption");
     const caption = document.createElement("div");
@@ -436,7 +444,13 @@ function renderPrizeEditor() {
   const prize = prizeSettings.find(item => item.imageIndex === Number($("editPrize").value));
   if (!prize) return;
   $("prizeName").value = prize.name;
-  $("prizePreview").src = prizeArtwork(prize).src;
+  const preview = $("prizePreview");
+  const { src } = prizeArtwork(prize);
+  preview.hidden = !src;
+  if (src) preview.src = src;
+  else preview.removeAttribute("src");
+  $("removePrizePhoto").checked = false;
+  $("removePrizePhoto").disabled = !src;
   $("prizePhoto").value = "";
 }
 
@@ -453,16 +467,30 @@ $("editPrize").onchange = () => {
   renderPrizeEditor();
 };
 
+$("removePrizePhoto").onchange = () => {
+  const remove = $("removePrizePhoto").checked;
+  if (remove) $("prizePhoto").value = "";
+  $("prizePreview").hidden = remove;
+};
+$("prizePhoto").onchange = () => {
+  if (!$("prizePhoto").files.length) return;
+  $("removePrizePhoto").checked = false;
+  $("prizePreview").hidden = !$("prizePreview").hasAttribute("src");
+};
+
 $("prizeForm").onsubmit = async event => {
   event.preventDefault();
   const status = $("prizeStatus");
   const fields = $("prizeFields");
   const file = $("prizePhoto").files[0];
+  const removePhoto = $("removePrizePhoto").checked;
   const body = { index: Number($("editPrize").value), name: $("prizeName").value };
   fields.disabled = true;
   status.textContent = "Сохраняем приз…";
   try {
-    if (file) {
+    if (removePhoto) {
+      body.imageData = null;
+    } else if (file) {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3 * 1024 * 1024) {
         throw new Error("Выберите фото JPG, PNG или WEBP размером до 3 МБ.");
       }
@@ -481,7 +509,7 @@ $("prizeForm").onsubmit = async event => {
     }
     showStock(stock.map(prize => ({ ...prize, name: names.get(prize.imageIndex) })));
     await load();
-    status.textContent = "Приз сохранён.";
+    status.textContent = removePhoto ? "Фото приза удалено." : "Приз сохранён.";
   } catch (error) {
     status.textContent = error.message;
   } finally {
