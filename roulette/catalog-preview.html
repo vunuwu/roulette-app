@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fortnite — HonestiStore</title>
+  <style>
+    :root { color-scheme: dark; --text: #eef6ff; --muted: #a5bcd2; --line: #31506d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #0a1424; color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 1050px; margin: auto; padding: 24px 18px 60px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+    header strong { font-size: 21px; letter-spacing: -.6px; }
+    a { color: #cbe7ff; text-decoration: none; }
+    header a { padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; }
+    .hero { padding: 46px 28px; border-radius: 24px; border: 1px solid var(--line); background: linear-gradient(90deg, #16334c, #16334c88), url("assets/winter-landscape.svg") center / cover; }
+    h1 { font-size: clamp(28px, 5vw, 44px); line-height: 1.1; margin: 8px 0 14px; letter-spacing: -1px; }
+    p { margin: 0; color: var(--muted); }
+    .notice { font-size: 13px; margin-top: 12px; color: #b8d5ed; }
+    .toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 28px 0 16px; }
+    .toolbar h2 { font-size: 20px; margin: 0; }
+    select { background: #132a42; color: var(--text); font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); }
+    .products { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+    .card { border: 1px solid var(--line); border-radius: 18px; overflow: hidden; background: #11233b; }
+    .cover { height: 150px; display: flex; flex-direction: column; justify-content: center; align-items: center; background: radial-gradient(ellipse at 75% 0%, #468ac0, transparent 65%), linear-gradient(140deg, #1e3e61, #13233f); }
+    .cover strong { font-size: 58px; line-height: 1; letter-spacing: -3px; }
+    .cover span { color: #c5e0fa; font-weight: 600; }
+    .card-body { padding: 18px; }
+    h3 { margin: 0 0 6px; font-size: 19px; }
+    .age { display: inline-block; border: 1px solid #34715d; background: #143f36; color: #a7edcd; border-radius: 8px; padding: 5px 10px; margin: 14px 0; font-size: 13px; }
+    .price { display: block; font-size: 28px; font-weight: 800; color: #d4edff; }
+    .empty { border: 1px dashed var(--line); border-radius: 14px; padding: 32px; text-align: center; }
+    @media (max-width: 540px) { .hero { padding: 28px 20px; } header strong { font-size: 18px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><strong>HonestiStore</strong><a href="shop.html">Магазин</a></header>
+    <section class="hero">
+      <h1>Аккаунты Fortnite</h1>
+      <p>С последней активностью более 70 дней назад.</p>
+      <p class="notice">Демонстрационная витрина. Цены и карточки приведены для примера.</p>
+    </section>
+    <div class="toolbar">
+      <h2 id="count">Каталог</h2>
+      <select id="sort" aria-label="Сортировка товаров">
+        <option value="price">Сначала дешевле</option>
+        <option value="skins">Сначала больше скинов</option>
+      </select>
+    </div>
+    <section class="products" id="products" aria-live="polite"></section>
+  </main>
+  <template id="card-template">
+    <article class="card">
+      <div class="cover"><strong></strong><span>скинов</span></div>
+      <div class="card-body">
+        <h3></h3>
+        <p>Fortnite</p>
+        <div class="age"></div>
+        <span class="price"></span>
+      </div>
+    </article>
+  </template>
+  <script>
+    const multiplier = 8.5;
+    const minimumInactiveDays = 70;
+    const dayMs = 86400000;
+    const today = new Date();
+    const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+
+    // Illustrative inventory for the local, non-transactional preview.
+    const examples = [
+      { skins: 5, cost: 10, lastActive: "2025-01-05" },
+      { skins: 12, cost: 50, lastActive: "2025-03-01" },
+      { skins: 16, cost: 100, lastActive: "2025-03-22" },
+      { skins: 44, cost: 200, lastActive: "2025-01-01" },
+      { skins: 8, cost: 25, lastActive: null }
+    ];
+
+    function inactiveDays(isoDate) {
+      if (!isoDate) return NaN;
+      const timestamp = Date.parse(isoDate + "T00:00:00Z");
+      return Math.floor((todayUtc - timestamp) / dayMs);
+    }
+
+    const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2 });
+    const items = examples.map(item => ({
+      ...item,
+      days: inactiveDays(item.lastActive),
+      price: Math.round(item.cost * 100 * multiplier) / 100
+    })).filter(item => item.days > minimumInactiveDays);
+
+    const products = document.querySelector("#products");
+    const sort = document.querySelector("#sort");
+    function render() {
+      const sorted = [...items].sort((a, b) => sort.value === "skins" ? b.skins - a.skins : a.price - b.price);
+      document.querySelector("#count").textContent = "Найдено аккаунтов: " + sorted.length;
+      products.replaceChildren();
+      for (const item of sorted) {
+        const card = document.querySelector("#card-template").content.cloneNode(true);
+        card.querySelector(".cover strong").textContent = item.skins;
+        card.querySelector("h3").textContent = "Аккаунт Fortnite";
+        card.querySelector(".age").textContent = "Отлёжка: " + item.days + " дн.";
+        card.querySelector(".price").textContent = rubles.format(item.price);
+        products.append(card);
+      }
+      if (!sorted.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "Подходящих аккаунтов пока нет.";
+        products.append(empty);
+      }
+    }
+    sort.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
