@@ -2394,6 +2394,20 @@ const server =
           return send(res, 200, { announcement: db.announcement || null });
         }
 
+        if (url === "/api/admin/catalog-preview" && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Нет доступа." });
+          const html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"));
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "private, no-store",
+            "Vary": "X-Telegram-Init-Data",
+            "X-Content-Type-Options": "nosniff"
+          });
+          return res.end(html);
+        }
+
         if (url === "/api/shop-products" && req.method === "GET") {
           const u = verifyInitData(req.headers["x-telegram-init-data"]);
           const permissions = u ? permissionsFor(u) : [];
