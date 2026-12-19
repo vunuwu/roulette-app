@@ -373,7 +373,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   <label>Файл каталога (JSON)<input id="catalogImportFile" type="file" accept=".json,application/json"></label>
   <label>Или вставьте JSON из файла<textarea id="catalogImportText" rows="4" placeholder='{"products":[...]}'></textarea></label>
   <button id="catalogImportExample" type="button">Вставить тестовый пример</button>
-  <p class="muted">Загрузка полностью заменяет тестовый каталог. Отмечайте проданные товары как недоступные.</p>
+  <p class="muted">Загрузка до 50 000 товаров полностью заменяет ваш тестовый каталог. Отмечайте проданные товары как недоступные.</p>
   <details>
     <summary>Формат файла</summary>
     <p class="muted">Цена в копейках, дата в формате ГГГГ-ММ-ДД, неизвестная дата — null.</p>
@@ -549,6 +549,7 @@ let tab=categoryFromLink(), categories=[], accountAvailableId=null;
 let adminView="product", shopOwner=false;
 let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, previewDetailRequest=null, previewPage=1;
 let previewFeedRequest=null;
+let previewLoadedMode=null;
 let previewFilters={values:{},expanded:false};
 function showAdmin(view){
   adminView=view;
@@ -579,26 +580,35 @@ async function loadCatalogPreview(automatic=false){
   const request=new AbortController();
   previewRequest=request;
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
+  const mode=shopOwner?$('catalogPreviewSource').value:'';
+  const refreshInPlace=automatic&&!frame.hidden&&previewLoadedMode===mode&&!mode;
   status.textContent='Обновление…';
   let accessDenied=false;
   try{
-    const mode=shopOwner?$('catalogPreviewSource').value:'';
-    const preserveFeed=automatic&&!mode&&(previewPage>1||previewFeedRequest);
-    const previewUrl='/api/admin/catalog-preview'+(mode||'?page=1'+(preserveFeed?'&format=json':''));
+    const preserveFeed=automatic&&!mode&&previewFeedRequest;
+    const previewUrl='/api/admin/catalog-preview'+(mode||'?page=1')+(preserveFeed||refreshInPlace?'&format=json':'');
     const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
     if(!response.ok){
       accessDenied=response.status===401||response.status===403;
       throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     }
-    const previewHtml=preserveFeed?null:await response.text();
+    const data=refreshInPlace?await response.json():null;
+    const previewHtml=preserveFeed||refreshInPlace?null:await response.text();
     if(request!==previewRequest||!canUseCatalogPreview())return;
-    const keepCurrent=automatic&&(preserveFeed||previewPage>1||previewFeedRequest||previewProductOpen);
-    if(!keepCurrent&&(replaceOpenProduct||frame.srcdoc!==previewHtml))frame.srcdoc=previewHtml;
+    const keepCurrent=automatic&&(preserveFeed||previewFeedRequest||previewProductOpen);
+    if(!keepCurrent){
+      if(refreshInPlace){
+        frame.contentWindow.postMessage({type:'catalog-refresh',data},'*');
+      }else if(replaceOpenProduct||frame.srcdoc!==previewHtml){
+        frame.srcdoc=previewHtml;
+        previewLoadedMode=mode;
+      }
+    }
     frame.hidden=false;
-    status.textContent=(keepCurrent?'Доступ проверен: ':'Проверено: ')+new Date().toLocaleTimeString('ru-RU');
+    status.textContent=data?.stale?'Показан последний сохранённый каталог. Повторная проверка через минуту.':(keepCurrent?'Доступ проверен: ':'Проверено: ')+new Date().toLocaleTimeString('ru-RU');
   }catch(error){
     if(request!==previewRequest)return;
-    if(automatic&&!accessDenied&&!frame.hidden){
+    if(!accessDenied&&!frame.hidden&&previewLoadedMode===mode){
       status.textContent='Не удалось обновить данные. Повторная проверка через минуту.';
       return;
     }
@@ -717,6 +727,7 @@ $('catalogPreviewClose').onclick=()=>{
   previewFeedRequest=null;
   previewProductOpen=false;
   $('catalogPreviewFrame').removeAttribute('srcdoc');
+  previewLoadedMode=null;
   $('catalogPreviewFrame').hidden=true;
   $('catalogPreview').hidden=true;
   $('catalogPreviewLaunch').focus();
@@ -757,7 +768,7 @@ $('catalogImportSave').onclick=async()=>{
     const payload=JSON.parse((file?await file.text():pasted).replace(/^\uFEFF/,''));
     const products=Array.isArray(payload)?payload:payload?.products;
     if(!Array.isArray(products))throw Error('В выбранном JSON нет списка products. Выберите catalog-test.json или вставьте пример.');
-    if(products.length>10000)throw Error('В одном файле допускается до 10000 товаров.');
+    if(products.length>50000)throw Error('В одном файле допускается до 50000 товаров.');
     const response=await api('/api/admin/catalog-preview/import',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({products})
     });
