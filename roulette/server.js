@@ -227,6 +227,8 @@ function catalogPreviewItems(products, now = Date.now()) {
     if (days <= 70 || !Number.isSafeInteger(retailKopecks)) continue;
     result.push({
       ...(typeof product.id === "string" && /^\d+$/.test(product.id) ? { id: product.id } : {}),
+      ...(typeof product.supplierUrl === "string" && /^https:\/\/robogames\.store\/fortnite\/account\/unique\/\d+-[^/?#]+$/.test(product.supplierUrl)
+        ? { supplierUrl: product.supplierUrl } : {}),
       ...(typeof product.name === "string" ? { name: product.name } : {}),
       ...(product.partialLocker ? { partialLocker: true } : {}),
       skins: product.skinCount,
@@ -314,13 +316,14 @@ function warmCompleteCatalog() {
 
 function parseRoboGamesCatalog(html) {
   const rows = new Map();
-  const cards = html.matchAll(/<a\b(?=[^>]*\bhref="\/fortnite\/account\/unique\/(\d+)-[^"]+")(?=[^>]*\baria-label="Fortnite account:\s*([^"]+)")[^>]*>([\s\S]*?)<\/a>/gi);
-  for (const [, id, label, card] of cards) {
+  const cards = html.matchAll(/<a\b(?=[^>]*\bhref="\/fortnite\/account\/unique\/(\d+)-([^"]+)")(?=[^>]*\baria-label="Fortnite account:\s*([^"]+)")[^>]*>([\s\S]*?)<\/a>/gi);
+  for (const [, id, slug, label, card] of cards) {
     const title = /^(\d+) skins?\s*\|\s*(.*?)\s*\|\s*\d+ exclusives?\s*\|\s*([\d\s\u00a0\u202f]+(?:[.,]\d{1,2})?)\s*₽$/i.exec(label);
     const activity = /Последний актив\s*[-–—]\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(card);
     if (!title || !activity || !/<button\b(?![^>]*\bdisabled\b)[^>]*>(?:(?!<\/button>)[\s\S])*?Купить сейчас/i.test(card)) continue;
     rows.set(id, {
       id,
+      supplierUrl: "https://robogames.store/fortnite/account/unique/" + id + "-" + slug,
       name: title[2].replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"'),
       available: true,
       priceKopecks: Math.round(Number(title[3].replace(/\s/g, "").replace(",", ".")) * 100),
@@ -1038,7 +1041,8 @@ const SHOP_EDITOR_IDS = new Set(
 );
 
 const CATALOG_PREVIEW_PERMISSION = "catalog_preview";
-const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation", "purchase_archive", CATALOG_PREVIEW_PERMISSION];
+const SUPPLIER_LINKS_PERMISSION = "supplier_links";
+const MANAGER_PERMISSIONS = ["products", "stock", "review_invites", "review_moderation", "purchase_archive", CATALOG_PREVIEW_PERMISSION, SUPPLIER_LINKS_PERMISSION];
 function isAdmin(u) { return Boolean(ADMIN_ID && String(u.id) === ADMIN_ID); }
 function permissionsFor(u) {
   if (isAdmin(u)) return MANAGER_PERMISSIONS.slice();
@@ -2315,13 +2319,13 @@ const server =
           if (url === "/internal/locker-share-permission" && req.method === "POST") {
             const b = await readBody(req), id = String(b.userId || "");
             if (!/^[1-9]\d{0,19}$/.test(id)) return send(res, 400, { error: "invalid user" });
-            return send(res, 200, { allowed: permissionsFor({ id }).some(permission => permission !== CATALOG_PREVIEW_PERMISSION) });
+            return send(res, 200, { allowed: permissionsFor({ id }).some(permission => ![CATALOG_PREVIEW_PERMISSION, SUPPLIER_LINKS_PERMISSION].includes(permission)) });
           }
 
           if (url === "/internal/locker-share" && req.method === "POST") {
             if (backupBlocked) return send(res, 503, { error: "storage not ready" });
             const b = await readBody(req), id = String(b?.userId || "");
-            if (!/^[1-9]\d{0,19}$/.test(id) || !permissionsFor({ id }).some(permission => permission !== CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа." });
+            if (!/^[1-9]\d{0,19}$/.test(id) || !permissionsFor({ id }).some(permission => ![CATALOG_PREVIEW_PERMISSION, SUPPLIER_LINKS_PERMISSION].includes(permission))) return send(res, 403, { error: "Нет доступа." });
             const { accountKey, itemIds, skinCount } = b;
             if (typeof accountKey !== "string" || !/^[a-f0-9]{64}$/.test(accountKey) ||
                 !Array.isArray(itemIds) || itemIds.length > 20000 || itemIds.some(item => typeof item !== "string" || !/^[a-z0-9_-]{1,160}$/.test(item)) ||
@@ -2882,7 +2886,7 @@ const server =
         if (previewLocker && req.method === "GET") {
           const u = authUser(req, res);
           if (!u) return;
-          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
+          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
           try {
             const response = await fetch(ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + productId, {
@@ -2908,18 +2912,25 @@ const server =
           const u = authUser(req, res);
           if (!u) return;
           const mode = new URLSearchParams(req.url.split("?")[1]);
-          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) ||
+          if ((!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION)) ||
               (!isAdmin(u) && (mode.has("examples") || mode.has("imported")))) {
             return send(res, 403, { error: "Нет доступа к этому каталогу." });
           }
           let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
           try {
             const imported = mode.get("imported") === "1" ? shopDb.catalogPreviewImport : null;
-            const data = mode.get("examples") === "1"
+            let data = mode.get("examples") === "1"
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
               : await supplierPreviewData(Math.max(1, Math.min(999999, Number(mode.get("page")) || 1)));
+            if (data?.roboGames) {
+              if (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION)) {
+                data = { ...data, supplierLinks: true };
+              } else {
+                data = { ...data, items: data.items.map(({ supplierUrl, ...item }) => item) };
+              }
+            }
             if (mode.get("format") === "json") return send(res, 200, data);
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
