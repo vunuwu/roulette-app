@@ -651,20 +651,24 @@ window.addEventListener('message',async event=>{
      !previewFeedRequest&&!previewProductOpen&&(!shopOwner||!$('catalogPreviewSource').value)){
     const request=new AbortController();
     previewFeedRequest=request;
-    let pages,error;
+    let pages,error,failedPages=0;
     try{
-      const results=await Promise.all(Array.from({length:message.pages},(_,index)=>index+1).map(async page=>{
+      const results=await Promise.allSettled(Array.from({length:message.pages},(_,index)=>index+1).map(async page=>{
         const response=await api('/api/admin/catalog-preview?page='+page+'&format=json',{cache:'no-store',signal:request.signal});
         const data=await response.json();
         if(!response.ok)throw Error(data.error||'Не удалось загрузить каталог.');
+        if(data.page!==page||!Array.isArray(data.items))throw Error('Страница каталога вернулась в неверном формате.');
         return data;
       }));
-      if(results.some((data,index)=>data.page!==index+1))throw Error('Не удалось загрузить все страницы каталога.');
-      pages=results;
-      previewPage=message.pages;
+      pages=results.filter(result=>result.status==='fulfilled').map(result=>result.value);
+      failedPages=results.length-pages.length;
+      if(!pages.some(data=>data.page===1))throw Error(results.find(result=>result.status==='rejected')?.reason?.message||'Не удалось загрузить первую страницу каталога.');
+      const loaded=new Set(pages.map(data=>data.page));
+      previewPage=1;
+      while(loaded.has(previewPage+1))previewPage++;
     }catch(e){error=e.message}
     if(previewFeedRequest===request&&!request.signal.aborted&&canUseCatalogPreview())
-      event.source.postMessage({type:'catalog-all-pages-result',pages,error},'*');
+      event.source.postMessage({type:'catalog-all-pages-result',pages,error,failedPages},'*');
     if(previewFeedRequest===request)previewFeedRequest=null;
     return;
   }
