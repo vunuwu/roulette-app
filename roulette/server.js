@@ -2973,8 +2973,9 @@ const server =
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
             );
-          } catch {
-            return send(res, 502, { error: "Не удалось обновить каталог поставщика. Повторите попытку позже." });
+          } catch (error) {
+            console.error("Не удалось обновить каталог поставщика:", error.message);
+            return send(res, 502, { error: "Не удалось обновить каталог поставщика: " + error.message });
           }
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
