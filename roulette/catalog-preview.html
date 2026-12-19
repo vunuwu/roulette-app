@@ -42,6 +42,7 @@
     .product-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .product-header h2 { margin: 0; font-size: 22px; }
     .supplier-link { display: inline-block; margin: 8px 0 12px; color: var(--mint); font-weight: 700; }
+    .supplier-link[hidden] { display: none; }
     .product-header button, .product-tabs button, .pagination button, .filters button { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
     .product-tabs, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
     .product-tabs button[aria-pressed="true"] { border-color: rgba(231,255,246,.3); color: #f4fffa; background: linear-gradient(135deg, rgba(206,255,234,.29), rgba(151,220,208,.15)); }
@@ -81,7 +82,7 @@
     <section class="hero">
       <strong class="brand"><img class="brand-mark" src="/assets/honesti-crown.webp" alt="">HonestiStore</strong>
       <h1>Личные аккаунты Fortnite</h1>
-      <p>С последней активностью более 70 дней назад.</p>
+      <p>Аккаунты из каталога поставщика.</p>
       <p id="catalogNotice" class="notice">Демонстрационная витрина. Цены и карточки приведены для примера.</p>
     </section>
     <div class="toolbar">
@@ -109,7 +110,7 @@
         <label>Скинов от<input id="skins-min" type="number" min="0" step="1" placeholder="Любое"></label>
         <label>Скинов до<input id="skins-max" type="number" min="0" step="1" placeholder="Любое"></label>
         <label>Отлёжка<select id="days-min">
-          <option value="">Больше 70 дней</option>
+          <option value="">Любая отлёжка</option>
           <option value="90">От 90 дней</option>
           <option value="180">От 180 дней</option>
           <option value="365">От года</option>
@@ -156,7 +157,6 @@
   <script type="application/json" id="catalog-data">null</script>
   <script>
     const multiplier = 8.5;
-    const minimumInactiveDays = 70;
     const dayMs = 86400000;
     const today = new Date();
     const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
@@ -171,7 +171,7 @@
     ];
 
     function inactiveDays(isoDate) {
-      if (!isoDate) return NaN;
+      if (!isoDate) return null;
       const timestamp = Date.parse(isoDate + "T00:00:00Z");
       return Math.floor((todayUtc - timestamp) / dayMs);
     }
@@ -182,10 +182,14 @@
       ...item,
       days: inactiveDays(item.lastActive),
       price: Math.round(item.cost * 100 * multiplier) / 100
-    })).filter(item => item.days > minimumInactiveDays);
+    }));
 
     function updateCatalogNotice() {
-      if (liveData?.stale) {
+      if (liveData?.preparing) {
+        document.querySelector("#catalogNotice").textContent = liveData.stale
+          ? "Поставщик временно недоступен. Сбор каталога повторится автоматически."
+          : "Сервер готовит общий каталог. Страница обновится автоматически.";
+      } else if (liveData?.stale) {
         document.querySelector("#catalogNotice").textContent = "Показан последний сохранённый каталог: " + items.length + " аккаунтов. Обновление будет повторено автоматически.";
       } else if (liveData?.example) {
         document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
@@ -300,7 +304,8 @@
       selectedProduct = item;
       sectionResults = new Map();
       document.querySelector("#product-title").textContent = item.name || "Аккаунт Fortnite";
-      document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · Отлёжка " + item.days + " дн.";
+      document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · " +
+        (item.days === null ? "Отлёжка неизвестна" : "Отлёжка " + item.days + " дн.");
       document.querySelector("#product-price").textContent = rubles.format(item.price);
       const supplierLink = document.querySelector("#supplier-link");
       let validSupplierUrl = false;
@@ -311,6 +316,7 @@
       } catch {}
       supplierLink.hidden = !liveData?.supplierLinks || !validSupplierUrl;
       if (!supplierLink.hidden) supplierLink.href = item.supplierUrl;
+      else supplierLink.removeAttribute("href");
       const hasSupplierDetails = Boolean(liveData?.roboGames && item.id && parent !== window);
       for (const tab of productTabs) tab.hidden = !hasSupplierDetails && tab.dataset.section !== "locker";
       dialog.showModal();
@@ -383,7 +389,7 @@
     const groupBands = {
       skins: [[20, "До 20 скинов"], [50, "20–49 скинов"], [100, "50–99 скинов"], [Infinity, "100+ скинов"]],
       price: [[500, "До 500 ₽"], [1500, "500–1 499,99 ₽"], [5000, "1 500–4 999,99 ₽"], [Infinity, "От 5 000 ₽"]],
-      days: [[90, "71–89 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"]]
+      days: [[90, "До 90 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"]]
     };
     const normalizeSearch = value => value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
     let namesByItem;
@@ -402,7 +408,7 @@
       for (const [key, minId, maxId, label] of rangeFields) {
         const minField = controls[minId];
         const maxField = controls[maxId];
-        const min = minField.value === "" ? 0 : Number(minField.value);
+        const min = minField.value === "" ? -Infinity : Number(minField.value);
         const max = !maxField || maxField.value === "" ? Infinity : Number(maxField.value);
         if (!minField.validity.valid || (maxField && !maxField.validity.valid) || min > max) {
           return { error: "Проверьте диапазон " + label + "." };
@@ -425,7 +431,7 @@
         card.querySelector(".cover strong").textContent = item.skins;
         card.querySelector("h3").textContent = item.name || "Аккаунт Fortnite";
         card.querySelector(".skin-count").textContent = "Скины · " + item.skins;
-        card.querySelector(".age").textContent = "Отлёжка: " + item.days + " дн.";
+        card.querySelector(".age").textContent = item.days === null ? "Отлёжка неизвестна" : "Отлёжка: " + item.days + " дн.";
         card.querySelector(".price").textContent = rubles.format(item.price);
         const open = card.querySelector(".card-open");
         open.setAttribute("aria-label", "Открыть карточку: " + (item.name || item.skins + " скинов"));
@@ -537,7 +543,7 @@
       if (event.source !== parent || event.data?.type !== "catalog-refresh" || dialog.open || loadingMore) return;
       const data = event.data.data;
       if (!Array.isArray(data?.items)) return;
-      if (items.length && !data.items.length) return;
+      if (items.length && !data.items.length && !data.complete) return;
       const changed = JSON.stringify(items) !== JSON.stringify(data.items);
       const nextPage = Number.isInteger(data.page) ? data.page : 1;
       const nextPageCount = Number.isInteger(data.pages) ? data.pages : nextPage;
@@ -681,7 +687,7 @@
     });
     render();
     if (automaticPageLoading) loadMore();
-    if (parent !== window) parent.postMessage({ type: "catalog-filter-ready" }, "*");
+    if (parent !== window) parent.postMessage({ type: "catalog-filter-ready", revision: liveData?.revision }, "*");
   </script>
 </body>
 </html>
