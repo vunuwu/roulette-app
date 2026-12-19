@@ -49,8 +49,11 @@ const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
 const SUPPLIER_CATALOG_FILE = String(process.env.SUPPLIER_CATALOG_FILE || "").trim();
+const supplierSource = SUPPLIER_CATALOG_FILE || SUPPLIER_CATALOG_URL || "robogames";
+const SUPPLIER_CACHE_FILE = path.join(DATA_DIR, "supplier-catalog-" + crypto.createHash("sha256").update(supplierSource).digest("hex").slice(0, 16) + ".json");
 let completeCatalogSnapshot;
 let completeCatalogRequest;
+let catalogRetryAt = 0;
 const COMPLETE_CATALOG_CACHE_MS = 5 * 60 * 1000;
 const ROBOGAMES_CATALOG = "https://robogames.store/fortnite/account/unique";
 const ROBOGAMES_PRODUCT_API = "https://robogames.store/api/product/epic_games/";
@@ -64,6 +67,35 @@ const publicCatalogRequests = new Map();
 let roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
 let roboGamesPublishedIndex;
 let roboGamesIndexTask;
+let roboGamesRefreshFailed = false;
+let catalogSavedAt = 0;
+
+function saveSupplierCatalog(snapshot) {
+  try {
+    writeAtomic(SUPPLIER_CACHE_FILE, JSON.stringify(snapshot));
+    catalogSavedAt = Date.now();
+  } catch (error) {
+    console.warn("Не удалось сохранить каталог поставщика:", error.message);
+  }
+}
+
+function restoreSupplierCatalog() {
+  const saved = loadJsonWithBackup(SUPPLIER_CACHE_FILE, value => value &&
+    Array.isArray(value.items) && Number.isFinite(Date.parse(value.updatedAt)) &&
+    typeof value.complete === "boolean" && value.items.every(item => item &&
+      Number.isFinite(item.price) && Number.isFinite(item.skins) && Number.isFinite(item.days) &&
+      Array.isArray(item.lockerItemIds)));
+  if (!saved) return;
+  const snapshot = saved.value;
+  if (SUPPLIER_CATALOG_URL || SUPPLIER_CATALOG_FILE) {
+    if (snapshot.complete) completeCatalogSnapshot = snapshot;
+  } else if (snapshot.roboGames && Number.isInteger(snapshot.scanned) && Number.isInteger(snapshot.total) &&
+      snapshot.scanned > 0 && snapshot.total >= snapshot.scanned) {
+    const index = { ...snapshot, items: new Map(snapshot.items.map(item => [item.id, item])) };
+    if (snapshot.complete) roboGamesPublishedIndex = index;
+    else roboGamesIndex = index;
+  }
+}
 const CATALOG_PREVIEW_EXAMPLES = [
   {
     available: true, priceKopecks: 1000, skinCount: 5, lastActive: "2025-01-05",
@@ -139,6 +171,7 @@ async function supplierPreviewData() {
       items: [...current.items.values()],
       complete: Boolean(roboGamesPublishedIndex),
       roboGames: true,
+      stale: roboGamesRefreshFailed && current.items.size > 0,
       updatedAt: current.updatedAt,
       scanned: current.scanned,
       total: current.total
@@ -147,9 +180,22 @@ async function supplierPreviewData() {
   if (completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
     return completeCatalogSnapshot;
   }
+  if (completeCatalogSnapshot && Date.now() < catalogRetryAt) return { ...completeCatalogSnapshot, stale: true };
   if (!completeCatalogRequest) {
     completeCatalogRequest = refreshCompleteCatalog()
-      .then(snapshot => { completeCatalogSnapshot = snapshot; return snapshot; })
+      .then(snapshot => {
+        if (!snapshot.items.length && completeCatalogSnapshot?.items.length) throw new Error("Получена пустая выгрузка каталога.");
+        completeCatalogSnapshot = snapshot;
+        catalogRetryAt = 0;
+        saveSupplierCatalog(snapshot);
+        return snapshot;
+      })
+      .catch(error => {
+        console.warn("Не удалось обновить полную выгрузку каталога:", error.message);
+        catalogRetryAt = Date.now() + 60000;
+        if (completeCatalogSnapshot) return { ...completeCatalogSnapshot, stale: true };
+        throw error;
+      })
       .finally(() => { completeCatalogRequest = null; });
   }
   return completeCatalogRequest;
@@ -246,8 +292,17 @@ async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new 
     index.total = batch.pages;
     index.scanned = page;
     index.updatedAt = batch.updatedAt;
+    if (!roboGamesPublishedIndex && index.items.size && Date.now() - catalogSavedAt >= 60000) {
+      saveSupplierCatalog({ ...index, items: [...index.items.values()], complete: false, roboGames: true });
+    }
+  }
+  if (!index.items.size && roboGamesPublishedIndex?.items.size) {
+    roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
+    throw new Error("Получен пустой каталог поставщика.");
   }
   roboGamesPublishedIndex = { ...index, updatedAt: new Date().toISOString() };
+  roboGamesRefreshFailed = false;
+  saveSupplierCatalog({ ...roboGamesPublishedIndex, items: [...index.items.values()], complete: true, roboGames: true });
   roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
 }
 
@@ -257,6 +312,10 @@ function refreshRoboGamesIndex() {
   roboGamesIndexTask = indexRoboGames()
     .catch(error => {
       console.warn("Фоновый сбор каталога RoboGames приостановлен:", error.message);
+      roboGamesRefreshFailed = true;
+      if (!roboGamesPublishedIndex && roboGamesIndex.items.size) {
+        saveSupplierCatalog({ ...roboGamesIndex, items: [...roboGamesIndex.items.values()], complete: false, roboGames: true });
+      }
       next = 15 * 60 * 1000;
     })
     .finally(() => {
@@ -3241,6 +3300,7 @@ async function handleUpdate(update) {
 // ---------- Запуск ----------
 
 async function startServer() {
+  restoreSupplierCatalog();
   // Если диск пуст (например, Render пересоздал контейнер) — восстанавливаемся из бэкапа в Telegram.
   if (loadedFrom === "none" && dbIsEmpty()) {
     let r = "error";
