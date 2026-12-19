@@ -393,7 +393,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
   </label>
   </details>
   <p id="catalogPreviewStatus" role="status"></p>
-  <iframe id="catalogPreviewFrame" class="catalog-preview-frame" title="Аккаунты Fortnite HonestiStore" sandbox="allow-scripts" hidden></iframe>
+  <iframe id="catalogPreviewFrame" class="catalog-preview-frame" title="Аккаунты Fortnite HonestiStore" sandbox="allow-scripts allow-popups" hidden></iframe>
   </div>
 </section>
 <div id="adminOverlay" class="admin-overlay" hidden><div class="admin-inner"><div class="admin-header"><h2>⚙️ Управление магазином</h2><button id="adminClose" type="button">✕ Закрыть</button></div><div class="admin-nav"><button id="navProduct" type="button">➕ Товар и разделы</button><button id="navPurchases" type="button" hidden>Архив покупок</button><button id="navReviews" type="button">💬 Отзывы</button><button id="navManagers" type="button">👥 Права</button><button id="navSettings" type="button">Настройки</button></div>
@@ -410,7 +410,7 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
     <button id="purchaseNext" type="button" hidden>Дальше</button>
   </div>
 </section>
-<section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="catalog_preview" style="width:auto"> Просмотр тестового каталога</label><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="purchase_archive" style="width:auto"> Просмотр архива покупок</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
+<section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="catalog_preview" style="width:auto"> Просмотр тестового каталога</label><label><input type="checkbox" value="supplier_links" style="width:auto"> Ссылки на товары RoboGames</label><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="purchase_archive" style="width:auto"> Просмотр архива покупок</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
 <section id="storeSettings" class="admin" hidden><h2>Настройки магазина</h2>
     <details id="legalEditor"><summary>Документы</summary>
       <p style="color:var(--mute);font-size:13px">Можно заполнить текст, ссылку или оба поля. Сохранённые изменения видны в магазине.</p>
@@ -559,7 +559,7 @@ function showAdmin(view){
   if(view==='purchases'&&!$('adminPurchases').hidden)loadAdminPurchases();
 }
 function canUseCatalogPreview(){
-  return (shopOwner||window.__rights?.includes('catalog_preview'))&&!$('catalogPreview').hidden;
+  return (shopOwner||window.__rights?.includes('catalog_preview')||window.__rights?.includes('supplier_links'))&&!$('catalogPreview').hidden;
 }
 function stopCatalogPreview(){
   clearTimeout(previewRefreshTimer);
@@ -697,7 +697,7 @@ function updateAdminMenu(){
     ['settings','navSettings','storeSettings',shopOwner]
   ];
   $('adminLaunch').hidden=!sections.some(([, , , allowed])=>allowed);
-  const canPreview=shopOwner||rights.includes('catalog_preview');
+  const canPreview=shopOwner||rights.includes('catalog_preview')||rights.includes('supplier_links');
   $('catalogPreviewLaunch').hidden=!canPreview;
   if(!canPreview&&!$('catalogPreview').hidden)$('catalogPreviewClose').click();
   for(const [view,nav,section,allowed] of sections){
@@ -713,7 +713,7 @@ $('adminLaunch').onclick=()=>{
 };
 function openCatalogPreview(){
   const rights=window.__rights||[];
-  if(!(shopOwner||rights.includes('catalog_preview')))return;
+  if(!(shopOwner||rights.includes('catalog_preview')||rights.includes('supplier_links')))return;
   $('catalogPreview').hidden=false;
   $('catalogPreviewTools').hidden=!shopOwner;
   $('catalogPreviewClose').focus();
@@ -1102,7 +1102,7 @@ function openFromLink(){if(linkHandled)return;linkHandled=true;let id=null;const
 if(!id){const q=new URLSearchParams(location.search).get("product");if(q&&/^\d+$/.test(q))id=q}
 if(id){if(products.some(x=>Number(x.id)===Number(id)))openProduct(id);else toast("Этот товар больше недоступен")}}
 
-const managerLabels={catalog_preview:"Тестовый каталог",products:"Товары",stock:"Склад",purchase_archive:"Архив покупок",review_invites:"Ссылки для отзывов",review_moderation:"Модерация отзывов"};
+const managerLabels={catalog_preview:"Тестовый каталог",supplier_links:"Ссылки RoboGames",products:"Товары",stock:"Склад",purchase_archive:"Архив покупок",review_invites:"Ссылки для отзывов",review_moderation:"Модерация отзывов"};
 async function loadManagers(){try{const r=await api("/api/admin/managers");const d=await r.json();if(!r.ok)throw Error(d.error);const host=$("managerList");host.replaceChildren();if(!d.managers.length)host.textContent="Менеджеров пока нет.";for(const m of d.managers){const row=document.createElement("div");row.className="review-item";const info=document.createElement("div");info.textContent=`ID ${m.userId}: ${m.permissions.map(p=>managerLabels[p]).join(", ")||"доступ отозван"}${m.fromEnvironment?" · задан в окружении":""}`;row.appendChild(info);const editButton=document.createElement("button");editButton.type="button";editButton.textContent="Изменить права";editButton.onclick=()=>{$("managerId").value=m.userId;document.querySelectorAll("#managerRights input").forEach(x=>x.checked=m.permissions.includes(x.value));$("managerId").scrollIntoView({behavior:"smooth",block:"center"})};row.appendChild(editButton);const revoke=document.createElement("button");revoke.type="button";revoke.textContent="Отозвать доступ";revoke.onclick=()=>saveManager(m.userId,[]);row.appendChild(revoke);host.appendChild(row)}}catch(e){$("managerStatus").textContent=e.message}}
 async function saveManager(userId,permissions){try{const r=await api("/api/admin/managers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({userId,permissions})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось сохранить права.");$("managerStatus").textContent="Права сохранены.";await loadManagers()}catch(e){$("managerStatus").textContent=e.message}}
 $("managerSave").onclick=()=>saveManager($("managerId").value,[...document.querySelectorAll("#managerRights input:checked")].map(x=>x.value));
