@@ -514,10 +514,10 @@
         }
       }
       items.push(...added);
-      loadedPage = pages.at(-1).page;
-      pageCount = pages.at(-1).pages;
-      automaticPageLoading = false;
-      feedStatus.textContent = "";
+      const loaded = new Set(pages.map(data => data.page));
+      loadedPage = 1;
+      while (loaded.has(loadedPage + 1)) loadedPage++;
+      pageCount = Math.max(...pages.map(data => data.pages));
       if (added.some(item => item.lockerItemIds?.length)) {
         loadCosmetics().then(catalog => {
           namesByItem ||= new WeakMap();
@@ -604,7 +604,7 @@
     window.addEventListener("message", event => {
       if (event.source === parent && event.data?.type === "catalog-all-pages-result" && loadingMore) {
         loadingMore = false;
-        const { pages, error } = event.data;
+        const { pages, error, failedPages = 0 } = event.data;
         if (error || !Array.isArray(pages) || pages.some(data => !Array.isArray(data?.items))) {
           automaticPageLoading = false;
           feedStatus.textContent = error || "Не удалось загрузить каталог.";
@@ -612,6 +612,9 @@
           return;
         }
         appendCatalogPages(pages);
+        automaticPageLoading = false;
+        feedStatus.textContent = failedPages ? "Не удалось загрузить часть каталога. Нажмите «Показать ещё», чтобы повторить загрузку." : "";
+        render();
         return;
       }
       if (event.source !== parent || event.data?.type !== "catalog-more-result" || !loadingMore) return;
