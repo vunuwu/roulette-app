@@ -41,6 +41,7 @@
     dialog::backdrop { background: #040b17cc; }
     .product-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .product-header h2 { margin: 0; font-size: 22px; }
+    .supplier-link { display: inline-block; margin: 8px 0 12px; color: var(--mint); font-weight: 700; }
     .product-header button, .product-tabs button, .pagination button, .filters button { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
     .product-tabs, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
     .product-tabs button[aria-pressed="true"] { border-color: rgba(231,255,246,.3); color: #f4fffa; background: linear-gradient(135deg, rgba(206,255,234,.29), rgba(151,220,208,.15)); }
@@ -131,6 +132,7 @@
     </div>
     <p id="product-info"></p>
     <span id="product-price" class="price"></span>
+    <a id="supplier-link" class="supplier-link" target="_blank" rel="noopener noreferrer" hidden>Открыть товар на RoboGames</a>
     <div id="product-tabs" class="product-tabs" role="group" aria-label="Разделы товара">
       <button type="button" data-section="account" aria-pressed="false">Учётная запись</button>
       <button type="button" data-section="locker" aria-pressed="false">Шкафчик</button>
@@ -190,8 +192,7 @@
       } else if (liveData?.roboGames) {
         document.querySelector("#catalogNotice").textContent = liveData.complete
           ? "Поиск и фильтры работают по всему собранному каталогу. Аккаунтов: " + items.length + "."
-          : "Собираем каталог в фоне. " + (liveData.total ? "Проверено " + liveData.scanned + " из " + liveData.total + " страниц. " : "") +
-            "Сейчас в поиске " + items.length + " аккаунтов.";
+        : "Каталог загружается автоматически. Загружено " + items.length + " аккаунтов.";
       } else if (liveData?.complete) {
         document.querySelector("#catalogNotice").textContent = "Полная выгрузка загружена: " + items.length + " аккаунтов. Поиск и фильтры работают по всему списку.";
       } else if (liveData?.updatedAt) {
@@ -203,6 +204,7 @@
     let pageCount = liveData?.pages || 0;
     let loadingMore = false;
     let visibleLimit = 60;
+    let automaticPageLoading = parent !== window && loadedPage < pageCount;
     let filteredCount = 0;
     const feedStatus = document.querySelector("#feed-status");
     const moreButton = document.querySelector("#feed-more");
@@ -300,6 +302,15 @@
       document.querySelector("#product-title").textContent = item.name || "Аккаунт Fortnite";
       document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · Отлёжка " + item.days + " дн.";
       document.querySelector("#product-price").textContent = rubles.format(item.price);
+      const supplierLink = document.querySelector("#supplier-link");
+      let validSupplierUrl = false;
+      try {
+        const url = new URL(item.supplierUrl);
+        validSupplierUrl = url.origin === "https://robogames.store" &&
+          /^\/fortnite\/account\/unique\/\d+-[^/]+$/.test(url.pathname) && !url.search && !url.hash;
+      } catch {}
+      supplierLink.hidden = !liveData?.supplierLinks || !validSupplierUrl;
+      if (!supplierLink.hidden) supplierLink.href = item.supplierUrl;
       const hasSupplierDetails = Boolean(liveData?.roboGames && item.id && parent !== window);
       for (const tab of productTabs) tab.hidden = !hasSupplierDetails && tab.dataset.section !== "locker";
       dialog.showModal();
@@ -514,6 +525,7 @@
       }
       loadedPage = nextPage;
       pageCount = nextPageCount;
+      automaticPageLoading = parent !== window && loadedPage < pageCount;
       if (changed || paginationChanged) {
         const position = window.scrollY;
         render();
@@ -530,15 +542,20 @@
         }
       }
       updateCatalogNotice();
+      if (automaticPageLoading) loadMore();
     });
     function loadMore() {
-      if (loadingMore || moreButton.hidden) return;
-      if (visibleLimit < filteredCount) {
+      if (loadingMore) return;
+      if (!automaticPageLoading && visibleLimit < filteredCount) {
         visibleLimit += 60;
         render();
         return;
       }
-      if (loadedPage >= pageCount || parent === window) return;
+      if (loadedPage >= pageCount || parent === window) {
+        automaticPageLoading = false;
+        return;
+      }
+      if (moreButton.hidden) return;
       loadingMore = true;
       moreButton.disabled = true;
       feedStatus.textContent = "Загружаем новые аккаунты…";
@@ -560,11 +577,13 @@
       const { data, error } = event.data;
       loadingMore = false;
       if (error || !Array.isArray(data?.items) || !Number.isInteger(data.page) || !Number.isInteger(data.pages)) {
+        automaticPageLoading = false;
         feedStatus.textContent = error || "Не удалось загрузить товары.";
         render();
         return;
       }
       if (data.page !== loadedPage + 1) {
+        automaticPageLoading = false;
         if (data.pages <= loadedPage) pageCount = loadedPage;
         feedStatus.textContent = pageCount === loadedPage ? "" : "Каталог изменился. Попробуйте ещё раз.";
         render();
@@ -578,7 +597,7 @@
       items.push(...added);
       loadedPage = data.page;
       pageCount = data.pages;
-      visibleLimit += 60;
+      if (!automaticPageLoading) visibleLimit += 60;
       feedStatus.textContent = "";
       if (added.some(item => item.lockerItemIds?.length)) {
         loadCosmetics().then(catalog => {
@@ -588,6 +607,8 @@
         }).catch(() => {});
       }
       render();
+      updateCatalogNotice();
+      if (automaticPageLoading) loadMore();
     });
 
     function updateFilters() {
@@ -615,6 +636,7 @@
       render();
     });
     render();
+    if (automaticPageLoading) loadMore();
     if (parent !== window) parent.postMessage({ type: "catalog-filter-ready" }, "*");
   </script>
 </body>
