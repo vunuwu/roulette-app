@@ -504,6 +504,35 @@
     }
 
     const knownIds = new Set(items.map(item => item.id).filter(Boolean));
+    function appendCatalogPages(pages) {
+      const added = [];
+      for (const data of pages) {
+        for (const item of data.items) {
+          if (item.id && knownIds.has(item.id)) continue;
+          if (item.id) knownIds.add(item.id);
+          added.push(item);
+        }
+      }
+      items.push(...added);
+      loadedPage = pages.at(-1).page;
+      pageCount = pages.at(-1).pages;
+      automaticPageLoading = false;
+      feedStatus.textContent = "";
+      if (added.some(item => item.lockerItemIds?.length)) {
+        loadCosmetics().then(catalog => {
+          namesByItem ||= new WeakMap();
+          for (const item of added) namesByItem.set(item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || "");
+          if (controls.search.value.trim()) render();
+        }).catch(() => {});
+      }
+      render();
+      updateCatalogNotice();
+    }
+    if (automaticPageLoading) {
+      loadingMore = true;
+      feedStatus.textContent = "Загружаем каталог…";
+      parent.postMessage({ type: "catalog-all-pages-request", pages: pageCount }, "*");
+    }
     window.addEventListener("message", event => {
       if (event.source !== parent || event.data?.type !== "catalog-refresh" || dialog.open || loadingMore) return;
       const data = event.data.data;
@@ -573,6 +602,18 @@
     }, { passive: true });
 
     window.addEventListener("message", event => {
+      if (event.source === parent && event.data?.type === "catalog-all-pages-result" && loadingMore) {
+        loadingMore = false;
+        const { pages, error } = event.data;
+        if (error || !Array.isArray(pages) || pages.some(data => !Array.isArray(data?.items))) {
+          automaticPageLoading = false;
+          feedStatus.textContent = error || "Не удалось загрузить каталог.";
+          render();
+          return;
+        }
+        appendCatalogPages(pages);
+        return;
+      }
       if (event.source !== parent || event.data?.type !== "catalog-more-result" || !loadingMore) return;
       const { data, error } = event.data;
       loadingMore = false;
