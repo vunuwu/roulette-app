@@ -81,6 +81,7 @@ let roboGamesRetryAt = 0;
 let roboGamesUnavailableStatus;
 let preparedSupplierCatalog;
 let prepareSupplierCatalogTask;
+let partialSupplierCatalogSavedAt = 0;
 
 function supplierConnectionError(error) {
   const codes = new Set();
@@ -221,14 +222,17 @@ function restorePreparedSupplierCatalog() {
   if (!saved.ok || !snapshot || !/^[a-f0-9-]{36}$/i.test(snapshot.syncId) ||
       !Number.isSafeInteger(snapshot.itemCount) || snapshot.itemCount < 0 ||
       !Number.isFinite(Date.parse(snapshot.updatedAt))) return;
-  if (![false, true].every(includeLinks => fs.existsSync(supplierSnapshotFile(snapshot.syncId, includeLinks)))) return;
+  const fileId = snapshot.fileId || snapshot.syncId;
+  if (!/^[a-f0-9-]{36}$/i.test(fileId) ||
+      ![false, true].every(includeLinks => fs.existsSync(supplierSnapshotFile(fileId, includeLinks)))) return;
   preparedSupplierCatalog = snapshot;
 }
 
 async function buildPreparedSupplierCatalog(state) {
   await fs.promises.mkdir(SUPPLIER_SNAPSHOT_DIR, { recursive: true });
-  const staffFile = supplierSnapshotFile(state.sync_id, true);
-  const publicFile = supplierSnapshotFile(state.sync_id, false);
+  const fileId = crypto.randomUUID();
+  const staffFile = supplierSnapshotFile(fileId, true);
+  const publicFile = supplierSnapshotFile(fileId, false);
   const temporaryId = "." + crypto.randomUUID() + ".tmp";
   const staffTemporaryFile = staffFile + temporaryId;
   const publicTemporaryFile = publicFile + temporaryId;
@@ -266,16 +270,19 @@ async function buildPreparedSupplierCatalog(state) {
       offset += rows.length;
     }
     const metadata = {
-      complete: true, roboGames: true,
+      complete: !state.partial, partial: Boolean(state.partial), roboGames: true,
       updatedAt: state.updated_at, totalItems: itemCount, page: 1, pages: 1
     };
-    await staffHandle.writeFile('],' + JSON.stringify({ ...metadata, revision: state.sync_id + ":staff", supplierLinks: true }).slice(1));
-    await publicHandle.writeFile('],' + JSON.stringify({ ...metadata, revision: state.sync_id + ":public" }).slice(1));
+    await staffHandle.writeFile('],' + JSON.stringify({ ...metadata, revision: fileId + ":staff", supplierLinks: true }).slice(1));
+    await publicHandle.writeFile('],' + JSON.stringify({ ...metadata, revision: fileId + ":public" }).slice(1));
     await staffHandle.close();
     await publicHandle.close();
     await fs.promises.rename(staffTemporaryFile, staffFile);
     await fs.promises.rename(publicTemporaryFile, publicFile);
-    return { syncId: state.sync_id, updatedAt: state.updated_at, itemCount };
+    return {
+      syncId: state.sync_id, fileId, updatedAt: state.updated_at, itemCount,
+      partial: Boolean(state.partial), scanned: state.scanned || 0
+    };
   } finally {
     await staffHandle?.close().catch(() => {});
     await publicHandle?.close().catch(() => {});
@@ -285,39 +292,69 @@ async function buildPreparedSupplierCatalog(state) {
 }
 
 async function prepareSupplierCatalog(state = roboGamesCatalogState) {
-  if (!state || preparedSupplierCatalog?.syncId === state.sync_id) return;
+  if (!state) return;
+  const current = preparedSupplierCatalog;
+  if (state.partial && current && !current.partial && current.itemCount > 0) return;
+  if (state.partial && current && !current.partial && Date.parse(state.updated_at) <= Date.parse(current.updatedAt)) return;
+  if (current?.syncId === state.sync_id && Boolean(current.partial) === Boolean(state.partial) &&
+      (!state.partial || current.scanned >= state.scanned)) return;
   if (prepareSupplierCatalogTask) {
     await prepareSupplierCatalogTask;
     return prepareSupplierCatalog(state);
   }
   prepareSupplierCatalogTask = (async () => {
     const snapshot = await buildPreparedSupplierCatalog(state);
+    if (snapshot.partial && snapshot.itemCount === 0) {
+      await fs.promises.unlink(supplierSnapshotFile(snapshot.fileId, false)).catch(() => {});
+      await fs.promises.unlink(supplierSnapshotFile(snapshot.fileId, true)).catch(() => {});
+      return;
+    }
     writeAtomic(SUPPLIER_SNAPSHOT_MANIFEST, JSON.stringify(snapshot));
     const previous = preparedSupplierCatalog;
     preparedSupplierCatalog = snapshot;
-    console.log("Общий каталог готов:", snapshot.itemCount, "товаров.");
-    if (previous && previous.syncId !== snapshot.syncId) {
-      await fs.promises.unlink(supplierSnapshotFile(previous.syncId, false)).catch(() => {});
-      await fs.promises.unlink(supplierSnapshotFile(previous.syncId, true)).catch(() => {});
+    if (snapshot.partial) partialSupplierCatalogSavedAt = Date.now();
+    console.log(snapshot.partial ? "Промежуточный каталог готов:" : "Общий каталог готов:", snapshot.itemCount, "товаров.");
+    if (previous) {
+      await fs.promises.unlink(supplierSnapshotFile(previous.fileId || previous.syncId, false)).catch(() => {});
+      await fs.promises.unlink(supplierSnapshotFile(previous.fileId || previous.syncId, true)).catch(() => {});
     }
   })().finally(() => { prepareSupplierCatalogTask = null; });
   return prepareSupplierCatalogTask;
+}
+
+async function recoverPartialSupplierCatalog() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY ||
+      (preparedSupplierCatalog && !preparedSupplierCatalog.partial && preparedSupplierCatalog.itemCount > 0)) return;
+  const url = new URL("/rest/v1/" + SUPABASE_CATALOG_TABLE, SUPABASE_URL);
+  url.searchParams.set("select", "sync_id,updated_at,page_no");
+  url.searchParams.set("source_id", "eq." + SUPPLIER_SOURCE_ID);
+  url.searchParams.set("order", "updated_at.desc");
+  url.searchParams.set("limit", "1");
+  if (preparedSupplierCatalog && !preparedSupplierCatalog.partial) {
+    url.searchParams.set("updated_at", "gt." + preparedSupplierCatalog.updatedAt);
+  }
+  const response = await supabaseCatalogRequest(url);
+  const [latest] = await response.json();
+  if (latest) await prepareSupplierCatalog({
+    sync_id: latest.sync_id, updated_at: latest.updated_at, partial: true, scanned: latest.page_no || 1
+  });
 }
 
 async function sendPreparedSupplierCatalog(res, user, mode) {
   const snapshot = preparedSupplierCatalog;
   if (!snapshot) return false;
   const includeLinks = hasPermission(user, SUPPLIER_LINKS_PERMISSION);
-  const revision = snapshot.syncId + (includeLinks ? ":staff" : ":public");
+  const fileId = snapshot.fileId || snapshot.syncId;
+  const revision = fileId + (includeLinks ? ":staff" : ":public");
   const metadata = {
-    revision, complete: true, roboGames: true,
+    revision, complete: !snapshot.partial, partial: Boolean(snapshot.partial), roboGames: true,
     stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount
   };
   if (mode.get("format") === "json" && mode.get("revision") === revision) {
     send(res, 200, { ...metadata, unchanged: true });
     return true;
   }
-  const file = await fs.promises.open(supplierSnapshotFile(snapshot.syncId, includeLinks), "r");
+  const file = await fs.promises.open(supplierSnapshotFile(fileId, includeLinks), "r");
   try {
     let before = "";
     let after = "";
@@ -616,6 +653,12 @@ async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new 
     progress.nextPage = page + 1;
     progress.pages = pages;
     progress.updatedAt = updatedAt;
+    if (page < pages && batch.items.length &&
+        (!preparedSupplierCatalog || preparedSupplierCatalog.partial || preparedSupplierCatalog.itemCount === 0) &&
+        Date.now() - partialSupplierCatalogSavedAt >= 60000) {
+      await prepareSupplierCatalog({ sync_id: syncId, updated_at: updatedAt, partial: true, scanned: page })
+        .catch(error => console.warn("Не удалось показать промежуточный каталог:", error.message));
+    }
     if (page >= pages) break;
   }
   if (!pages) throw new Error("Не удалось получить страницы каталога поставщика.");
@@ -629,10 +672,17 @@ function refreshRoboGamesIndex() {
   if (roboGamesIndexTask || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
   let next = 15 * 60 * 1000;
   roboGamesIndexTask = indexRoboGames()
-    .catch(error => {
+    .catch(async error => {
       console.warn("Фоновая синхронизация страниц каталога приостановлена:", error.message);
       roboGamesRefreshFailed = true;
       next = Math.max(30 * 1000, roboGamesRetryAt - Date.now());
+      const progress = roboGamesSyncProgress;
+      if (progress?.nextPage > 1 &&
+          (!preparedSupplierCatalog || preparedSupplierCatalog.partial || preparedSupplierCatalog.itemCount === 0)) {
+        await prepareSupplierCatalog({
+          sync_id: progress.syncId, updated_at: progress.updatedAt, partial: true, scanned: progress.nextPage - 1
+        }).catch(prepareError => console.warn("Не удалось сохранить прогресс каталога:", prepareError.message));
+      }
     })
     .finally(() => {
       roboGamesIndexTask = null;
@@ -3655,6 +3705,8 @@ async function startServer() {
     if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
       void prepareSupplierCatalog()
         .catch(error => console.warn("Не удалось подготовить сохранённый каталог:", error.message))
+        .then(recoverPartialSupplierCatalog)
+        .catch(error => console.warn("Не удалось восстановить промежуточный каталог:", error.message))
         .finally(refreshRoboGamesIndex);
     }
 
