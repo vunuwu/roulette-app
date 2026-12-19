@@ -647,6 +647,27 @@ window.addEventListener('message',async event=>{
     previewFilters={values,expanded:message.expanded===true};
     return;
   }
+  if(message?.type==='catalog-all-pages-request'&&Number.isInteger(message.pages)&&message.pages>0&&message.pages<=5000&&
+     !previewFeedRequest&&!previewProductOpen&&(!shopOwner||!$('catalogPreviewSource').value)){
+    const request=new AbortController();
+    previewFeedRequest=request;
+    let pages,error;
+    try{
+      const results=await Promise.all(Array.from({length:message.pages},(_,index)=>index+1).map(async page=>{
+        const response=await api('/api/admin/catalog-preview?page='+page+'&format=json',{cache:'no-store',signal:request.signal});
+        const data=await response.json();
+        if(!response.ok)throw Error(data.error||'Не удалось загрузить каталог.');
+        return data;
+      }));
+      if(results.some((data,index)=>data.page!==index+1))throw Error('Не удалось загрузить все страницы каталога.');
+      pages=results;
+      previewPage=message.pages;
+    }catch(e){error=e.message}
+    if(previewFeedRequest===request&&!request.signal.aborted&&canUseCatalogPreview())
+      event.source.postMessage({type:'catalog-all-pages-result',pages,error},'*');
+    if(previewFeedRequest===request)previewFeedRequest=null;
+    return;
+  }
   if(message?.type==='catalog-more-request'&&message.page===previewPage+1&&message.page<=999999&&
      !previewFeedRequest&&!previewProductOpen&&(!shopOwner||!$('catalogPreviewSource').value)){
     const request=new AbortController();
