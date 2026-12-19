@@ -72,6 +72,27 @@ const supplierCatalogPageCache = new Map();
 let roboGamesIndexTask;
 let roboGamesRefreshFailed = false;
 let roboGamesCatalogState;
+let roboGamesSyncProgress;
+
+async function readSupplierPage(url, page) {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: "text/html", "Accept-Language": "ru" },
+        redirect: "error",
+        signal: AbortSignal.timeout(30000)
+      });
+      if ([429, 502, 503, 504].includes(response.status) && attempt < 3) {
+        await response.body?.cancel();
+      } else {
+        return { status: response.status, ok: response.ok, html: await response.text() };
+      }
+    } catch (error) {
+      if (attempt === 3) throw new Error("RoboGames, страница " + page + ": " + error.message);
+    }
+    await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+  }
+}
 
 function saveSupplierCatalog(snapshot) {
   try {
@@ -82,7 +103,9 @@ function saveSupplierCatalog(snapshot) {
 }
 
 async function supabaseCatalogRequest(url, options = {}) {
-  const response = await fetch(url, {
+  let response;
+  try {
+    response = await fetch(url, {
     ...options,
     headers: {
       apikey: SUPABASE_SERVICE_ROLE_KEY,
@@ -90,7 +113,10 @@ async function supabaseCatalogRequest(url, options = {}) {
       ...(options.headers || {})
     },
     signal: AbortSignal.timeout(20000)
-  });
+    });
+  } catch (error) {
+    throw new Error("Supabase, " + (options.method || "GET") + " " + new URL(url).pathname + ": " + error.message);
+  }
   if (!response.ok) throw new Error("Supabase вернул HTTP " + response.status);
   return response;
 }
@@ -367,18 +393,14 @@ function parseRoboGamesCatalog(html) {
 
 async function refreshRoboGamesCatalog(page) {
   const url = page === 1 ? ROBOGAMES_CATALOG : ROBOGAMES_CATALOG + "/page/" + page;
-  const response = await fetch(url, {
-    headers: { Accept: "text/html", "Accept-Language": "ru" },
-    redirect: "error",
-    signal: AbortSignal.timeout(7000)
-  });
+  const response = await readSupplierPage(url, page);
   if (page > 1 && [404, 410].includes(response.status)) {
     publicCatalogPages.delete(1);
     const first = await publicCatalogPreview(1);
     if (page > first.pages) return first.pages === 1 ? first : publicCatalogPreview(first.pages);
   }
   if (!response.ok) throw new Error("RoboGames вернул HTTP " + response.status);
-  const html = await response.text();
+  const html = response.html;
   const actualPage = Number(/data-current-page="(\d+)"/.exec(html)?.[1]);
   if (actualPage !== page) throw new Error("RoboGames вернул страницу " + (actualPage || "без номера") + " вместо " + page + ".");
   const products = parseRoboGamesCatalog(html);
@@ -412,6 +434,10 @@ async function publicCatalogPreview(page) {
         if (publicCatalogPages.size > 48) publicCatalogPages.delete(publicCatalogPages.keys().next().value);
         return snapshot;
       })
+      .catch(error => {
+        if (cached) return { ...cached, stale: true };
+        throw error;
+      })
       .finally(() => publicCatalogRequests.delete(page));
     publicCatalogRequests.set(page, refresh);
   }
@@ -420,12 +446,14 @@ async function publicCatalogPreview(page) {
 
 async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
-  const syncId = crypto.randomUUID();
-  let pages = 0;
-  let updatedAt = new Date().toISOString();
-  for (let page = 1; ; page++) {
+  const progress = roboGamesSyncProgress ||= { syncId: crypto.randomUUID(), nextPage: 1, pages: 0, updatedAt: new Date().toISOString() };
+  const syncId = progress.syncId;
+  let pages = progress.pages;
+  let updatedAt = progress.updatedAt;
+  for (let page = progress.nextPage; !pages || page <= pages; page++) {
     if (page > 1) await wait(1500);
     const batch = await readPage(page);
+    if (batch.stale) throw new Error("RoboGames, страница " + page + ": показана сохранённая копия, синхронизация будет повторена.");
     if (batch.page !== page) {
       pages = batch.pages;
       updatedAt = batch.updatedAt;
@@ -438,11 +466,15 @@ async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new 
     if (batch.items.length) await persistSupplierCatalogPageToSupabase(batch.items, page, syncId, batch.updatedAt);
     pages = batch.pages;
     updatedAt = batch.updatedAt;
+    progress.nextPage = page + 1;
+    progress.pages = pages;
+    progress.updatedAt = updatedAt;
     if (page >= pages) break;
   }
   if (!pages) throw new Error("Не удалось получить страницы каталога поставщика.");
   await commitSupplierCatalogToSupabase(syncId, pages, updatedAt);
   roboGamesCatalogState = { sync_id: syncId, pages, updated_at: updatedAt };
+  roboGamesSyncProgress = null;
   roboGamesRefreshFailed = false;
 }
 
@@ -453,7 +485,7 @@ function refreshRoboGamesIndex() {
     .catch(error => {
       console.warn("Фоновая синхронизация страниц каталога приостановлена:", error.message);
       roboGamesRefreshFailed = true;
-      next = 15 * 60 * 1000;
+      next = 30 * 1000;
     })
     .finally(() => {
       roboGamesIndexTask = null;
