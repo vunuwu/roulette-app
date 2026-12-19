@@ -586,6 +586,7 @@ async function loadCatalogPreview(automatic=false){
   const refreshInPlace=automatic&&!frame.hidden&&previewLoadedMode===mode&&!mode;
   status.textContent='Обновление…';
   let accessDenied=false;
+  let catalogPreparing=false;
   try{
     const preserveFeed=automatic&&!mode&&previewFeedRequest;
     const previewUrl='/api/admin/catalog-preview'+(mode||'?page=1')+(preserveFeed||refreshInPlace?'&format=json':'')+
@@ -596,6 +597,7 @@ async function loadCatalogPreview(automatic=false){
       throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     }
     const data=refreshInPlace?await response.json():null;
+    catalogPreparing=Boolean(data?.preparing);
     const previewHtml=preserveFeed||refreshInPlace?null:await response.text();
     if(request!==previewRequest||!canUseCatalogPreview())return;
     const keepCurrent=automatic&&(preserveFeed||previewFeedRequest||previewProductOpen);
@@ -610,7 +612,11 @@ async function loadCatalogPreview(automatic=false){
       }
     }
     frame.hidden=false;
-    status.textContent=data?.stale?'Показан последний сохранённый каталог. Повторная проверка через минуту.':(keepCurrent?'Доступ проверен: ':'Проверено: ')+new Date().toLocaleTimeString('ru-RU');
+    if(data?.preparing){
+      status.textContent=data.stale?'Сбор каталога приостановлен. Сервер повторит загрузку автоматически.':'Сервер готовит каталог. Страница обновится автоматически.';
+    }else{
+      status.textContent=data?.stale?'Показан последний сохранённый каталог. Повторная проверка через минуту.':(keepCurrent?'Доступ проверен: ':'Проверено: ')+new Date().toLocaleTimeString('ru-RU');
+    }
   }catch(error){
     if(request!==previewRequest)return;
     if(!accessDenied&&!frame.hidden&&previewLoadedMode===mode){
@@ -630,7 +636,7 @@ async function loadCatalogPreview(automatic=false){
     if(request===previewRequest){
       previewRequest=null;
       if(canUseCatalogPreview()&&!accessDenied)
-        previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),60000);
+        previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),catalogPreparing?15000:60000);
     }
   }
 }
@@ -640,6 +646,10 @@ window.addEventListener('message',async event=>{
   const message=event.data;
   if(message?.type==='catalog-filter-ready'){
     previewRevision=typeof message.revision==='string'?message.revision:null;
+    if(message.preparing){
+      clearTimeout(previewRefreshTimer);
+      previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),15000);
+    }
     frame.contentWindow.postMessage({type:'catalog-filter-restore',...previewFilters},'*');
     return;
   }
