@@ -598,6 +598,7 @@ async function loadCatalogPreview(automatic=false){
     const keepCurrent=automatic&&(preserveFeed||previewFeedRequest||previewProductOpen);
     if(!keepCurrent){
       if(refreshInPlace){
+        previewPage=data?.page||1;
         frame.contentWindow.postMessage({type:'catalog-refresh',data},'*');
       }else if(replaceOpenProduct||frame.srcdoc!==previewHtml){
         frame.srcdoc=previewHtml;
