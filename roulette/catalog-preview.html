@@ -499,6 +499,9 @@
       if (!Array.isArray(data?.items)) return;
       if (items.length && !data.items.length) return;
       const changed = JSON.stringify(items) !== JSON.stringify(data.items);
+      const nextPage = Number.isInteger(data.page) ? data.page : 1;
+      const nextPageCount = Number.isInteger(data.pages) ? data.pages : nextPage;
+      const paginationChanged = loadedPage !== nextPage || pageCount !== nextPageCount;
       liveData = data;
       if (changed) {
         const previousItems = new Map(items.filter(item => item.id).map(item => [item.id, item]));
@@ -508,9 +511,15 @@
         });
         knownIds.clear();
         for (const item of items) if (item.id) knownIds.add(item.id);
+      }
+      loadedPage = nextPage;
+      pageCount = nextPageCount;
+      if (changed || paginationChanged) {
         const position = window.scrollY;
         render();
         window.scrollTo(0, position);
+      }
+      if (changed) {
         if (items.some(item => item.lockerItemIds?.length)) {
           loadCosmetics().then(catalog => {
             namesByItem = new WeakMap(items.map(item => [
