@@ -550,6 +550,7 @@ let adminView="product", shopOwner=false;
 let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, previewDetailRequest=null, previewPage=1;
 let previewFeedRequest=null;
 let previewLoadedMode=null;
+let previewRevision=null;
 let previewFilters={values:{},expanded:false};
 function showAdmin(view){
   adminView=view;
@@ -576,6 +577,7 @@ async function loadCatalogPreview(automatic=false){
     previewFeedRequest?.abort();
     previewFeedRequest=null;
     previewPage=1;
+    previewRevision=null;
   }
   const request=new AbortController();
   previewRequest=request;
@@ -586,7 +588,8 @@ async function loadCatalogPreview(automatic=false){
   let accessDenied=false;
   try{
     const preserveFeed=automatic&&!mode&&previewFeedRequest;
-    const previewUrl='/api/admin/catalog-preview'+(mode||'?page=1')+(preserveFeed||refreshInPlace?'&format=json':'');
+    const previewUrl='/api/admin/catalog-preview'+(mode||'?page=1')+(preserveFeed||refreshInPlace?'&format=json':'')+
+      (refreshInPlace&&previewRevision?'&revision='+encodeURIComponent(previewRevision):'');
     const response=await api(previewUrl,{cache:'no-store',signal:request.signal});
     if(!response.ok){
       accessDenied=response.status===401||response.status===403;
@@ -596,9 +599,10 @@ async function loadCatalogPreview(automatic=false){
     const previewHtml=preserveFeed||refreshInPlace?null:await response.text();
     if(request!==previewRequest||!canUseCatalogPreview())return;
     const keepCurrent=automatic&&(preserveFeed||previewFeedRequest||previewProductOpen);
-    if(!keepCurrent){
+    if(!keepCurrent&&!data?.unchanged){
       if(refreshInPlace){
         previewPage=data?.page||1;
+        previewRevision=data?.revision||null;
         frame.contentWindow.postMessage({type:'catalog-refresh',data},'*');
       }else if(replaceOpenProduct||frame.srcdoc!==previewHtml){
         frame.srcdoc=previewHtml;
@@ -635,6 +639,7 @@ window.addEventListener('message',async event=>{
   if(event.source!==frame.contentWindow||event.origin!=='null'||!canUseCatalogPreview())return;
   const message=event.data;
   if(message?.type==='catalog-filter-ready'){
+    previewRevision=typeof message.revision==='string'?message.revision:null;
     frame.contentWindow.postMessage({type:'catalog-filter-restore',...previewFilters},'*');
     return;
   }
