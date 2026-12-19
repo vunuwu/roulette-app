@@ -189,6 +189,9 @@
         document.querySelector("#catalogNotice").textContent = liveData.stale
           ? "Поставщик временно недоступен. Сбор каталога повторится автоматически."
           : "Сервер готовит общий каталог. Страница обновится автоматически.";
+      } else if (liveData?.partial) {
+        document.querySelector("#catalogNotice").textContent = "Загружена часть каталога: " + items.length +
+          " аккаунтов. Остальные добавятся автоматически.";
       } else if (liveData?.stale) {
         document.querySelector("#catalogNotice").textContent = "Показан последний сохранённый каталог: " + items.length + " аккаунтов. Обновление будет повторено автоматически.";
       } else if (liveData?.example) {
@@ -474,6 +477,16 @@
       products.replaceChildren();
       moreButton.hidden = Boolean(error) || (shown.length >= selected.length && loadedPage >= pageCount);
       moreButton.disabled = loadingMore;
+      if (liveData?.preparing && !items.length) {
+        document.querySelector("#count").textContent = "Каталог готовится…";
+        const pending = document.createElement("p");
+        pending.className = "empty";
+        pending.textContent = liveData.stale
+          ? "Не удалось получить товары от поставщика. Сервер повторит загрузку автоматически."
+          : "Товары появятся здесь после загрузки. Страница обновляется автоматически.";
+        products.append(pending);
+        return;
+      }
       if (error) return;
       if (!selected.length) {
         const empty = document.createElement("p");
@@ -548,6 +561,7 @@
       const nextPage = Number.isInteger(data.page) ? data.page : 1;
       const nextPageCount = Number.isInteger(data.pages) ? data.pages : nextPage;
       const paginationChanged = loadedPage !== nextPage || pageCount !== nextPageCount;
+      const availabilityChanged = Boolean(liveData?.preparing) !== Boolean(data.preparing);
       liveData = data;
       if (changed) {
         const previousItems = new Map(items.filter(item => item.id).map(item => [item.id, item]));
@@ -561,7 +575,7 @@
       loadedPage = nextPage;
       pageCount = nextPageCount;
       automaticPageLoading = parent !== window && loadedPage < pageCount;
-      if (changed || paginationChanged) {
+      if (changed || paginationChanged || availabilityChanged) {
         const position = window.scrollY;
         render();
         window.scrollTo(0, position);
@@ -687,7 +701,9 @@
     });
     render();
     if (automaticPageLoading) loadMore();
-    if (parent !== window) parent.postMessage({ type: "catalog-filter-ready", revision: liveData?.revision }, "*");
+    if (parent !== window) parent.postMessage({
+      type: "catalog-filter-ready", revision: liveData?.revision, preparing: Boolean(liveData?.preparing)
+    }, "*");
   </script>
 </body>
 </html>
