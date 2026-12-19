@@ -175,25 +175,30 @@
     }
 
     const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 2 });
-    const liveData = JSON.parse(document.querySelector("#catalog-data").textContent);
-    const items = liveData ? liveData.items : examples.map(item => ({
+    let liveData = JSON.parse(document.querySelector("#catalog-data").textContent);
+    let items = liveData ? liveData.items : examples.map(item => ({
       ...item,
       days: inactiveDays(item.lastActive),
       price: Math.round(item.cost * 100 * multiplier) / 100
     })).filter(item => item.days > minimumInactiveDays);
 
-    if (liveData?.example) {
-      document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
-    } else if (liveData?.roboGames) {
-      document.querySelector("#catalogNotice").textContent = liveData.complete
-        ? "Поиск и фильтры работают по всему собранному каталогу. Аккаунтов: " + items.length + "."
-        : "Собираем каталог в фоне. " + (liveData.total ? "Проверено " + liveData.scanned + " из " + liveData.total + " страниц. " : "") +
-          "Сейчас в поиске " + items.length + " аккаунтов.";
-    } else if (liveData?.complete) {
-      document.querySelector("#catalogNotice").textContent = "Полная выгрузка загружена: " + items.length + " аккаунтов. Поиск и фильтры работают по всему списку.";
-    } else if (liveData?.updatedAt) {
-      document.querySelector("#catalogNotice").textContent = "Публичная витрина подгружается при прокрутке. Фильтры работают по загруженным товарам.";
+    function updateCatalogNotice() {
+      if (liveData?.stale) {
+        document.querySelector("#catalogNotice").textContent = "Показан последний сохранённый каталог: " + items.length + " аккаунтов. Обновление будет повторено автоматически.";
+      } else if (liveData?.example) {
+        document.querySelector("#catalogNotice").textContent = "Встроенные тестовые карточки с примерами содержимого шкафчиков.";
+      } else if (liveData?.roboGames) {
+        document.querySelector("#catalogNotice").textContent = liveData.complete
+          ? "Поиск и фильтры работают по всему собранному каталогу. Аккаунтов: " + items.length + "."
+          : "Собираем каталог в фоне. " + (liveData.total ? "Проверено " + liveData.scanned + " из " + liveData.total + " страниц. " : "") +
+            "Сейчас в поиске " + items.length + " аккаунтов.";
+      } else if (liveData?.complete) {
+        document.querySelector("#catalogNotice").textContent = "Полная выгрузка загружена: " + items.length + " аккаунтов. Поиск и фильтры работают по всему списку.";
+      } else if (liveData?.updatedAt) {
+        document.querySelector("#catalogNotice").textContent = "Публичная витрина подгружается при прокрутке. Фильтры работают по загруженным товарам.";
+      }
     }
+    updateCatalogNotice();
     let loadedPage = liveData?.page || 0;
     let pageCount = liveData?.pages || 0;
     let loadingMore = false;
@@ -488,6 +493,35 @@
     }
 
     const knownIds = new Set(items.map(item => item.id).filter(Boolean));
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "catalog-refresh" || dialog.open || loadingMore) return;
+      const data = event.data.data;
+      if (!Array.isArray(data?.items)) return;
+      if (items.length && !data.items.length) return;
+      const changed = JSON.stringify(items) !== JSON.stringify(data.items);
+      liveData = data;
+      if (changed) {
+        const previousItems = new Map(items.filter(item => item.id).map(item => [item.id, item]));
+        items = data.items.map(item => {
+          const previous = previousItems.get(item.id);
+          return previous && JSON.stringify(previous) === JSON.stringify(item) ? previous : item;
+        });
+        knownIds.clear();
+        for (const item of items) if (item.id) knownIds.add(item.id);
+        const position = window.scrollY;
+        render();
+        window.scrollTo(0, position);
+        if (items.some(item => item.lockerItemIds?.length)) {
+          loadCosmetics().then(catalog => {
+            namesByItem = new WeakMap(items.map(item => [
+              item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || ""
+            ]));
+            if (controls.search.value.trim()) render();
+          }).catch(() => {});
+        }
+      }
+      updateCatalogNotice();
+    });
     function loadMore() {
       if (loadingMore || moreButton.hidden) return;
       if (visibleLimit < filteredCount) {
