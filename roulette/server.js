@@ -49,8 +49,12 @@ const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
 const SUPPLIER_CATALOG_FILE = String(process.env.SUPPLIER_CATALOG_FILE || "").trim();
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+const SUPABASE_CATALOG_TABLE = "supplier_catalog_items";
 const supplierSource = SUPPLIER_CATALOG_FILE || SUPPLIER_CATALOG_URL || "robogames";
-const SUPPLIER_CACHE_FILE = path.join(DATA_DIR, "supplier-catalog-" + crypto.createHash("sha256").update(supplierSource).digest("hex").slice(0, 16) + ".json");
+const SUPPLIER_SOURCE_ID = crypto.createHash("sha256").update(supplierSource).digest("hex").slice(0, 16);
+const SUPPLIER_CACHE_FILE = path.join(DATA_DIR, "supplier-catalog-" + SUPPLIER_SOURCE_ID + ".json");
 let completeCatalogSnapshot;
 let completeCatalogRequest;
 let catalogRetryAt = 0;
@@ -64,36 +68,130 @@ const ROBOGAMES_PRODUCT_ENDPOINTS = {
 };
 const publicCatalogPages = new Map();
 const publicCatalogRequests = new Map();
-let roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
-let roboGamesPublishedIndex;
 let roboGamesIndexTask;
 let roboGamesRefreshFailed = false;
-let catalogSavedAt = 0;
+let roboGamesCatalogState;
 
 function saveSupplierCatalog(snapshot) {
   try {
     writeAtomic(SUPPLIER_CACHE_FILE, JSON.stringify(snapshot));
-    catalogSavedAt = Date.now();
   } catch (error) {
     console.warn("Не удалось сохранить каталог поставщика:", error.message);
   }
 }
 
-function restoreSupplierCatalog() {
+async function supabaseCatalogRequest(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: "Bearer " + SUPABASE_SERVICE_ROLE_KEY,
+      ...(options.headers || {})
+    },
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) throw new Error("Supabase вернул HTTP " + response.status);
+  return response;
+}
+
+function supplierItemId(item) {
+  return typeof item.id === "string" && item.id
+    ? item.id
+    : crypto.createHash("sha256").update(JSON.stringify(item)).digest("hex");
+}
+
+async function restoreSupplierCatalogFromSupabase() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null;
+  const stateUrl = new URL("/rest/v1/supplier_catalog_state", SUPABASE_URL);
+  stateUrl.searchParams.set("select", "sync_id,updated_at,pages");
+  stateUrl.searchParams.set("source_id", "eq." + SUPPLIER_SOURCE_ID);
+  const stateResponse = await supabaseCatalogRequest(stateUrl);
+  const [state] = await stateResponse.json();
+  return state?.sync_id ? state : null;
+}
+
+async function persistSupplierCatalogPageToSupabase(items, page, syncId, updatedAt) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !items.length) return;
+  const url = new URL("/rest/v1/" + SUPABASE_CATALOG_TABLE, SUPABASE_URL);
+  url.searchParams.set("on_conflict", "source_id,sync_id,item_id");
+  for (let offset = 0; offset < items.length; offset += 250) {
+    const rows = items.slice(offset, offset + 250).map(item => ({
+      source_id: SUPPLIER_SOURCE_ID,
+      item_id: supplierItemId(item),
+      page_no: page,
+      item_data: item,
+      sync_id: syncId,
+      updated_at: updatedAt
+    }));
+    await supabaseCatalogRequest(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(rows)
+    });
+  }
+}
+
+async function persistSupplierCatalogToSupabase(items, updatedAt) {
+  if (!items.length || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const syncId = crypto.randomUUID();
+  await persistSupplierCatalogPageToSupabase(items, 1, syncId, updatedAt);
+  await commitSupplierCatalogToSupabase(syncId, 1, updatedAt);
+}
+
+async function supplierCatalogPageFromSupabase(page) {
+  if (!roboGamesCatalogState?.sync_id) return null;
+  const url = new URL("/rest/v1/" + SUPABASE_CATALOG_TABLE, SUPABASE_URL);
+  url.searchParams.set("select", "item_data");
+  url.searchParams.set("source_id", "eq." + SUPPLIER_SOURCE_ID);
+  url.searchParams.set("sync_id", "eq." + roboGamesCatalogState.sync_id);
+  url.searchParams.set("page_no", "eq." + page);
+  url.searchParams.set("order", "item_id.asc");
+  const response = await supabaseCatalogRequest(url, { headers: { Range: "0-999" } });
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Supabase вернул неверный формат страницы каталога.");
+  return rows.map(row => row.item_data).filter(item => item &&
+    Number.isFinite(item.price) && Number.isFinite(item.skins) && Number.isFinite(item.days) &&
+    Array.isArray(item.lockerItemIds));
+}
+
+async function commitSupplierCatalogToSupabase(syncId, pages, updatedAt) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const stateUrl = new URL("/rest/v1/supplier_catalog_state", SUPABASE_URL);
+  stateUrl.searchParams.set("on_conflict", "source_id");
+  await supabaseCatalogRequest(stateUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ source_id: SUPPLIER_SOURCE_ID, sync_id: syncId, pages, updated_at: updatedAt })
+  });
+  const removeOld = new URL("/rest/v1/" + SUPABASE_CATALOG_TABLE, SUPABASE_URL);
+  removeOld.searchParams.set("source_id", "eq." + SUPPLIER_SOURCE_ID);
+  removeOld.searchParams.set("sync_id", "neq." + syncId);
+  await supabaseCatalogRequest(removeOld, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+}
+
+async function restoreSupplierCatalog() {
+  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      roboGamesCatalogState = await restoreSupplierCatalogFromSupabase();
+      if (roboGamesCatalogState && !SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
+        console.log("Состояние каталога поставщика восстановлено из Supabase.");
+        return;
+      }
+    } catch (error) {
+      console.warn("Не удалось восстановить каталог из Supabase:", error.message);
+    }
+  }
+  if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) return;
+
   const saved = loadJsonWithBackup(SUPPLIER_CACHE_FILE, value => value &&
     Array.isArray(value.items) && Number.isFinite(Date.parse(value.updatedAt)) &&
     typeof value.complete === "boolean" && value.items.every(item => item &&
       Number.isFinite(item.price) && Number.isFinite(item.skins) && Number.isFinite(item.days) &&
       Array.isArray(item.lockerItemIds)));
   if (!saved) return;
-  const snapshot = saved.value;
+  const cached = saved.value;
   if (SUPPLIER_CATALOG_URL || SUPPLIER_CATALOG_FILE) {
-    if (snapshot.complete) completeCatalogSnapshot = snapshot;
-  } else if (snapshot.roboGames && Number.isInteger(snapshot.scanned) && Number.isInteger(snapshot.total) &&
-      snapshot.scanned > 0 && snapshot.total >= snapshot.scanned) {
-    const index = { ...snapshot, items: new Map(snapshot.items.map(item => [item.id, item])) };
-    if (snapshot.complete) roboGamesPublishedIndex = index;
-    else roboGamesIndex = index;
+    if (cached.complete) completeCatalogSnapshot = cached;
   }
 }
 const CATALOG_PREVIEW_EXAMPLES = [
@@ -164,18 +262,21 @@ async function refreshCompleteCatalog() {
   return { items: catalogPreviewItems(data.products), complete: true, updatedAt: new Date().toISOString() };
 }
 
-async function supplierPreviewData() {
+async function supplierPreviewData(page = 1) {
   if (!SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
-    const current = roboGamesPublishedIndex || roboGamesIndex;
-    return {
-      items: [...current.items.values()],
-      complete: Boolean(roboGamesPublishedIndex),
-      roboGames: true,
-      stale: roboGamesRefreshFailed && current.items.size > 0,
-      updatedAt: current.updatedAt,
-      scanned: current.scanned,
-      total: current.total
-    };
+    try {
+      const snapshot = await publicCatalogPreview(page);
+      return { ...snapshot, complete: false, roboGames: true, stale: roboGamesRefreshFailed };
+    } catch (error) {
+      if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw error;
+      const items = await supplierCatalogPageFromSupabase(page);
+      if (!items) throw error;
+      const pages = Number(roboGamesCatalogState.pages) || page;
+      return {
+        items, page, pages, complete: false, roboGames: true, stale: true,
+        updatedAt: roboGamesCatalogState.updated_at
+      };
+    }
   }
   if (completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
     return completeCatalogSnapshot;
@@ -183,11 +284,14 @@ async function supplierPreviewData() {
   if (completeCatalogSnapshot && Date.now() < catalogRetryAt) return { ...completeCatalogSnapshot, stale: true };
   if (!completeCatalogRequest) {
     completeCatalogRequest = refreshCompleteCatalog()
-      .then(snapshot => {
+      .then(async snapshot => {
         if (!snapshot.items.length && completeCatalogSnapshot?.items.length) throw new Error("Получена пустая выгрузка каталога.");
         completeCatalogSnapshot = snapshot;
         catalogRetryAt = 0;
         saveSupplierCatalog(snapshot);
+        await persistSupplierCatalogToSupabase(snapshot.items, snapshot.updatedAt).catch(error => {
+          console.warn("Не удалось сохранить каталог в Supabase:", error.message);
+        });
         return snapshot;
       })
       .catch(error => {
@@ -278,44 +382,37 @@ async function publicCatalogPreview(page) {
 }
 
 async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) {
-  const index = roboGamesIndex;
-  while (!index.total || index.scanned < index.total) {
-    if (index.scanned) await wait(1500);
-    const page = index.scanned + 1;
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const syncId = crypto.randomUUID();
+  let pages = 0;
+  let updatedAt = new Date().toISOString();
+  for (let page = 1; ; page++) {
+    if (page > 1) await wait(1500);
     const batch = await readPage(page);
     if (batch.page !== page) {
-      if (batch.pages > index.scanned) throw new Error("RoboGames вернул другую страницу.");
-      index.total = batch.pages;
+      pages = batch.pages;
+      updatedAt = batch.updatedAt;
       break;
     }
-    for (const item of batch.items) index.items.set(item.id, item);
-    index.total = batch.pages;
-    index.scanned = page;
-    index.updatedAt = batch.updatedAt;
-    if (!roboGamesPublishedIndex && index.items.size && Date.now() - catalogSavedAt >= 60000) {
-      saveSupplierCatalog({ ...index, items: [...index.items.values()], complete: false, roboGames: true });
-    }
+    if (page === 1 && !batch.items.length) throw new Error("Первая страница каталога поставщика пуста.");
+    if (batch.items.length) await persistSupplierCatalogPageToSupabase(batch.items, page, syncId, batch.updatedAt);
+    pages = batch.pages;
+    updatedAt = batch.updatedAt;
+    if (page >= pages) break;
   }
-  if (!index.items.size && roboGamesPublishedIndex?.items.size) {
-    roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
-    throw new Error("Получен пустой каталог поставщика.");
-  }
-  roboGamesPublishedIndex = { ...index, updatedAt: new Date().toISOString() };
+  if (!pages) throw new Error("Не удалось получить страницы каталога поставщика.");
+  await commitSupplierCatalogToSupabase(syncId, pages, updatedAt);
+  roboGamesCatalogState = { sync_id: syncId, pages, updated_at: updatedAt };
   roboGamesRefreshFailed = false;
-  saveSupplierCatalog({ ...roboGamesPublishedIndex, items: [...index.items.values()], complete: true, roboGames: true });
-  roboGamesIndex = { items: new Map(), scanned: 0, total: 0 };
 }
 
 function refreshRoboGamesIndex() {
-  if (roboGamesIndexTask) return;
+  if (roboGamesIndexTask || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
   let next = 6 * 60 * 60 * 1000;
   roboGamesIndexTask = indexRoboGames()
     .catch(error => {
-      console.warn("Фоновый сбор каталога RoboGames приостановлен:", error.message);
+      console.warn("Фоновая синхронизация страниц каталога приостановлена:", error.message);
       roboGamesRefreshFailed = true;
-      if (!roboGamesPublishedIndex && roboGamesIndex.items.size) {
-        saveSupplierCatalog({ ...roboGamesIndex, items: [...roboGamesIndex.items.values()], complete: false, roboGames: true });
-      }
       next = 15 * 60 * 1000;
     })
     .finally(() => {
@@ -323,7 +420,6 @@ function refreshRoboGamesIndex() {
       setTimeout(refreshRoboGamesIndex, next).unref();
     });
 }
-
 
 function roboGamesLockerSections(data) {
   const categories = {
@@ -2788,9 +2884,6 @@ const server =
           if (!u) return;
           if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
-          if (!(roboGamesPublishedIndex || roboGamesIndex).items.has(productId)) {
-            return send(res, 404, { error: "Товар больше не отображается в каталоге." });
-          }
           try {
             const response = await fetch(ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + productId, {
               headers: { Accept: "application/json" },
@@ -2826,7 +2919,7 @@ const server =
               ? { items: catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES), example: true }
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
-              : await supplierPreviewData();
+              : await supplierPreviewData(Math.max(1, Math.min(999999, Number(mode.get("page")) || 1)));
             if (mode.get("format") === "json") return send(res, 200, data);
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
@@ -3300,7 +3393,7 @@ async function handleUpdate(update) {
 // ---------- Запуск ----------
 
 async function startServer() {
-  restoreSupplierCatalog();
+  await restoreSupplierCatalog();
   // Если диск пуст (например, Render пересоздал контейнер) — восстанавливаемся из бэкапа в Telegram.
   if (loadedFrom === "none" && dbIsEmpty()) {
     let r = "error";
