@@ -382,10 +382,18 @@ async function refreshRoboGamesCatalog(page) {
   const actualPage = Number(/data-current-page="(\d+)"/.exec(html)?.[1]);
   if (actualPage !== page) throw new Error("RoboGames вернул страницу " + (actualPage || "без номера") + " вместо " + page + ".");
   const products = parseRoboGamesCatalog(html);
-  const pages = Math.max(page, ...Array.from(
-    html.matchAll(/<a\b[^>]*\bhref="\/fortnite\/account\/unique\/page\/(\d{1,6})"/gi),
-    match => Number(match[1])
-  ));
+  const pageNumbers = [];
+  for (const match of html.matchAll(/\bhref=["']([^"']+)["']/gi)) {
+    const href = match[1].replace(/&amp;/g, "&");
+    const pathPage = /\/fortnite\/account\/unique\/page\/(\d{1,6})\/?(?:[?#]|$)/i.exec(href);
+    const queryPage = /[?&](?:page|p)=(\d{1,6})(?:[&#]|$)/i.exec(href);
+    if (pathPage) pageNumbers.push(Number(pathPage[1]));
+    if (queryPage) pageNumbers.push(Number(queryPage[1]));
+  }
+  for (const match of html.matchAll(/\bdata-(?:last-page|total-pages|pages)=["'](\d{1,6})["']/gi)) {
+    pageNumbers.push(Number(match[1]));
+  }
+  const pages = Math.max(page, ...pageNumbers);
   return {
     items: catalogPreviewItems(products.values()),
     updatedAt: new Date().toISOString(),
