@@ -74,6 +74,21 @@ let roboGamesRefreshFailed = false;
 let roboGamesCatalogState;
 let roboGamesSyncProgress;
 
+function supplierConnectionError(error) {
+  const codes = new Set();
+  const pending = [error];
+  const visited = new Set();
+  while (pending.length && visited.size < 32) {
+    const current = pending.shift();
+    if (!current || typeof current !== "object" || visited.has(current)) continue;
+    visited.add(current);
+    if (typeof current.code === "string" && /^[A-Z0-9_]+$/.test(current.code)) codes.add(current.code);
+    if (current.cause) pending.push(current.cause);
+    if (Array.isArray(current.errors)) pending.push(...current.errors);
+  }
+  return error.message + (codes.size ? " (" + [...codes].join(", ") + ")" : "");
+}
+
 async function readSupplierPage(url, page) {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
@@ -88,7 +103,7 @@ async function readSupplierPage(url, page) {
         return { status: response.status, ok: response.ok, html: await response.text() };
       }
     } catch (error) {
-      if (attempt === 3) throw new Error("RoboGames, страница " + page + ": " + error.message);
+      if (attempt === 3) throw new Error("RoboGames, страница " + page + ": " + supplierConnectionError(error));
     }
     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
   }
@@ -115,7 +130,7 @@ async function supabaseCatalogRequest(url, options = {}) {
     signal: AbortSignal.timeout(20000)
     });
   } catch (error) {
-    throw new Error("Supabase, " + (options.method || "GET") + " " + new URL(url).pathname + ": " + error.message);
+    throw new Error("Supabase, " + (options.method || "GET") + " " + new URL(url).pathname + ": " + supplierConnectionError(error));
   }
   if (!response.ok) throw new Error("Supabase вернул HTTP " + response.status);
   return response;
