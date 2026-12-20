@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101a20">
+  <title>Дуэли и охота · HonestiStore</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/assets/daily-games.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
+  <script defer src="/assets/daily-games.js"></script>
+</head>
+<body>
+  <main>
+    <nav><a class="brand" href="/shop.html">HonestiStore</a><a href="/shop.html">Магазин ↗</a></nav>
+    <header><p class="eyebrow">FORTNITE · КАЖДЫЙ ДЕНЬ</p><h1>Есть вызов.<br><span>Принимаешь?</span></h1><p class="intro">Пять скинов против соперника. Семь подсказок к секретному аккаунту.</p></header>
+    <p id="status" role="status" aria-live="polite">Загружаем игры…</p>
+    <section id="login" class="panel" hidden>
+      <h2>Войди, чтобы играть</h2><p>Результат сохранится за твоим Telegram-аккаунтом.</p>
+      <a class="primary button" href="https://t.me/HonestiStore_bot?start=free">Открыть в Telegram ↗</a>
+      <button id="loginStart" class="secondary">Войти с кодом</button>
+      <form id="loginForm" hidden><a id="loginLink" target="_blank" rel="noopener">Получить код в боте</a><label>Код из Telegram<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required></label><button class="primary">Войти</button></form>
+    </section>
+    <div id="content" hidden>
+      <div class="game-tabs" role="group" aria-label="Выбор игры"><button id="duelTab" aria-pressed="true">Дуэли</button><button id="huntTab" aria-pressed="false">Охота на аккаунт</button></div>
+      <section id="duelPanel" class="panel">
+        <div class="section-top"><p class="eyebrow">ДУЭЛЬ ДНЯ</p><span id="duelDay"></span></div>
+        <div id="duelLobby"><h2>Узнаешь быстрее?<br>Докажи результатом.</h2><p>У вас с соперником одинаковые пять вопросов. За победу — 30 очков, ничью — 20, участие — 10.</p><button id="startDuel" class="primary">Принять вызов →</button></div>
+        <div id="duelGame" hidden>
+          <div class="question-top"><span id="questionNumber"></span><span id="questionMode"></span></div>
+          <h2 id="questionTitle" tabindex="-1">Кто скрывается на картинке?</h2>
+          <div id="picture" class="picture"><img id="skinImage" alt="Скин из задания"></div>
+          <button id="retryImage" class="secondary" hidden>Загрузить картинку ещё раз</button>
+          <div id="choices" class="choices"></div><p id="feedback" role="status"></p><button id="nextQuestion" class="primary" hidden>Продолжить →</button>
+        </div>
+        <div id="duelResult" hidden><p class="eyebrow">ТВОЙ РЕЗУЛЬТАТ</p><div class="score"><strong id="duelScore"></strong><span>/ 5</span></div><h2 id="duelOutcome"></h2><p id="opponentResult"></p><button id="refreshDuel" class="secondary">Проверить результат</button><p id="nextDay" class="small"></p></div>
+        <details class="rules"><summary>Как проходит дуэль</summary><p>Одна дуэль в день. Заверши пять вопросов, и сервер сравнит результат с реальным участником на той же подборке. Если соперник ещё играет, результат появится после его завершения. Пара формируется до смены дня. При отсутствии соперника очки за матч не начисляются.</p><p>Рейтинг обновляется по понедельникам. Покупки и скорость ответов не влияют на результат.</p></details>
+      </section>
+      <section id="huntPanel" class="panel" hidden>
+        <div class="section-top"><p class="eyebrow">ОХОТА НА АККАУНТ</p><span id="huntDay"></span></div>
+        <div id="huntEmpty"><h2>Следующая загадка готовится</h2><p>Здесь появятся приз и первая подсказка, когда начнётся новая охота.</p></div>
+        <div id="huntActive" hidden><h2 id="huntTitle"></h2><div class="prize"><span>ПРИЗ</span><p id="huntPrize"></p></div><p id="huntTiming" class="small"></p><ol id="clues" class="clues"></ol><form id="guessForm"><label>Твоя версия<input id="guessInput" maxlength="150" autocomplete="off" required placeholder="Ответ по подсказкам"></label><button class="primary">Сохранить попытку →</button></form><p id="guessNotice" role="status"></p><div id="huntAttempts"></div><p id="huntAnswer"></p><h3>Рейтинг охоты</h3><div id="huntRanking"></div></div>
+        <details class="rules"><summary>Как проходит охота</summary><p>Семь дней, семь подсказок. Одна попытка каждый день. За попытку — 10 очков. После завершения правильный ответ приносит ещё 100 очков и по 10 за каждый день до последней подсказки. Засчитывается самая ранняя верная попытка.</p><p>Побеждает участник с наибольшим количеством очков. Условия вручения приза при равенстве очков указывает владелец в описании приза. Приз выдаёт владелец вручную. Верный ответ и итоговые очки откроются после завершения охоты.</p></details>
+      </section>
+      <section id="weeklyPanel" class="panel"><div class="section-top"><h2>Рейтинг недели</h2><span id="week"></span></div><p id="duelPrize" class="prize" hidden></p><div id="duelRanking"></div><details id="history"><summary>Твои прошлые дуэли</summary><div id="historyList"></div></details></section>
+      <button id="adminLaunch" class="admin-launch secondary" hidden>Управление дуэлями и охотой</button>
+      
+    </div>
+  </main>
+  <dialog id="adminDialog" aria-labelledby="adminTitle">
+    <div class="admin-top"><h2 id="adminTitle">Управление играми</h2><button id="adminClose" class="secondary" type="button">Закрыть</button></div>
+    <p id="adminStatus" role="status"></p>
+    <form id="settingsForm"><h3>Доступность игр</h3><label class="check"><input id="enableDuels" type="checkbox"> Дуэли</label><label class="check"><input id="enableHunt" type="checkbox"> Охота на аккаунт</label><label>Призы дуэлей и условия вручения<textarea id="editDuelPrize" maxlength="500" placeholder="Призы за места недели и условия ничьей. Можно оставить пустым."></textarea></label><button class="secondary">Сохранить</button></form>
+    <form id="modeForm"><label>Игра по основной кнопке<select id="gameMode"><option value="games">Дуэли и охота</option><option value="quiz">Угадай скин</option><option value="roulette">Рулетка</option></select></label><button class="secondary" id="saveMode">Сохранить главную игру</button><p id="modeNotice" class="small"></p></form>
+    <p id="adminMetrics"></p><details><summary>Участники дуэлей и Telegram ID</summary><div id="adminDuelRanking"></div></details>
+    <form id="huntForm"><h3 id="huntFormTitle">Новая охота</h3><label>Название<input id="editTitle" maxlength="100" required></label><label>Приз и условия вручения<textarea id="editPrize" maxlength="500" required placeholder="Что получает победитель, как забрать приз и как разрешаются ничьи"></textarea></label><label>Дата начала<input id="editStart" type="date" required></label><label>Верный ответ и допустимые варианты<textarea id="editAnswers" required placeholder="Каждый вариант с новой строки"></textarea></label><p class="small">Регистры букв, ё/е и знаки препинания не учитываются. Один вариант ответа может содержать несколько слов.</p><div id="clueFields"></div><button class="primary">Сохранить охоту</button><button type="button" id="cancelEdit" class="secondary" hidden>Отменить редактирование</button></form>
+    <h3>Запланированные и прошедшие охоты</h3><div id="adminHunts"></div>
+  </dialog>
+</body>
+</html>
