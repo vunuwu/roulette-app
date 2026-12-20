@@ -27,6 +27,7 @@ const crypto = require("crypto");
 const { Readable } = require("stream");
 const { pipeline } = require("stream/promises");
 const { createSkinQuiz } = require("./skin-quiz");
+const { createDailyGames } = require("./daily-games");
 const { createRoboGamesCache } = require("./robogames-cache");
 const {
   DEFAULT_MULTIPLIER, supplierPriceKopecks, applyCatalogPrice,
@@ -2482,7 +2483,8 @@ const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_SESSION_ROUTES = new Set([
   "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement",
-  "/api/quiz/status", "/api/quiz/start", "/api/quiz/answer"
+  "/api/quiz/status", "/api/quiz/start", "/api/quiz/answer",
+  "/api/games/status", "/api/games/duel/start", "/api/games/duel/answer", "/api/games/hunt/guess"
 ]);
 let loginBotUsername;
 
@@ -2622,8 +2624,8 @@ function authUser(req, res) {
 }
 
 function quizMode() {
-  if (["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)) return process.env.DAILY_GAME_MODE;
-  return db.quizMode === "roulette" ? "roulette" : "quiz";
+  if (["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)) return process.env.DAILY_GAME_MODE;
+  return ["quiz", "roulette", "games"].includes(db.quizMode) ? db.quizMode : "games";
 }
 
 const skinQuiz = createSkinQuiz({
@@ -2637,6 +2639,21 @@ const skinQuiz = createSkinQuiz({
       if (previous === undefined) delete db.skinQuiz;
       else db.skinQuiz = previous;
       throw Object.assign(new Error("Не удалось сохранить игру. Повторите запрос."), { status: 503 });
+    }
+    dirty = true; backupSoon();
+  }
+});
+
+const dailyGames = createDailyGames({
+  getState: () => db.dailyGames, questionsFor: skinQuiz.questionsFor, timezoneHours: STATS_TZ,
+  commitState: next => {
+    if (backupBlocked) throw Object.assign(Error("Хранилище временно недоступно."), { status: 503 });
+    const previous = db.dailyGames;
+    db.dailyGames = next;
+    if (!flushSave()) {
+      if (previous === undefined) delete db.dailyGames;
+      else db.dailyGames = previous;
+      throw Object.assign(Error("Не удалось сохранить игру. Повторите запрос."), { status: 503 });
     }
     dirty = true; backupSoon();
   }
@@ -2765,10 +2782,11 @@ function serveStatic(req, res) {
   if (["", "/", "/index.html"].includes(p)) p = "/shop.html";
   if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
   if (p === "/roulette.html" && quizMode() === "quiz") p = "/quiz.html";
+  if (p === "/roulette.html" && quizMode() === "games") p = "/games.html";
 
   let root, rel;
 
-  if (["/shop.html", "/reviews.html", "/roulette.html", "/quiz.html"].includes(p)) {
+  if (["/shop.html", "/reviews.html", "/roulette.html", "/quiz.html", "/games.html"].includes(p)) {
     root = path.resolve(__dirname);
     rel = p;
   } else if (p.startsWith("/assets/")) {
@@ -3114,13 +3132,39 @@ const server =
           return send(res, 404, { error: "not found" });
         }
 
+        if (url.startsWith("/api/games/") || url.startsWith("/api/admin/games/")) {
+          const u = authUser(req, res); if (!u) return;
+          const admin = url.startsWith("/api/admin/games/");
+          const canManage = isAdmin(u) && !u.browserLogin;
+          if (admin && !canManage) return send(res, 403, { error: "Нет доступа к управлению играми." });
+          try {
+            let data;
+            if (req.method === "GET" && url === "/api/games/status") data = dailyGames.status(u.id);
+            else if (req.method === "GET" && url === "/api/admin/games/status") data = dailyGames.adminStatus();
+            else if (req.method === "POST") {
+              if (rateLimited("daily-games:" + u.id, 60, 60000)) return send(res, 429, { error: "Повторите запрос через минуту." });
+              const body = await readBody(req);
+              if (url === "/api/games/duel/start") data = await dailyGames.startDuel(u.id);
+              else if (url === "/api/games/duel/answer") data = dailyGames.answerDuel(u.id, body);
+              else if (url === "/api/games/hunt/guess") data = dailyGames.guess(u.id, body);
+              else if (url === "/api/admin/games/settings") data = dailyGames.settings(body);
+              else if (url === "/api/admin/games/hunt") data = dailyGames.saveHunt(body);
+            }
+            if (!data) return send(res, 404, { error: "Раздел не найден." });
+            return send(res, 200, { ...data, canManage });
+          } catch (error) {
+            if (!error.status) console.error("Ежедневные игры:", error.message);
+            return send(res, error.status || 500, { error: error.status ? error.message : "Игра временно недоступна. Попробуйте позже." });
+          }
+        }
+
         if (url === "/api/quiz/status" && req.method === "GET") {
           const u = authUser(req, res); if (!u) return;
           const params = new URL(req.url, "http://localhost").searchParams;
           return send(res, 200, {
             ...skinQuiz.status(u.id, params.get("ref")), mode: quizMode(),
             canManage: isAdmin(u) && !u.browserLogin,
-            modeLocked: ["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)
+            modeLocked: ["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)
           });
         }
 
@@ -3133,7 +3177,7 @@ const server =
             if (url === "/api/quiz/start") rememberProfile(u);
             const data = url === "/api/quiz/start" ? await skinQuiz.start(u.id, body.ref) : skinQuiz.answer(u.id, body);
             return send(res, 200, { ...data, mode: quizMode(), canManage: isAdmin(u) && !u.browserLogin,
-              modeLocked: ["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE) });
+              modeLocked: ["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE) });
           } catch (error) {
             if (!error.status) console.error("Угадай скин:", error.message);
             return send(res, error.status || 500, { error: error.status ? error.message : "Игра временно недоступна. Попробуйте позже." });
@@ -3145,9 +3189,9 @@ const server =
           if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
           if (url === "/api/admin/quiz/metrics" && req.method === "GET") return send(res, 200, skinQuiz.metrics());
           if (url === "/api/admin/quiz/mode" && req.method === "POST") {
-            if (["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)) return send(res, 409, { error: "Режим задан через DAILY_GAME_MODE на сервере." });
+            if (["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)) return send(res, 409, { error: "Режим задан через DAILY_GAME_MODE на сервере." });
             const body = await readBody(req);
-            if (!["quiz", "roulette"].includes(body.mode)) return send(res, 400, { error: "Выберите игру." });
+            if (!["quiz", "roulette", "games"].includes(body.mode)) return send(res, 400, { error: "Выберите игру." });
             const previous = db.quizMode; db.quizMode = body.mode;
             if (!flushSave()) {
               if (previous === undefined) delete db.quizMode; else db.quizMode = previous;
