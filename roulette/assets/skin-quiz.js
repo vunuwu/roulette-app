@@ -80,11 +80,12 @@
     $("friendCount").textContent = state.qualifiedFriends;
     $("friends").hidden = !state.referralCode;
     $("inviteLink").value = referralLink();
-    $("admin").hidden = !state.canManage;
+    $("adminButton").hidden = !state.canManage;
+    if (!state.canManage) { $("admin").hidden = true; $("admin").open = false; }
     if (state.canManage) {
       $("gameMode").value = state.mode;
       $("gameMode").disabled = Boolean(state.modeLocked);
-      if (location.hash === "#admin") $("admin").open = true;
+      if (location.hash === "#admin") { $("admin").hidden = false; $("admin").open = true; }
     }
     $("login").hidden = true;
     showRewardPolicy(); showRewards();
@@ -251,7 +252,15 @@
     catch (error) { message(error.message); } finally { button.disabled = false; }
   };
 
+  $("adminButton").onclick = () => {
+    if (!state?.canManage) return;
+    const panel = $("admin");
+    panel.hidden = false;
+    panel.open = !panel.open;
+    if (panel.open) { panel.scrollIntoView({ block: "start" }); panel.querySelector("summary").focus({ preventScroll: true }); }
+  };
   $("admin").addEventListener("toggle", async () => {
+    $("adminButton").setAttribute("aria-expanded", String($("admin").open));
     if (!$("admin").open || !state?.canManage) return;
     try {
       const data = await api("/api/admin/quiz/metrics");
