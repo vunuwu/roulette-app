@@ -26,6 +26,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { Readable } = require("stream");
 const { pipeline } = require("stream/promises");
+const { createSkinQuiz } = require("./skin-quiz");
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/$/, "");
@@ -2113,7 +2114,8 @@ const browserSessionKey = crypto.createHmac("sha256", BOT_TOKEN).update("honesti
 const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_SESSION_ROUTES = new Set([
-  "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement"
+  "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement",
+  "/api/quiz/status", "/api/quiz/start", "/api/quiz/answer"
 ]);
 let loginBotUsername;
 
@@ -2252,6 +2254,27 @@ function authUser(req, res) {
   return u;
 }
 
+function quizMode() {
+  if (["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)) return process.env.DAILY_GAME_MODE;
+  return db.quizMode === "roulette" ? "roulette" : "quiz";
+}
+
+const skinQuiz = createSkinQuiz({
+  getState: () => db.skinQuiz,
+  timezoneHours: STATS_TZ,
+  rewardPolicy: () => ({ enabled: true, trigger: "perfect", amountKopecks: 15000, minOrderKopecks: 65000 }),
+  commitState: next => {
+    const previous = db.skinQuiz;
+    db.skinQuiz = next;
+    if (!flushSave()) {
+      if (previous === undefined) delete db.skinQuiz;
+      else db.skinQuiz = previous;
+      throw Object.assign(new Error("Не удалось сохранить игру. Повторите запрос."), { status: 503 });
+    }
+    dirty = true; backupSoon();
+  }
+});
+
 const LEGAL_TITLES = {
   terms: "Пользовательское соглашение",
   privacy: "Политика конфиденциальности"
@@ -2306,6 +2329,8 @@ function serveLegalDocument(res, kind) {
 // ---------- Статика ----------
 
 const MIME = {
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
   ".html":
     "text/html; charset=utf-8",
 
@@ -2372,10 +2397,11 @@ function serveStatic(req, res) {
   // Публичные страницы, assets/ и фото товаров.
   if (["", "/", "/index.html"].includes(p)) p = "/shop.html";
   if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
+  if (p === "/roulette.html" && quizMode() === "quiz") p = "/quiz.html";
 
   let root, rel;
 
-  if (["/shop.html", "/reviews.html", "/roulette.html"].includes(p)) {
+  if (["/shop.html", "/reviews.html", "/roulette.html", "/quiz.html"].includes(p)) {
     root = path.resolve(__dirname);
     rel = p;
   } else if (p.startsWith("/assets/")) {
@@ -2706,6 +2732,56 @@ const server =
           return send(res, 404, { error: "not found" });
         }
 
+        if (url === "/api/quiz/status" && req.method === "GET") {
+          const u = authUser(req, res); if (!u) return;
+          const params = new URL(req.url, "http://localhost").searchParams;
+          return send(res, 200, {
+            ...skinQuiz.status(u.id, params.get("ref")), mode: quizMode(),
+            canManage: isAdmin(u) && !u.browserLogin,
+            modeLocked: ["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)
+          });
+        }
+
+        if (["/api/quiz/start", "/api/quiz/answer"].includes(url) && req.method === "POST") {
+          const u = authUser(req, res); if (!u) return;
+          if (quizMode() !== "quiz") return send(res, 410, { error: "Сейчас открыта другая игра. Вернитесь на главную страницу игры." });
+          if (rateLimited("skin-quiz:" + u.id, 60, 60000)) return send(res, 429, { error: "Слишком много запросов. Попробуйте через минуту." });
+          const body = await readBody(req);
+          try {
+            if (url === "/api/quiz/start") rememberProfile(u);
+            const data = url === "/api/quiz/start" ? await skinQuiz.start(u.id, body.ref) : skinQuiz.answer(u.id, body);
+            return send(res, 200, { ...data, mode: quizMode(), canManage: isAdmin(u) && !u.browserLogin,
+              modeLocked: ["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE) });
+          } catch (error) {
+            if (!error.status) console.error("Угадай скин:", error.message);
+            return send(res, error.status || 500, { error: error.status ? error.message : "Игра временно недоступна. Попробуйте позже." });
+          }
+        }
+
+        if (url.startsWith("/api/admin/quiz/")) {
+          const u = authUser(req, res); if (!u) return;
+          if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
+          if (url === "/api/admin/quiz/metrics" && req.method === "GET") return send(res, 200, skinQuiz.metrics());
+          if (url === "/api/admin/quiz/mode" && req.method === "POST") {
+            if (["quiz", "roulette"].includes(process.env.DAILY_GAME_MODE)) return send(res, 409, { error: "Режим задан через DAILY_GAME_MODE на сервере." });
+            const body = await readBody(req);
+            if (!["quiz", "roulette"].includes(body.mode)) return send(res, 400, { error: "Выберите игру." });
+            const previous = db.quizMode; db.quizMode = body.mode;
+            if (!flushSave()) {
+              if (previous === undefined) delete db.quizMode; else db.quizMode = previous;
+              return send(res, 503, { error: "Не удалось сохранить режим." });
+            }
+            dirty = true; backupSoon();
+            return send(res, 200, { mode: quizMode() });
+          }
+          if (["/api/admin/quiz/rewards/check", "/api/admin/quiz/rewards/redeem"].includes(url) && req.method === "POST") {
+            const body = await readBody(req);
+            try { return send(res, 200, url.endsWith("/check") ? skinQuiz.rewardCheck(body.code) : skinQuiz.redeemReward(body, u.id)); }
+            catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Не удалось обработать скидку." }); }
+          }
+          return send(res, 404, { error: "Раздел не найден." });
+        }
+
         if (req.method === "GET" && url === "/api/free-status") {
           const u = authUser(req, res);
           if (!u) return;
@@ -2730,6 +2806,7 @@ const server =
         if (req.method === "POST" && url === "/api/free-spin") {
           const u = authUser(req, res);
           if (!u) return;
+          if (quizMode() !== "roulette") return send(res, 410, { error: "Вместо рулетки теперь доступна игра «Угадай скин»." });
           if (backupBlocked) return send(res, 503, { error: "Рулетка временно недоступна. Попробуйте позже." });
           const id = String(u.id);
           const previous = db.users[id] && structuredClone(db.users[id]);
