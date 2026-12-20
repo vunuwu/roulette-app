@@ -11,12 +11,6 @@
     .then(async response => { if (!response.ok) return null; return response.json(); })
     .then(state => {
       if (!state) return;
-      if (state.canManage) {
-        const admin = document.createElement("a");
-        admin.href = "/quiz.html#admin"; admin.textContent = "🎯 Игра, скидки и возврат рулетки"; admin.className = "admin-launch";
-        admin.style.cssText = "display:block;text-align:center;text-decoration:none";
-        document.getElementById("adminLaunch").after(admin);
-      }
       const rewards = (state.rewards || []).filter(reward => reward.status === "active");
       const reward = incoming ? rewards.find(item => item.code === incoming) : rewards[0];
       if (!reward) return;
