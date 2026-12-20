@@ -663,7 +663,7 @@ window.addEventListener('message',async event=>{
   }
   if(message?.type==='catalog-filter-state'){
     const values={};
-    for(const id of ['search','sort','group','price-min','price-max','skins-min','skins-max','days-min']){
+    for(const id of ['search','sort','group','price-min','price-max','skins-min','skins-max','days-min','days-max']){
       const value=message.values?.[id];
       if(typeof value==='string')values[id]=value.slice(0,200);
     }
