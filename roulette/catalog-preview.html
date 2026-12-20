@@ -933,6 +933,7 @@
       }
       if (changed) indexCatalogNames(items);
       updateCatalogNotice();
+      parent.postMessage({ type: "catalog-refresh-applied", revision: liveData.revision }, "*");
       if (automaticPageLoading) loadMore();
     });
     function loadMore() {
