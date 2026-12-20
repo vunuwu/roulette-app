@@ -257,7 +257,7 @@ function createSkinQuiz({ getState, commitState, fetchCatalog = fetch, now = Dat
       rewardsUsed: players.reduce((sum, player) => sum + (player.rewards?.filter(reward => reward.status === "used").length || 0), 0), days };
   }
 
-  return { status, start, answer, rewardCheck, redeemReward, metrics };
+  return { status, start, answer, rewardCheck, redeemReward, metrics, questionsFor };
 }
 
 module.exports = { createSkinQuiz };
