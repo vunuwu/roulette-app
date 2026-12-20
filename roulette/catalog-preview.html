@@ -117,7 +117,7 @@
       <p id="catalogNotice" class="notice">Демонстрационная витрина. Цены и карточки приведены для примера.</p>
     </section>
     <div class="toolbar">
-      <label>Поиск по странице<input id="search" type="search" placeholder="Название скина"></label>
+      <label>Поиск по каталогу<input id="search" type="search" placeholder="Название скина на русском или английском"></label>
       <label>Сортировка<select id="sort">
         <option value="recent">По порядку каталога</option>
         <option value="price">Сначала дешевле</option>
@@ -140,13 +140,8 @@
         <label>Цена до, ₽<input id="price-max" type="number" min="0" step="0.01" placeholder="Любая"></label>
         <label>Скинов от<input id="skins-min" type="number" min="0" step="1" placeholder="Любое"></label>
         <label>Скинов до<input id="skins-max" type="number" min="0" step="1" placeholder="Любое"></label>
-        <label>Отлёжка<select id="days-min">
-          <option value="">Любая отлёжка</option>
-          <option value="55" selected>От 55 дней</option>
-          <option value="90">От 90 дней</option>
-          <option value="180">От 180 дней</option>
-          <option value="365">От года</option>
-        </select></label>
+        <label>Отлёжка от, дней<input id="days-min" type="number" min="0" step="1" inputmode="numeric" value="55" placeholder="Любая"></label>
+        <label>Отлёжка до, дней<input id="days-max" type="number" min="0" step="1" inputmode="numeric" placeholder="Любая"></label>
       </div>
       <p id="filter-error" class="filter-error" role="status"></p>
       <button id="filter-reset" type="button">Сбросить фильтры</button>
@@ -175,7 +170,7 @@
     </div>
     <div id="locker-tools" class="locker-tools" hidden>
       <div id="locker-categories" class="locker-categories" role="group" aria-label="Категории предметов"></div>
-      <label class="locker-search">Поиск в выбранной категории<input id="locker-search" type="search" placeholder="Название предмета" autocomplete="off"></label>
+      <label class="locker-search">Поиск в выбранной категории<input id="locker-search" type="search" placeholder="Название на русском или английском" autocomplete="off"></label>
       <p id="locker-count" class="locker-count" aria-live="polite"></p>
     </div>
     <div id="product-scroll" class="product-scroll">
@@ -201,6 +196,8 @@
     const dayMs = 86400000;
     const today = new Date();
     const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+    const normalizeSearch = value => value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
+    const itemSearchText = item => normalizeSearch([item.name, ...(item.searchNames || [])].filter(Boolean).join(" "));
 
     // Illustrative inventory for the local, non-transactional preview.
     const examples = [
@@ -260,12 +257,31 @@
     let cosmeticCatalog;
     function loadCosmetics() {
       if (!cosmeticCatalog) {
-        cosmeticCatalog = fetch("https://fortnite-api.com/v2/cosmetics/br?language=ru")
-          .then(response => {
-            if (!response.ok) throw Error("Не удалось загрузить изображения.");
-            return response.json();
+        cosmeticCatalog = Promise.allSettled(["ru", "en"].map(async language => {
+          const response = await fetch("https://fortnite-api.com/v2/cosmetics/br?language=" + language, {
+            signal: AbortSignal.timeout(15000)
+          });
+          if (!response.ok) throw Error("Не удалось загрузить названия предметов.");
+          const data = await response.json();
+          if (!Array.isArray(data.data)) throw Error("Некорректный каталог предметов.");
+          return data.data;
+        }))
+          .then(results => {
+            if (results.every(result => result.status === "rejected")) throw Error("Не удалось загрузить каталог предметов.");
+            const catalog = new Map();
+            for (const result of results) {
+              if (result.status !== "fulfilled") continue;
+              for (const item of result.value) {
+                if (typeof item?.id !== "string") continue;
+                const key = item.id.toLowerCase();
+                const previous = catalog.get(key);
+                const searchNames = [...new Set([...(previous?.searchNames || []), item.name, item.id]
+                  .filter(name => typeof name === "string" && name.trim()))];
+                catalog.set(key, { ...(previous || item), searchNames });
+              }
+            }
+            return catalog;
           })
-          .then(data => new Map(data.data.map(item => [item.id.toLowerCase(), item])))
           .catch(error => {
             cosmeticCatalog = null;
             throw error;
@@ -298,7 +314,10 @@
       const sections = lockerData.map((section, index) => ({
         title: section.title,
         items: lockerCategory === "all" || lockerCategory === index
-          ? section.items.filter(item => terms.every(term => normalizeSearch(item.name || "").includes(term))) : []
+          ? section.items.filter(item => {
+            const text = itemSearchText(item);
+            return terms.every(term => text.includes(term));
+          }) : []
       }));
       const count = sections.reduce((sum, section) => sum + section.items.length, 0);
       lockerCount.textContent = "Показано " + Math.min(count, lockerLimit) + " из " + count +
@@ -481,7 +500,11 @@
         const cosmetic = catalog?.get(id.toLowerCase());
         const title = categories[cosmetic?.type?.value] || "Прочие предметы";
         if (!groups.has(title)) groups.set(title, []);
-        groups.get(title).push({ name: cosmetic?.name || id, image: cosmetic?.images?.smallIcon || cosmetic?.images?.icon });
+        groups.get(title).push({
+          name: cosmetic?.name || id,
+          searchNames: cosmetic?.searchNames || [id],
+          image: cosmetic?.images?.smallIcon || cosmetic?.images?.icon
+        });
       }
       const result = {
         sections: [...groups].map(([title, items]) => ({ title, items })),
@@ -508,13 +531,13 @@
 
     const products = document.querySelector("#products");
     const controls = Object.fromEntries(
-      ["search", "sort", "group", "price-min", "price-max", "skins-min", "skins-max", "days-min"]
+      ["search", "sort", "group", "price-min", "price-max", "skins-min", "skins-max", "days-min", "days-max"]
         .map(id => [id, document.getElementById(id)])
     );
     const rangeFields = [
       ["price", "price-min", "price-max", "цены"],
       ["skins", "skins-min", "skins-max", "числа скинов"],
-      ["days", "days-min", null, "отлёжки"]
+      ["days", "days-min", "days-max", "отлёжки"]
     ];
     const filters = document.querySelector("#filters");
     const filterSummary = document.querySelector("#filter-summary");
@@ -532,17 +555,21 @@
       price: [[500, "До 500 ₽"], [1500, "500–1 499,99 ₽"], [5000, "1 500–4 999,99 ₽"], [Infinity, "От 5 000 ₽"]],
       days: [[90, "До 90 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"]]
     };
-    const normalizeSearch = value => value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
-    let namesByItem;
-    if (items.some(item => item.lockerItemIds?.length)) {
+    const namesByItem = new WeakMap();
+    function indexCatalogNames(accounts) {
+      if (!accounts.some(item => item.lockerItemIds?.length)) return;
       loadCosmetics().then(catalog => {
-        namesByItem = new WeakMap(items.map(item => [
-          item,
-          item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || ""
-        ]));
+        for (const item of accounts) {
+          const names = item.lockerItemIds?.map(id => {
+            const cosmetic = catalog.get(id.toLowerCase());
+            return cosmetic ? itemSearchText(cosmetic) : id;
+          }).join(" ") || "";
+          namesByItem.set(item, names);
+        }
         if (controls.search.value.trim()) render();
       }).catch(() => {});
     }
+    indexCatalogNames(items);
 
     function selectAccounts() {
       const bounds = [];
@@ -559,7 +586,8 @@
       const terms = normalizeSearch(controls.search.value.trim()).split(/\s+/).filter(Boolean);
       const selected = items.filter(item => {
         const name = normalizeSearch((item.name || "Аккаунт Fortnite") + " " + (namesByItem?.get(item) || ""));
-        return terms.every(term => name.includes(term)) && bounds.every(([key, min, max]) => item[key] >= min && item[key] <= max);
+        return terms.every(term => name.includes(term)) && bounds.every(([key, min, max]) =>
+          (min === -Infinity && max === Infinity) || (Number.isFinite(item[key]) && item[key] >= min && item[key] <= max));
       });
       const compare = sorts[controls.sort.value];
       if (compare) selected.sort(compare);
@@ -602,13 +630,14 @@
     }
 
     function render() {
-      const activeCount = ["price-min", "price-max", "skins-min", "skins-max", "days-min"]
+      const activeCount = ["price-min", "price-max", "skins-min", "skins-max", "days-min", "days-max"]
         .filter(id => controls[id].value !== "").length;
       filterSummary.textContent = activeCount ? "Фильтры · " + activeCount : "Фильтры";
       const minimumDays = controls["days-min"].value;
-      document.querySelector("#days-notice").textContent = minimumDays
-        ? "Отлёжка от " + minimumDays + " дней · аккаунты без даты активности скрыты"
-        : "Любая отлёжка";
+      const maximumDays = controls["days-max"].value;
+      const daysRange = [minimumDays ? "от " + minimumDays : "", maximumDays ? "до " + maximumDays : ""].filter(Boolean).join(" ");
+      document.querySelector("#days-notice").textContent = daysRange
+        ? "Отлёжка " + daysRange + " дней · аккаунты без даты активности скрыты" : "Любая отлёжка";
       const { selected = [], error } = selectAccounts();
       filteredCount = selected.length;
       const shown = selected.slice(0, visibleLimit);
@@ -679,13 +708,7 @@
       loadedPage = 1;
       while (loaded.has(loadedPage + 1)) loadedPage++;
       pageCount = Math.max(...pages.map(data => data.pages));
-      if (added.some(item => item.lockerItemIds?.length)) {
-        loadCosmetics().then(catalog => {
-          namesByItem ||= new WeakMap();
-          for (const item of added) namesByItem.set(item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || "");
-          if (controls.search.value.trim()) render();
-        }).catch(() => {});
-      }
+      indexCatalogNames(added);
       render();
       updateCatalogNotice();
     }
@@ -722,16 +745,7 @@
         render();
         window.scrollTo(0, position);
       }
-      if (changed) {
-        if (items.some(item => item.lockerItemIds?.length)) {
-          loadCosmetics().then(catalog => {
-            namesByItem = new WeakMap(items.map(item => [
-              item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || ""
-            ]));
-            if (controls.search.value.trim()) render();
-          }).catch(() => {});
-        }
-      }
+      if (changed) indexCatalogNames(items);
       updateCatalogNotice();
       if (automaticPageLoading) loadMore();
     });
@@ -805,13 +819,7 @@
       pageCount = data.pages;
       if (!automaticPageLoading) visibleLimit += 60;
       feedStatus.textContent = "";
-      if (added.some(item => item.lockerItemIds?.length)) {
-        loadCosmetics().then(catalog => {
-          namesByItem ||= new WeakMap();
-          for (const item of added) namesByItem.set(item, item.lockerItemIds?.map(id => catalog.get(id.toLowerCase())?.name).filter(Boolean).join(" ") || "");
-          if (controls.search.value.trim()) render();
-        }).catch(() => {});
-      }
+      indexCatalogNames(added);
       render();
       updateCatalogNotice();
       if (automaticPageLoading) loadMore();
