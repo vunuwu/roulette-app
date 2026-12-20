@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#091a22">
   <title>Угадай скин · HonestiStore</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/assets/skin-quiz.css?v=1">
+  <link rel="stylesheet" href="/assets/skin-quiz.css?v=2">
   <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
-  <script defer src="/assets/skin-quiz.js?v=1"></script>
+  <script defer src="/assets/skin-quiz.js?v=2"></script>
 </head>
 <body>
   <canvas id="snow" aria-hidden="true"></canvas>
@@ -17,6 +17,7 @@
     <nav class="topbar" aria-label="Навигация"><a class="brand" href="/shop.html">✳ HonestiStore</a><a class="shop-link" href="/shop.html">Магазин ↗</a></nav>
     <header class="hero"><p class="eyebrow">FORTNITE · ЕЖЕДНЕВНЫЙ ЧЕЛЛЕНДЖ</p><h1>Угадай <span>скин</span></h1><p class="hero-copy">Силуэт или фрагмент. Четыре ответа.<br>Покажи, как хорошо ты знаешь Fortnite.</p><div class="hero-tags"><span>Бесплатно</span><span>10 заданий в день</span></div></header>
     <section class="stats" aria-label="Ваш прогресс"><div><strong id="totalPoints">0</strong><span>очков</span></div><div><strong id="streak">0</strong><span>дней подряд</span></div><div><strong id="friendCount">0</strong><span>друзей в игре</span></div></section>
+    <button id="adminButton" class="secondary admin-launch" type="button" aria-controls="admin" aria-expanded="false" hidden>🛠 Управление игрой и рулеткой</button>
     <p id="status" class="status" role="status" aria-live="polite">Загружаем игру…</p>
     <section id="lobby" class="panel lobby">
       <div class="mystery" aria-hidden="true"><span>?</span><i>УЗНАЕШЬ?</i></div>
@@ -42,7 +43,7 @@
     <section id="rewards" class="panel" hidden><p class="eyebrow">ТВОИ СКИДКИ</p><h2>Бонус за игру</h2><div id="rewardList"></div><p class="muted small">Скидка используется один раз при покупке через менеджера. Одна скидка на заказ.</p></section>
     <section id="friends" class="panel friends" hidden><div><h2>Проверь своих друзей</h2><p class="muted">Пригласи друга. После его первого полного прохождения получишь 20 игровых очков.</p><p id="referralReward" class="reward-promise" hidden></p></div><button id="invite" class="secondary" type="button">Пригласить друга ↗</button><button id="copyInvite" class="text-button" type="button">Скопировать ссылку</button><input id="inviteLink" readonly hidden aria-label="Ссылка для приглашения"></section>
     <details class="rules"><summary>Как играть</summary><p>Каждый день доступна одна подборка из 10 заданий. Незавершённую игру можно продолжить до смены подборки. Для каждого скина выбери один из четырёх вариантов.</p><p>Игровые очки показывают твой прогресс. Их нельзя купить, вывести или потратить на товары. Покупки не дают дополнительных попыток.</p><p id="rewardRules"></p></details>
-    <details id="admin" class="panel admin" hidden><summary>Управление игрой</summary><p id="adminMetrics" class="muted"></p><div id="adminDays"></div><form id="modeForm"><label>Что открывается по кнопке игры<select id="gameMode"><option value="quiz">Угадай скин</option><option value="roulette">Прежняя бесплатная рулетка</option></select></label><button class="secondary" type="submit">Сохранить режим</button><p class="small muted">Переключение сохраняет результаты игры, призы и историю рулетки. Вернуть новую игру можно через управление игрой в магазине.</p></form><h3>Проверить скидку покупателя</h3><form id="rewardCheckForm"><label>Код скидки<input id="rewardCode" autocomplete="off" placeholder="QUIZ-…" required></label><button class="secondary" type="submit">Проверить</button></form><p id="rewardCheckResult" class="muted"></p><form id="rewardRedeemForm" hidden><label>Telegram ID покупателя<input id="rewardBuyer" inputmode="numeric" required></label><label>Сумма заказа до скидки, ₽<input id="rewardOrderAmount" type="number" min="0.01" step="0.01" required></label><label>Номер или ссылка на заказ<input id="rewardOrderRef" maxlength="100" required></label><button class="secondary" type="submit">Подтвердить использование скидки</button><p class="small muted">Подтверждайте после оплаты заказа владельцем скидки. Укажите сумму заказа до скидки.</p></form><p id="adminStatus" role="status"></p></details>
+    <details id="admin" class="panel admin" hidden><summary>Управление игрой</summary><p id="adminMetrics" class="muted"></p><div id="adminDays"></div><form id="modeForm"><label>Что открывается по кнопке игры<select id="gameMode"><option value="quiz">Угадай скин</option><option value="roulette">Прежняя бесплатная рулетка</option></select></label><button class="secondary" type="submit">Сохранить режим</button><p class="small muted">Переключение сохраняет результаты игры, призы и историю рулетки. Режим можно переключить в этом меню игры или рулетки.</p></form><h3>Проверить скидку покупателя</h3><form id="rewardCheckForm"><label>Код скидки<input id="rewardCode" autocomplete="off" placeholder="QUIZ-…" required></label><button class="secondary" type="submit">Проверить</button></form><p id="rewardCheckResult" class="muted"></p><form id="rewardRedeemForm" hidden><label>Telegram ID покупателя<input id="rewardBuyer" inputmode="numeric" required></label><label>Сумма заказа до скидки, ₽<input id="rewardOrderAmount" type="number" min="0.01" step="0.01" required></label><label>Номер или ссылка на заказ<input id="rewardOrderRef" maxlength="100" required></label><button class="secondary" type="submit">Подтвердить использование скидки</button><p class="small muted">Подтверждайте после оплаты заказа владельцем скидки. Укажите сумму заказа до скидки.</p></form><p id="adminStatus" role="status"></p></details>
     <footer data-legal-footer></footer>
   </main>
   <script src="/assets/weather.js"></script><script src="/assets/legal-links.js"></script>
