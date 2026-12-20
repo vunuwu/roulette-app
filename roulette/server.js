@@ -27,6 +27,10 @@ const crypto = require("crypto");
 const { Readable } = require("stream");
 const { pipeline } = require("stream/promises");
 const { createSkinQuiz } = require("./skin-quiz");
+const {
+  DEFAULT_MULTIPLIER, supplierPriceKopecks, applyCatalogPrice,
+  updateCatalogPrices, catalogPriceGroups, readCatalogSnapshotItems
+} = require("./catalog-pricing");
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const PUBLIC_URL = (process.env.PUBLIC_URL || "").replace(/\/$/, "");
@@ -346,10 +350,13 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
   if (!snapshot) return false;
   const includeLinks = hasPermission(user, SUPPLIER_LINKS_PERMISSION);
   const fileId = snapshot.fileId || snapshot.syncId;
-  const revision = fileId + (includeLinks ? ":staff" : ":public");
+  const prices = currentCatalogPrices();
+  const priceRevision = crypto.createHash("sha256").update(JSON.stringify(prices)).digest("hex").slice(0, 16);
+  const revision = fileId + (includeLinks ? ":staff:" : ":public:") + priceRevision;
   const metadata = {
     revision, complete: !snapshot.partial, partial: Boolean(snapshot.partial), roboGames: true,
-    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount
+    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount,
+    page: 1, pages: 1, ...(includeLinks ? { supplierLinks: true } : {})
   };
   if (mode.get("format") === "json" && mode.get("revision") === revision) {
     send(res, 200, { ...metadata, unchanged: true });
@@ -375,7 +382,16 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
     });
     async function* contents() {
       if (before) yield before;
-      yield* file.createReadStream();
+      yield '{"items":[';
+      let first = true, buffer = "";
+      const stream = file.createReadStream({ encoding: "utf8", autoClose: false });
+      for await (const item of readCatalogSnapshotItems(stream)) {
+        buffer += (first ? "" : ",") + JSON.stringify(applyCatalogPrice(item, prices)).replace(/</g, "\\u003c");
+        first = false;
+        if (buffer.length >= 65536) { yield buffer; buffer = ""; }
+      }
+      if (buffer) yield buffer;
+      yield '],' + JSON.stringify(metadata).slice(1);
       if (after) yield after;
     }
     await pipeline(Readable.from(contents()), res);
@@ -464,7 +480,7 @@ function catalogPreviewItems(products, now = Date.now()) {
       if (!Number.isFinite(lastActive) || new Date(lastActive).toISOString().slice(0, 10) !== product.lastActive) continue;
       days = today - Math.floor(lastActive / dayMs);
     }
-    const retailKopecks = Math.round(product.priceKopecks * 8.5);
+    const retailKopecks = Math.round(product.priceKopecks * DEFAULT_MULTIPLIER);
     if (!Number.isSafeInteger(retailKopecks)) continue;
     result.push({
       ...(typeof product.id === "string" && /^\d+$/.test(product.id) ? { id: product.id } : {}),
@@ -474,6 +490,7 @@ function catalogPreviewItems(products, now = Date.now()) {
       ...(product.partialLocker ? { partialLocker: true } : {}),
       skins: product.skinCount,
       days,
+      supplierPriceKopecks: product.priceKopecks,
       price: retailKopecks / 100,
       lockerItemIds: Array.isArray(product.lockerItemIds)
         ? [...new Set(product.lockerItemIds.filter(id => typeof id === "string" && /^[\w-]{1,150}$/.test(id)))]
@@ -481,6 +498,47 @@ function catalogPreviewItems(products, now = Date.now()) {
     });
   }
   return result;
+}
+
+function currentCatalogPrices() {
+  const prices = shopDb.catalogPreviewPrices;
+  return prices && typeof prices === "object" && !Array.isArray(prices) ? prices : {};
+}
+
+async function catalogPreviewPriceData(mode) {
+  const counts = new Map();
+  const add = item => {
+    const cost = supplierPriceKopecks(item);
+    if (cost !== null) counts.set(cost, (counts.get(cost) || 0) + 1);
+  };
+  let partial = false;
+  if (mode.get("examples") === "1") {
+    catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES).forEach(add);
+  } else if (mode.get("imported") === "1") {
+    catalogPreviewItems(shopDb.catalogPreviewImport?.products || []).forEach(add);
+  } else if (preparedSupplierCatalog && !SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
+    const snapshot = preparedSupplierCatalog;
+    const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
+    for await (const item of readCatalogSnapshotItems(stream)) add(item);
+    partial = Boolean(snapshot.partial);
+  } else {
+    const data = await supplierPreviewData(1);
+    data.items.forEach(add);
+    if (data.roboGames && !data.complete) {
+      const pages = new Set([data.page || 1]);
+      const seen = new Set(data.items.map(supplierItemId));
+      for (const cached of publicCatalogPages.values()) {
+        if (pages.has(cached.page)) continue;
+        pages.add(cached.page);
+        for (const item of cached.items) {
+          const id = supplierItemId(item);
+          if (!seen.has(id)) { add(item); seen.add(id); }
+        }
+      }
+      partial = Boolean(data.preparing) || pages.size < data.pages;
+    }
+  }
+  return { groups: catalogPriceGroups(counts, currentCatalogPrices()), partial, defaultMultiplier: DEFAULT_MULTIPLIER };
 }
 
 async function refreshCompleteCatalog() {
@@ -3209,6 +3267,33 @@ const server =
           return send(res, 200, { announcement: db.announcement || null });
         }
 
+        if (url === "/api/admin/catalog-preview/prices" && ["GET", "POST"].includes(req.method)) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u)) return send(res, 403, { error: "Настраивать цены может только владелец." });
+          if (req.method === "GET") {
+            try {
+              return send(res, 200, await catalogPreviewPriceData(new URLSearchParams(req.url.split("?")[1])));
+            } catch (error) {
+              console.error("Не удалось загрузить группы цен:", error.message);
+              return send(res, 502, { error: "Не удалось загрузить цены каталога. Попробуйте обновить список." });
+            }
+          }
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const body = await readBody(req);
+          let prices;
+          try { prices = updateCatalogPrices(currentCatalogPrices(), body.prices); }
+          catch (error) { return send(res, 400, { error: error.message }); }
+          const previous = shopDb.catalogPreviewPrices;
+          shopDb.catalogPreviewPrices = prices;
+          try { saveShop(); }
+          catch {
+            shopDb.catalogPreviewPrices = previous;
+            return send(res, 500, { error: "Не удалось сохранить цены." });
+          }
+          return send(res, 200, { ok: true });
+        }
+
         if (url === "/api/admin/catalog-preview/import" && req.method === "POST") {
           const u = authUser(req, res);
           if (!u) return;
@@ -3285,6 +3370,7 @@ const server =
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
               : await supplierPreviewData(Math.max(1, Math.min(999999, Number(mode.get("page")) || 1)));
+            data = { ...data, items: data.items.map(item => applyCatalogPrice(item, currentCatalogPrices())) };
             if (data?.roboGames) {
               if (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION)) {
                 data = { ...data, supplierLinks: true };
