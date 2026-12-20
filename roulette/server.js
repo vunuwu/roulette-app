@@ -1386,6 +1386,27 @@ function permissionsFor(u) {
 function hasPermission(u, permission) { return permissionsFor(u).includes(permission); }
 function canEditShop(u) { return hasPermission(u, "products"); }
 
+function reviewUsername(value) {
+  if (typeof value !== "string") return "";
+  const username = value.trim().replace(/^@/, "").toLowerCase();
+  return /^[a-z0-9_]{1,32}$/.test(username) ? username : "";
+}
+
+function reviewInviteBuyer(value) {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const buyer = String(value).trim();
+  if (/^[1-9]\d{0,19}$/.test(buyer)) return { userId: buyer };
+  const username = reviewUsername(buyer);
+  return username && !/^\d+$/.test(buyer) ? { username } : null;
+}
+
+function reviewInviteMatches(invite, userId, username) {
+  if (!invite) return false;
+  if (invite.userId) return invite.userId === userId;
+  const expected = reviewUsername(invite.username);
+  return Boolean(expected && expected === reviewUsername(username));
+}
+
 function purchaseArchive(params) {
   const query = (params.get("q") || "").trim().replace(/^@/, "").toLowerCase();
   const offset = Math.max(0, Math.floor(Number(params.get("offset")) || 0));
@@ -2709,9 +2730,17 @@ const server =
             const b = await readBody(req), token = String(b.token || ""), userId = String(b.userId || "");
             if (!/^[0-9a-f]{32}$/.test(token) || !/^[1-9]\d{0,19}$/.test(userId)) return send(res, 400, { error: "Недействительная ссылка." });
             const invite = db.reviewInvites[token];
-            if (!invite || invite.userId !== userId) return send(res, 403, { error: "Эта ссылка предназначена другому покупателю или недействительна." });
+            if (!reviewInviteMatches(invite, userId, b.username)) return send(res, 403, { error: "Эта ссылка предназначена другому покупателю или недействительна." });
             if (b.action === "check") {
               if (invite.used) return send(res, 409, { error: "По этой ссылке отзыв уже оставлен." });
+              if (!invite.userId) {
+                invite.userId = userId;
+                if (!flushSave()) {
+                  delete invite.userId;
+                  return send(res, 500, { error: "Не удалось открыть ссылку. Попробуйте ещё раз." });
+                }
+                dirty = true; backupSoon();
+              }
               return send(res, 200, { product: invite.product });
             }
             if (b.action !== "submit") return send(res, 400, { error: "Неизвестное действие." });
@@ -2722,8 +2751,15 @@ const server =
             const rating = b.rating, reviewText = typeof b.text === "string" ? b.text.trim() : "";
             if (!Number.isInteger(rating) || rating < 1 || rating > 5 || !reviewText || reviewText.length > 1000 || !/^[0-9a-f]{32}$/.test(String(b.requestId || ""))) return send(res, 400, { error: "Укажите оценку 1–5 и текст до 1000 символов." });
             const review = { id: crypto.randomBytes(16).toString("hex"), requestId: b.requestId, userId, name: String(b.name || "Покупатель").trim().slice(0, 80) || "Покупатель", product: invite.product, rating, text: reviewText, at: Date.now(), hidden: false };
+            const previousUserId = invite.userId;
+            invite.userId = userId;
             db.reviews.push(review); invite.used = true; invite.reviewId = review.id;
-            if (!flushSave()) { db.reviews.pop(); invite.used = false; delete invite.reviewId; return send(res, 500, { error: "Не удалось сохранить отзыв." }); }
+            if (!flushSave()) {
+              db.reviews.pop(); invite.used = false; delete invite.reviewId;
+              if (previousUserId) invite.userId = previousUserId;
+              else delete invite.userId;
+              return send(res, 500, { error: "Не удалось сохранить отзыв." });
+            }
             dirty = true; backupSoon(); return send(res, 200, { ok: true });
           }
 
@@ -3186,15 +3222,15 @@ const server =
           return send(res, 200, { managers: [...ids].filter(id => id !== ADMIN_ID).map(id => ({ userId: id, permissions: permissionsFor({id}), fromEnvironment: SHOP_EDITOR_IDS.has(id) })) });
         }
 
-        // Ссылки выдаются только администратору; подтверждение привязано к Telegram ID.
+        // Ссылка для username закрепляется за Telegram ID при первом открытии в боте.
         if (url === "/api/admin/review-invites" && req.method === "POST") {
           const u = authUser(req, res); if (!u) return;
           if (!hasPermission(u, "review_invites")) return send(res, 403, { error: "Нет доступа." });
           if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
-          const b = await readBody(req), userId = String(b.userId || "").trim(), product = String(b.product || "").trim();
-          if (!/^[1-9]\d{0,19}$/.test(userId) || !product || product.length > 120) return send(res, 400, { error: "Укажите числовой Telegram ID покупателя и название товара (до 120 символов)." });
+          const b = await readBody(req), buyer = reviewInviteBuyer(b.buyer ?? b.userId ?? b.username), product = String(b.product || "").trim();
+          if (!buyer || !product || product.length > 120) return send(res, 400, { error: "Укажите @username или Telegram ID покупателя и название товара (до 120 символов)." });
           const token = crypto.randomBytes(16).toString("hex");
-          db.reviewInvites[token] = { userId, product, createdAt: Date.now(), createdBy: String(u.id), used: false };
+          db.reviewInvites[token] = { ...buyer, product, createdAt: Date.now(), createdBy: String(u.id), used: false };
           if (!flushSave()) { delete db.reviewInvites[token]; return send(res, 500, { error: "Не удалось сохранить ссылку." }); }
           dirty = true; backupSoon();
           return send(res, 200, { token });
