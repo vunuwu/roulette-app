@@ -335,7 +335,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
     <circle cx="100" cy="100" r="6"/>
   </g>
   <g class="snowflake-sparkles" fill="#d9fff1"><circle cx="27" cy="52" r="2"/><circle cx="169" cy="47" r="2.5"/><circle cx="175" cy="144" r="1.8"/><circle cx="40" cy="154" r="1.5"/></g>
-</svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Бесплатная рулетка</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
+</svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Играть бесплатно</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
@@ -516,6 +516,8 @@ const openTgLink=url=>{try{if(tg?.openTelegramLink){tg.openTelegramLink(url);ret
 const api=(path,options={})=>fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),"X-Telegram-Init-Data":tg?.initData||""}});
 const imageUrl=(path)=>path?(path.startsWith("http")?path:API_BASE+path):"";
 const $=id=>document.getElementById(id);let products=[],imagesData=[];
+const gameSearch = new URLSearchParams(location.search).get('search');
+if(gameSearch)$('filterSearch').value=gameSearch.slice(0,200);
 function lockerTokenFromLink(value){try{const u=new URL(value);if(u.origin!==location.origin)return null;const match=u.pathname.match(/^(?:\/roulette)?\/l\/([a-f0-9]{20})$/);return match?match[1]:null}catch{return null}}
 $('lockerApply').onclick=async()=>{const status=$('lockerStatus'),token=lockerTokenFromLink($('lockerLink').value.trim());if(!token){status.textContent='Вставьте короткую ссылку на шкафчик из бота.';return}try{const r=await api('/api/locker-info?token='+encodeURIComponent(token)),d=await r.json();if(!r.ok)throw Error(d.error||'Не удалось получить шкафчик.');$('skinCount').value=d.skinCount;status.textContent='Готово: количество скинов заполнено.'}catch(e){status.textContent=e.message}};
 let lockerPhotoItems=[],lockerPhotoSelection=new Set(),lockerNameSelection=new Set();
@@ -1470,4 +1472,4 @@ load();
  flake.addEventListener('click',wake);flake.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();wake()}});
  const host=document.getElementById('products');host.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||reduced.matches)return;const card=e.target.closest('.card');if(!card)return;const r=card.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;card.style.setProperty('--rx',`${(0.5-y)*3}deg`);card.style.setProperty('--ry',`${(x-0.5)*3}deg`);card.style.setProperty('--light-x',`${x*100}%`);card.style.setProperty('--light-y',`${y*100}%`)});host.addEventListener('pointerout',e=>{const card=e.target.closest('.card');if(card&&!card.contains(e.relatedTarget)){['--rx','--ry','--light-x','--light-y'].forEach(x=>card.style.removeProperty(x))}});
 })();
-</script><script src="/assets/legal-links.js"></script></body></html>
+</script><script src="/assets/quiz-shop.js?v=1"></script><script src="/assets/legal-links.js"></script></body></html>
