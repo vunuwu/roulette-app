@@ -235,7 +235,7 @@
         <label>Цена до, ₽<input id="price-max" type="number" min="0" step="0.01" placeholder="Любая"></label>
         <label>Скинов от<input id="skins-min" type="number" min="0" step="1" placeholder="Любое"></label>
         <label>Скинов до<input id="skins-max" type="number" min="0" step="1" placeholder="Любое"></label>
-        <label>Отлёжка от, дней<input id="days-min" type="number" min="0" step="1" inputmode="numeric" value="55" placeholder="Любая"></label>
+        <label>Отлёжка от, дней<input id="days-min" type="number" min="0" step="1" inputmode="numeric" placeholder="Любая"></label>
         <label>Отлёжка до, дней<input id="days-max" type="number" min="0" step="1" inputmode="numeric" placeholder="Любая"></label>
       </div>
       <p id="filter-error" class="filter-error" role="status"></p>
@@ -245,7 +245,7 @@
     </section>
     <div class="catalog-meta">
     <p id="count" class="filter-results" aria-live="polite"></p>
-    <p id="days-notice" class="days-notice">Отлёжка от 55 дней</p>
+    <p id="days-notice" class="days-notice">Любая отлёжка</p>
     </div>
     <div id="products"></div>
     <div id="feed-end" class="pagination" style="justify-content:center">
@@ -274,6 +274,7 @@
       <p id="locker-count" class="locker-count" aria-live="polite"></p>
     </div>
     <div id="product-scroll" class="product-scroll">
+      <p id="detail-saved-at" class="notice" hidden></p>
       <p id="product-status" role="status"></p>
       <div id="product-content"></div>
     </div>
@@ -550,12 +551,14 @@
           picture.className = "locker-tile-image";
           if (typeof item.image === "string" && item.image.startsWith("https://")) {
             const image = document.createElement("img");
-            image.src = item.image;
+            const cached = typeof item.cachedImage === "string" && /^\/robogames-icons\/[a-f0-9]{64}$/.test(item.cachedImage);
             image.alt = "";
             image.loading = "lazy";
             image.decoding = "async";
             image.referrerPolicy = "no-referrer";
-            image.onerror = () => { picture.textContent = "Нет фото"; };
+            const unavailable = () => { picture.textContent = "Нет фото"; };
+            image.onerror = cached ? () => { image.onerror = unavailable; image.src = item.image; } : unavailable;
+            image.src = cached ? item.cachedImage : item.image;
             picture.append(image);
           } else picture.textContent = "Нет фото";
           const name = document.createElement("span");
@@ -619,6 +622,9 @@
     });
 
     function renderProductSection(section, result) {
+      const savedAt = document.querySelector("#detail-saved-at");
+      savedAt.hidden = !result.stale;
+      if (result.stale) savedAt.textContent = "Сохранённые данные от " + new Date(result.updatedAt).toLocaleString("ru-RU");
       if (section === "locker" && Array.isArray(result.sections)) {
         renderLocker(result.sections, result.partial === true);
         return;
@@ -684,6 +690,7 @@
     async function showProductSection(section) {
       const item = selectedProduct;
       const requestId = ++lockerRequestId;
+      document.querySelector("#detail-saved-at").hidden = true;
       lockerTools.hidden = true;
       productScroll.scrollTop = 0;
       for (const tab of productTabs) tab.setAttribute("aria-pressed", String(tab.dataset.section === section));
@@ -738,14 +745,6 @@
       if (event.source !== parent || message?.type !== "catalog-detail-result" ||
           message.requestId !== lockerRequestId || !dialog.open) return;
       const result = message.result || {};
-      if (result.hidden || (message.section === "account" && result.emailVerified === false)) {
-        items = items.filter(item => item.id !== selectedProduct.id);
-        knownIds.delete(selectedProduct.id);
-        dialog.close();
-        render();
-        updateCatalogNotice();
-        return;
-      }
       if (message.section === "account" && typeof result.emailVerified === "boolean") {
         detailEmailStatus.set(selectedProduct, result.emailVerified);
         document.querySelector("#product-info").textContent = productInfo(selectedProduct);
@@ -755,7 +754,7 @@
       if (message.section === "locker" && Array.isArray(result.sections) && !result.partial) {
         openedLockerSkins.set(selectedProduct, result.sections.find(section => section.title === "Скины")?.items || []);
       }
-      if (!result.error) sectionResults.set(message.section, result);
+      if (!result.error && !result.stale) sectionResults.set(message.section, result);
       renderProductSection(message.section, result);
     });
 
@@ -1129,7 +1128,7 @@
     filters.addEventListener("toggle", updateFilters);
     document.querySelector("#filter-reset").onclick = () => {
       for (const [id, field] of Object.entries(controls)) {
-        field.value = id === "sort" ? "recent" : id === "group" ? "none" : id === "days-min" ? "55" : "";
+        field.value = id === "sort" ? "recent" : id === "group" ? "none" : "";
       }
       updateFilters();
     };
