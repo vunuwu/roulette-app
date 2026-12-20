@@ -37,6 +37,10 @@
     .card-open { width: 100%; margin-top: 8px; padding: 7px 5px; border: 1px solid rgba(207,255,234,.32); border-radius: 10px; color: #f2fff8; background: linear-gradient(135deg, rgba(190,255,222,.2), rgba(115,210,187,.09)); font: 700 12px Onest, system-ui, sans-serif; cursor: pointer; }
     .card-open::after { content: ""; position: absolute; inset: 0; }
     .card-open:focus-visible::after { outline: 2px solid #a8e6d1; outline-offset: -3px; border-radius: 18px; }
+    .card-copy { position: relative; z-index: 1; width: 100%; min-height: 44px; margin-top: 6px; }
+    .card-copy[hidden], .copy-value[hidden], .product-links[hidden] { display: none; }
+    .copy-value { position: relative; z-index: 1; width: 100%; min-width: 0; margin-top: 7px; padding: 9px; border: 1px solid var(--line); border-radius: 10px; background: #0b222b; color: var(--text); font: 16px Onest, system-ui, sans-serif; }
+    .product-links { margin-top: 10px; }
     dialog { width: min(1040px, calc(100% - 24px)); max-width: none; height: min(900px, calc(100dvh - 24px)); max-height: calc(100% - 24px); overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(160deg, #1a3d3b, #102733 52%, #0b202c); box-shadow: 0 25px 80px rgba(0,0,0,.5); color: var(--text); padding: 0; }
     dialog[open] { display: flex; flex-direction: column; }
     dialog::backdrop { background: #040b17cc; }
@@ -50,7 +54,8 @@
     #product-status:empty { display: none; }
     .supplier-link { display: inline-block; margin: 8px 0 12px; color: var(--mint); font-weight: 700; }
     .supplier-link[hidden] { display: none; }
-    .product-header button, .product-tabs button, .pagination button, .filters button, .locker-categories button, .locker-more { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+    .product-header button, .product-tabs button, .pagination button, .filters button, .locker-categories button, .locker-more, .card-copy, #product-copy { background: rgba(220,255,245,.08); color: var(--text); font: 700 13px Onest, system-ui, sans-serif; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+    .card-copy:disabled, #product-copy:disabled { opacity: .6; cursor: default; }
     .product-tabs, .pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0; }
     .product-tabs { margin: 12px 0 0; }
     .product-tabs button[aria-pressed="true"], .locker-categories button[aria-pressed="true"] { border-color: rgba(231,255,246,.3); color: #f4fffa; background: linear-gradient(135deg, rgba(206,255,234,.29), rgba(151,220,208,.15)); }
@@ -161,6 +166,7 @@
         <button type="button" id="product-close" aria-label="Закрыть карточку" autofocus>Закрыть</button>
       </div>
       <div class="product-summary"><p id="product-info"></p><span id="product-price" class="price"></span></div>
+      <div id="product-links" class="product-links" hidden><button id="product-copy" type="button">Скопировать ссылку на карточку</button><input id="product-copy-value" class="copy-value" type="url" readonly aria-label="Ссылка на карточку в тестовом каталоге" hidden></div>
       <a id="supplier-link" class="supplier-link" target="_blank" rel="noopener noreferrer" hidden>Открыть товар на RoboGames</a>
       <div id="product-tabs" class="product-tabs" role="group" aria-label="Разделы товара">
         <button type="button" data-section="account" aria-pressed="false">Учётная запись</button>
@@ -187,6 +193,8 @@
         <div class="age"></div>
         <span class="price"></span>
         <button type="button" class="card-open">Открыть карточку</button>
+        <button type="button" class="card-copy" hidden>Скопировать ссылку на карточку</button>
+        <input class="copy-value card-copy-value" type="url" readonly aria-label="Ссылка на карточку в тестовом каталоге" hidden>
       </div>
     </article>
   </template>
@@ -221,6 +229,7 @@
       days: inactiveDays(item.lastActive),
       price: Math.round(item.cost * 100 * multiplier) / 100
     }));
+    const itemPages = new WeakMap(items.map(item => [item, liveData?.page || 1]));
 
     function updateCatalogNotice() {
       if (liveData?.preparing) {
@@ -251,6 +260,7 @@
     let visibleLimit = 60;
     let automaticPageLoading = parent !== window && loadedPage < pageCount;
     let filteredCount = 0;
+    let linkedProductTarget = null, linkedSearchRequested = false;
     const feedStatus = document.querySelector("#feed-status");
     const moreButton = document.querySelector("#feed-more");
 
@@ -288,6 +298,49 @@
           });
       }
       return cosmeticCatalog;
+    }
+
+    function itemLinkKey(item) {
+      const identity = JSON.stringify([item.name || "", item.skins, item.lockerItemIds || []]);
+      let key = 14695981039346656037n;
+      for (let index = 0; index < identity.length; index++) key = BigInt.asUintN(64, (key ^ BigInt(identity.charCodeAt(index))) * 1099511628211n);
+      return key.toString(16).padStart(16, "0");
+    }
+    let copyRequestId = 0;
+    const copyRequests = new Map();
+    function requestProductLink(item) {
+      if (parent === window) return Promise.resolve({ error: "Откройте тестовый каталог из магазина, чтобы скопировать ссылку." });
+      return new Promise(resolve => {
+        const requestId = ++copyRequestId;
+        const timer = setTimeout(() => { copyRequests.delete(requestId); resolve({ error: "Не удалось скопировать ссылку. Попробуйте ещё раз." }); }, 5000);
+        copyRequests.set(requestId, result => { clearTimeout(timer); resolve(result); });
+        parent.postMessage({ type: "catalog-copy-request", requestId, id: item.id, key: itemLinkKey(item), page: itemPages.get(item) || 1 }, "*");
+      });
+    }
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "catalog-copy-result") return;
+      const done = copyRequests.get(event.data.requestId);
+      if (done) { copyRequests.delete(event.data.requestId); done(event.data); }
+    });
+    function setupProductCopy(button, field, item) {
+      const key = item.id || itemLinkKey(item);
+      button.dataset.copyKey = key; button.disabled = false;
+      button.textContent = "Скопировать ссылку на карточку";
+      field.hidden = true; field.value = "";
+      button.onclick = async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        const result = await requestProductLink(item);
+        if (button.dataset.copyKey !== key) return;
+        button.disabled = false;
+        if (result.error || !result.url) button.textContent = result.error || "Не удалось получить ссылку.";
+        else {
+          field.value = result.url; field.hidden = result.copied === true;
+          button.textContent = result.copied ? "✓ Ссылка скопирована" : "Выделите и скопируйте ссылку ниже";
+          if (!result.copied) { field.focus(); field.select(); }
+        }
+        setTimeout(() => { if (button.dataset.copyKey === key) button.textContent = "Скопировать ссылку на карточку"; }, 2500);
+      };
     }
 
     const dialog = document.querySelector("#product-dialog");
@@ -452,6 +505,8 @@
       document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · " +
         (item.days === null ? "Отлёжка неизвестна" : "Отлёжка " + item.days + " дн.");
       document.querySelector("#product-price").textContent = rubles.format(item.price);
+      document.querySelector("#product-links").hidden = !liveData;
+      setupProductCopy(document.querySelector("#product-copy"), document.querySelector("#product-copy-value"), item);
       const supplierLink = document.querySelector("#supplier-link");
       let validSupplierUrl = false;
       try {
@@ -605,6 +660,9 @@
         const open = card.querySelector(".card-open");
         open.setAttribute("aria-label", "Открыть карточку: " + (item.name || item.skins + " скинов"));
         open.onclick = () => openProduct(item);
+        const copy = card.querySelector(".card-copy");
+        copy.hidden = !liveData;
+        if (liveData) setupProductCopy(copy, card.querySelector(".card-copy-value"), item);
         if (item.lockerItemIds?.length) {
           const cover = card.querySelector(".cover");
           loadCosmetics().then(catalog => {
@@ -629,7 +687,28 @@
         return article;
     }
 
+    function tryOpenLinkedProduct() {
+      if (!linkedProductTarget || dialog.open) return;
+      const item = items.find(item => linkedProductTarget.id ? item.id === linkedProductTarget.id : itemLinkKey(item) === linkedProductTarget.key);
+      if (item) {
+        linkedProductTarget = null;
+        openProduct(item);
+        if (parent !== window) parent.postMessage({ type: "catalog-linked-product-opened" }, "*");
+        return;
+      }
+      if (liveData?.preparing || loadingMore) return;
+      if (!linkedSearchRequested && parent !== window && pageCount > 1 && !liveData?.complete) {
+        linkedSearchRequested = true; loadingMore = true;
+        feedStatus.textContent = "Ищем товар из ссылки…";
+        parent.postMessage({ type: "catalog-all-pages-request", pages: pageCount }, "*");
+      } else {
+        linkedProductTarget = null;
+        if (parent !== window) parent.postMessage({ type: "catalog-linked-product-missing" }, "*");
+      }
+    }
+
     function render() {
+      tryOpenLinkedProduct();
       const activeCount = ["price-min", "price-max", "skins-min", "skins-max", "days-min", "days-max"]
         .filter(id => controls[id].value !== "").length;
       filterSummary.textContent = activeCount ? "Фильтры · " + activeCount : "Фильтры";
@@ -700,6 +779,7 @@
         for (const item of data.items) {
           if (item.id && knownIds.has(item.id)) continue;
           if (item.id) knownIds.add(item.id);
+          itemPages.set(item, data.page || 1);
           added.push(item);
         }
       }
@@ -732,7 +812,9 @@
         const previousItems = new Map(items.filter(item => item.id).map(item => [item.id, item]));
         items = data.items.map(item => {
           const previous = previousItems.get(item.id);
-          return previous && JSON.stringify(previous) === JSON.stringify(item) ? previous : item;
+          const retained = previous && JSON.stringify(previous) === JSON.stringify(item) ? previous : item;
+          itemPages.set(retained, data.page || 1);
+          return retained;
         });
         knownIds.clear();
         for (const item of items) if (item.id) knownIds.add(item.id);
@@ -812,6 +894,7 @@
       const added = data.items.filter(item => {
         if (item.id && knownIds.has(item.id)) return false;
         if (item.id) knownIds.add(item.id);
+        itemPages.set(item, data.page);
         return true;
       });
       items.push(...added);
@@ -842,7 +925,11 @@
     };
     window.addEventListener("message", event => {
       if (event.source !== parent || event.data?.type !== "catalog-filter-restore") return;
-      const { values, expanded } = event.data;
+      const { values, expanded, target } = event.data;
+      if (target && (typeof target.id === "string" || typeof target.key === "string")) {
+        linkedProductTarget = target;
+        linkedSearchRequested = false;
+      }
       for (const [id, field] of Object.entries(controls)) {
         if (typeof values?.[id] === "string") field.value = values[id];
       }
