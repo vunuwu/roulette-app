@@ -637,10 +637,10 @@ async function loadCatalogPreview(automatic=false){
   previewRequest=request;
   const frame=$('catalogPreviewFrame'),status=$('catalogPreviewStatus');
   const mode=shopOwner?$('catalogPreviewSource').value:'';
-  const refreshInPlace=automatic&&!frame.hidden&&previewLoadedMode===mode&&!mode;
-  status.textContent='Обновление…';
+  const refreshInPlace=automatic&&!frame.hidden&&previewLoadedMode===mode;
+  if(!automatic||frame.hidden)status.textContent='Обновление…';
   let accessDenied=false;
-  let catalogPreparing=false;
+  let refreshDelay=10000;
   try{
     const preserveFeed=automatic&&!mode&&previewFeedRequest;
     const previewUrl='/api/admin/catalog-preview'+(mode||'?page='+(previewLinkedProduct?.page||1))+(preserveFeed||refreshInPlace?'&format=json':'')+
@@ -651,14 +651,14 @@ async function loadCatalogPreview(automatic=false){
       throw Error((await response.json()).error||'Не удалось загрузить каталог.');
     }
     const data=refreshInPlace?await response.json():null;
-    catalogPreparing=Boolean(data?.preparing);
+    if(data?.stale)refreshDelay=60000;
+    else if(data?.pages>1)refreshDelay=20000;
     const previewHtml=preserveFeed||refreshInPlace?null:await response.text();
     if(request!==previewRequest||!canUseCatalogPreview())return;
     const keepCurrent=automatic&&(preserveFeed||previewFeedRequest||previewProductOpen);
     if(!keepCurrent&&!data?.unchanged){
       if(refreshInPlace){
         previewPage=data?.page||1;
-        previewRevision=data?.revision||null;
         frame.contentWindow.postMessage({type:'catalog-refresh',data},'*');
       }else if(replaceOpenProduct||frame.srcdoc!==previewHtml){
         frame.srcdoc=previewHtml;
@@ -673,6 +673,7 @@ async function loadCatalogPreview(automatic=false){
     }
   }catch(error){
     if(request!==previewRequest)return;
+    refreshDelay=60000;
     if(!accessDenied&&!frame.hidden&&previewLoadedMode===mode){
       status.textContent='Не удалось обновить данные. Повторная проверка через минуту.';
       return;
@@ -690,7 +691,7 @@ async function loadCatalogPreview(automatic=false){
     if(request===previewRequest){
       previewRequest=null;
       if(canUseCatalogPreview()&&!accessDenied)
-        previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),catalogPreparing?15000:60000);
+        previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),refreshDelay);
     }
   }
 }
@@ -730,12 +731,12 @@ window.addEventListener('message',async event=>{
     $('catalogPreviewStatus').textContent='Товар из ссылки не найден. Возможно, он продан или каталог обновился.';
     return;
   }
+  if(message?.type==='catalog-refresh-applied'){
+    previewRevision=typeof message.revision==='string'?message.revision:null;
+    return;
+  }
   if(message?.type==='catalog-filter-ready'){
     previewRevision=typeof message.revision==='string'?message.revision:null;
-    if(message.preparing){
-      clearTimeout(previewRefreshTimer);
-      previewRefreshTimer=setTimeout(()=>loadCatalogPreview(true),15000);
-    }
     frame.contentWindow.postMessage({type:'catalog-filter-restore',...previewFilters,target:previewLinkedProduct},'*');
     return;
   }
