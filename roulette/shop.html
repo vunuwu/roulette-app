@@ -320,6 +320,17 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 .catalog-preview-frame[hidden]{display:none}
 .catalog-preview-frame.product-open{position:fixed;inset:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px)) max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)) max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px)) max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px));width:calc(100% - max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px)) - max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)));height:calc(100% - max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px)) - max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px)));min-height:0;z-index:1;border:0;border-radius:0;background:#07151f}
 .catalog-preview-tools{padding:12px 16px}
+.catalog-price-table-wrap{max-height:420px;overflow:auto;margin:12px 0}
+.catalog-price-table{width:100%;min-width:510px;border-collapse:collapse;font-size:13px}
+.catalog-price-table th,.catalog-price-table td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.catalog-price-table th{position:sticky;top:0;background:#10241f;z-index:1}
+.catalog-price-table input{width:125px;margin:0}
+.catalog-price-table button{width:auto;margin:0;padding:7px 10px;font-size:12px}
+.catalog-price-add{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.catalog-price-add label{flex:1 1 130px;margin:0}
+.catalog-price-add button{width:auto}
+#catalogPriceFields{border:0;padding:0;margin:0;min-width:0}
+#catalogPriceSave,#catalogPriceReload{width:auto}
 #catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
 <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -370,6 +381,26 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
   <header class="admin-header"><h2 id="catalogPreviewTitle">Тестовый каталог</h2><button id="catalogPreviewClose" type="button">Вернуться в магазин</button></header>
   <details id="catalogPreviewTools" class="admin catalog-preview-tools" hidden>
     <summary>Управление каталогом</summary>
+  <details id="catalogPriceSettings">
+    <summary>Мои цены по закупке RoboGames</summary>
+    <p class="muted">Укажите конечную цену в рублях для каждой закупочной цены. Она применяется ко всем аккаунтам с такой стоимостью, включая новые. Пустое поле — закупка × 8,5. Настройки общие для всех источников тестового каталога.</p>
+    <fieldset id="catalogPriceFields">
+      <button id="catalogPriceReload" type="button">Обновить список цен</button>
+      <div class="catalog-price-table-wrap">
+        <table class="catalog-price-table" aria-label="Цены тестового каталога">
+          <thead><tr><th scope="col">Закупка RoboGames</th><th scope="col">Аккаунтов</th><th scope="col">Моя цена, ₽</th><th scope="col">Наценка</th><th scope="col">Сброс</th></tr></thead>
+          <tbody id="catalogPriceRows"></tbody>
+        </table>
+      </div>
+      <div class="catalog-price-add">
+        <label>Добавить закупочную цену, ₽<input id="catalogPriceAddCost" type="text" inputmode="decimal" placeholder="Например, 100"></label>
+        <label>Моя цена, ₽<input id="catalogPriceAddRetail" type="text" inputmode="decimal" placeholder="Например, 350"></label>
+        <button id="catalogPriceAdd" type="button">Добавить строку</button>
+      </div>
+      <button id="catalogPriceSave" type="button">Сохранить цены</button>
+    </fieldset>
+    <p id="catalogPriceStatus" role="status" aria-live="polite"></p>
+  </details>
   <details>
     <summary>Импорт своего каталога (по желанию)</summary>
   <label>Файл каталога (JSON)<input id="catalogImportFile" type="file" accept=".json,application/json"></label>
@@ -854,7 +885,121 @@ $('catalogPreviewClose').onclick=()=>{
 };
 $('adminClose').onclick=()=>{$('adminOverlay').hidden=true};
 $('catalogPreviewRefresh').onclick=()=>loadCatalogPreview();
-$('catalogPreviewSource').onchange=()=>loadCatalogPreview();
+$('catalogPreviewSource').onchange=()=>{
+  loadCatalogPreview();
+  if($('catalogPriceSettings').open)loadCatalogPrices();
+};
+let catalogPricesRequest=null,catalogPricesSaving=false,catalogPricesLoadedMode=null;
+function catalogPriceInput(value){
+  const text=String(value).trim().replace(/\s/g,'').replace(',','.');
+  if(!/^\d+(?:\.\d{1,2})?$/.test(text))throw Error('Введите цену больше нуля, максимум два знака после запятой.');
+  const [whole,fraction='']=text.split('.');
+  const price=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+  if(!Number.isSafeInteger(price)||price<=0)throw Error('Введите корректную цену больше нуля.');
+  return price;
+}
+const catalogPriceValue=kopecks=>(kopecks/100).toFixed(2).replace('.',',');
+function addCatalogPriceRow(group){
+  const row=document.createElement('tr');
+  row.dataset.cost=String(group.supplierPriceKopecks);
+  for(let index=0;index<5;index++)row.append(document.createElement('td'));
+  const [cost,count,retail,margin,reset]=row.children;
+  cost.textContent=rubles.format(group.supplierPriceKopecks/100);
+  count.textContent=group.count?String(group.count):'—';
+  const input=document.createElement('input');
+  input.type='text';input.inputMode='decimal';
+  input.placeholder=catalogPriceValue(group.defaultPriceKopecks);
+  input.value=group.custom?catalogPriceValue(group.priceKopecks):'';
+  input.setAttribute('aria-label','Моя цена для закупки '+cost.textContent);
+  function updateMargin(){
+    try{
+      const price=input.value.trim()?catalogPriceInput(input.value):group.defaultPriceKopecks;
+      const difference=price-group.supplierPriceKopecks;
+      margin.textContent=rubles.format(difference/100)+' ('+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(difference/group.supplierPriceKopecks*100)+'%)';
+      input.removeAttribute('aria-invalid');
+    }catch{margin.textContent='—';input.setAttribute('aria-invalid','true')}
+  }
+  input.oninput=updateMargin;
+  retail.append(input);
+  const button=document.createElement('button');
+  button.type='button';button.textContent='× 8,5';
+  button.setAttribute('aria-label','Вернуть стандартную цену для закупки '+cost.textContent);
+  button.onclick=()=>{input.value='';updateMargin()};
+  reset.append(button);
+  updateMargin();
+  $('catalogPriceRows').append(row);
+  return row;
+}
+async function loadCatalogPrices(){
+  if(!shopOwner||catalogPricesSaving)return;
+  catalogPricesRequest?.abort();
+  const request=new AbortController();catalogPricesRequest=request;
+  const mode=$('catalogPreviewSource').value,status=$('catalogPriceStatus');
+  $('catalogPriceFields').disabled=true;
+  status.textContent='Загружаем закупочные цены…';
+  try{
+    const response=await api('/api/admin/catalog-preview/prices'+mode,{cache:'no-store',signal:request.signal});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Не удалось загрузить цены.');
+    if(request!==catalogPricesRequest)return;
+    $('catalogPriceRows').replaceChildren();
+    for(const group of data.groups)addCatalogPriceRow(group);
+    catalogPricesLoadedMode=mode;
+    status.textContent=(data.groups.length?'Групп цен: '+data.groups.length+'. ':'Закупочных цен пока нет. ')+
+      (data.partial?'Показаны цены загруженной части каталога. Можно добавить нужную закупочную цену вручную.':'Можно добавить закупочную цену вручную.');
+  }catch(error){
+    if(request===catalogPricesRequest){catalogPricesLoadedMode=null;status.textContent=error.message}
+  }finally{
+    if(request===catalogPricesRequest){catalogPricesRequest=null;$('catalogPriceFields').disabled=false}
+  }
+}
+$('catalogPriceSettings').ontoggle=()=>{
+  if($('catalogPriceSettings').open&&catalogPricesLoadedMode!==$('catalogPreviewSource').value)loadCatalogPrices();
+};
+$('catalogPriceReload').onclick=()=>loadCatalogPrices();
+$('catalogPriceAdd').onclick=()=>{
+  const status=$('catalogPriceStatus');
+  try{
+    const cost=catalogPriceInput($('catalogPriceAddCost').value);
+    if(!Number.isSafeInteger(Math.round(cost*8.5)))throw Error('Закупочная цена слишком велика.');
+    const value=$('catalogPriceAddRetail').value.trim();
+    const price=value?catalogPriceInput(value):null;
+    let row=Array.from($('catalogPriceRows').children).find(row=>Number(row.dataset.cost)===cost);
+    if(row){
+      if(price!==null){row.querySelector('input').value=catalogPriceValue(price);row.querySelector('input').dispatchEvent(new Event('input'))}
+      status.textContent='Такая закупочная цена уже есть в списке. Изменения нужно сохранить.';
+    }else{
+      row=addCatalogPriceRow({supplierPriceKopecks:cost,count:0,priceKopecks:price,defaultPriceKopecks:Math.round(cost*8.5),custom:price!==null});
+      status.textContent='Строка добавлена. Нажмите «Сохранить цены», чтобы применить изменения.';
+    }
+    row.scrollIntoView({block:'nearest'});row.querySelector('input').focus();
+    $('catalogPriceAddCost').value='';$('catalogPriceAddRetail').value='';
+  }catch(error){status.textContent=error.message}
+};
+$('catalogPriceSave').onclick=async()=>{
+  if(!shopOwner||catalogPricesSaving)return;
+  const status=$('catalogPriceStatus');
+  let prices;
+  try{
+    prices=Array.from($('catalogPriceRows').children,row=>({
+      supplierPriceKopecks:Number(row.dataset.cost),
+      priceKopecks:row.querySelector('input').value.trim()?catalogPriceInput(row.querySelector('input').value):null
+    }));
+  }catch(error){status.textContent=error.message;return}
+  catalogPricesSaving=true;
+  $('catalogPriceFields').disabled=true;$('catalogPreviewSource').disabled=true;
+  status.textContent='Сохраняем цены…';
+  try{
+    const response=await api('/api/admin/catalog-preview/prices',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prices})
+    });
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Не удалось сохранить цены.');
+    status.textContent='Цены сохранены. Они применяются ко всем аккаунтам с соответствующей закупочной стоимостью.';
+    await loadCatalogPreview();
+  }catch(error){status.textContent=error.message}
+  finally{catalogPricesSaving=false;$('catalogPriceFields').disabled=false;$('catalogPreviewSource').disabled=false}
+};
 const catalogImportExample={products:[
   {available:true,priceKopecks:1000,skinCount:5,lastActive:"2025-01-05",lockerItemIds:[]},
   {available:true,priceKopecks:1000,skinCount:12,lastActive:"2025-03-01",lockerItemIds:[]}
@@ -897,6 +1042,8 @@ $('catalogImportSave').onclick=async()=>{
     $('catalogPreviewSource').value='?imported=1';
     status.textContent='Загружено: '+result.imported+'. Подходят по фильтру: '+result.visible+'.';
     await loadCatalogPreview();
+    catalogPricesLoadedMode=null;
+    if($('catalogPriceSettings').open)loadCatalogPrices();
   }catch(error){status.textContent=error instanceof SyntaxError?'Некорректный JSON-файл.':error.message}
   finally{button.disabled=false}
 };
