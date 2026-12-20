@@ -66,8 +66,9 @@ const SUPPLIER_SNAPSHOT_DIR = path.join(DATA_DIR, "supplier-snapshots");
 const SUPPLIER_SNAPSHOT_MANIFEST = path.join(SUPPLIER_SNAPSHOT_DIR, SUPPLIER_SOURCE_ID + ".json");
 let completeCatalogSnapshot;
 let completeCatalogRequest;
+let persistedFeedRevision;
 let catalogRetryAt = 0;
-const COMPLETE_CATALOG_CACHE_MS = 5 * 60 * 1000;
+const COMPLETE_CATALOG_CACHE_MS = 60_000;
 const ROBOGAMES_CATALOG = "https://robogames.store/fortnite/account/unique";
 const ROBOGAMES_PRODUCT_API = "https://robogames.store/api/product/epic_games/";
 const ROBOGAMES_PRODUCT_ENDPOINTS = {
@@ -244,6 +245,7 @@ async function buildPreparedSupplierCatalog(state) {
   let staffHandle;
   let publicHandle;
   let itemCount = 0;
+  const contentHash = crypto.createHash("sha256");
   let offset = 0;
   try {
     staffHandle = await fs.promises.open(staffTemporaryFile, "wx");
@@ -269,7 +271,9 @@ async function buildPreparedSupplierCatalog(state) {
       }
       const publicItems = items.map(({ supplierUrl, ...item }) => item);
       const prefix = itemCount ? "," : "";
-      await staffHandle.writeFile(prefix + JSON.stringify(items).slice(1, -1).replace(/</g, "\\u003c"));
+      const staffChunk = prefix + JSON.stringify(items).slice(1, -1).replace(/</g, "\\u003c");
+      contentHash.update(staffChunk);
+      await staffHandle.writeFile(staffChunk);
       await publicHandle.writeFile(prefix + JSON.stringify(publicItems).slice(1, -1).replace(/</g, "\\u003c"));
       itemCount += items.length;
       offset += rows.length;
@@ -285,7 +289,7 @@ async function buildPreparedSupplierCatalog(state) {
     await fs.promises.rename(staffTemporaryFile, staffFile);
     await fs.promises.rename(publicTemporaryFile, publicFile);
     return {
-      syncId: state.sync_id, fileId, updatedAt: state.updated_at, itemCount,
+      syncId: state.sync_id, fileId, contentRevision: contentHash.digest("hex"), updatedAt: state.updated_at, itemCount,
       partial: Boolean(state.partial), scanned: state.scanned || 0
     };
   } finally {
@@ -351,8 +355,9 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
   const includeLinks = hasPermission(user, SUPPLIER_LINKS_PERMISSION);
   const fileId = snapshot.fileId || snapshot.syncId;
   const prices = currentCatalogPrices();
-  const priceRevision = crypto.createHash("sha256").update(JSON.stringify(prices)).digest("hex").slice(0, 16);
-  const revision = fileId + (includeLinks ? ":staff:" : ":public:") + priceRevision;
+  const priceRevision = catalogDigest(prices);
+  const revision = (snapshot.contentRevision || fileId) + (snapshot.partial ? ":partial" : ":complete") +
+    (roboGamesRefreshFailed ? ":stale" : "") + (includeLinks ? ":staff:" : ":public:") + priceRevision;
   const metadata = {
     revision, complete: !snapshot.partial, partial: Boolean(snapshot.partial), roboGames: true,
     stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount,
@@ -500,6 +505,10 @@ function catalogPreviewItems(products, now = Date.now()) {
   return result;
 }
 
+function catalogDigest(value) {
+  return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+}
+
 function currentCatalogPrices() {
   const prices = shopDb.catalogPreviewPrices;
   return prices && typeof prices === "object" && !Array.isArray(prices) ? prices : {};
@@ -543,7 +552,12 @@ async function catalogPreviewPriceData(mode) {
 
 async function refreshCompleteCatalog() {
   let data;
+  let fileVersion;
   if (SUPPLIER_CATALOG_FILE) {
+    const stat = await fs.promises.stat(SUPPLIER_CATALOG_FILE, { bigint: true });
+    // Recalculate inactivity days at the UTC day boundary even for an unchanged file.
+    fileVersion = [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, Math.floor(Date.now() / 86400000)].join(":");
+    if (completeCatalogSnapshot?.fileVersion === fileVersion) return completeCatalogSnapshot;
     data = JSON.parse(await fs.promises.readFile(SUPPLIER_CATALOG_FILE, "utf8"));
   } else {
     const url = new URL(SUPPLIER_CATALOG_URL);
@@ -560,7 +574,8 @@ async function refreshCompleteCatalog() {
     data = await response.json();
   }
   if (!Array.isArray(data.products)) throw new Error("Неизвестный формат выгрузки поставщика.");
-  return { items: catalogPreviewItems(data.products), complete: true, updatedAt: new Date().toISOString() };
+  const items = catalogPreviewItems(data.products);
+  return { items, fileVersion, sourceRevision: catalogDigest(items), complete: true, updatedAt: new Date().toISOString() };
 }
 
 async function supplierPreviewData(page = 1) {
@@ -574,7 +589,7 @@ async function supplierPreviewData(page = 1) {
     const snapshot = await publicCatalogPreview(page);
     return { ...snapshot, complete: false, roboGames: true, stale: Boolean(snapshot.stale || roboGamesRefreshFailed) };
   }
-  if (completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
+  if (!SUPPLIER_CATALOG_FILE && completeCatalogSnapshot && Date.now() - Date.parse(completeCatalogSnapshot.updatedAt) < COMPLETE_CATALOG_CACHE_MS) {
     return completeCatalogSnapshot;
   }
   if (completeCatalogSnapshot && Date.now() < catalogRetryAt) return { ...completeCatalogSnapshot, stale: true };
@@ -582,12 +597,19 @@ async function supplierPreviewData(page = 1) {
     completeCatalogRequest = refreshCompleteCatalog()
       .then(async snapshot => {
         if (!snapshot.items.length && completeCatalogSnapshot?.items.length) throw new Error("Получена пустая выгрузка каталога.");
-        completeCatalogSnapshot = snapshot;
         catalogRetryAt = 0;
-        saveSupplierCatalog(snapshot);
-        await persistSupplierCatalogToSupabase(snapshot.items, snapshot.updatedAt).catch(error => {
-          console.warn("Не удалось сохранить каталог в Supabase:", error.message);
-        });
+        if (snapshot !== completeCatalogSnapshot) {
+          completeCatalogSnapshot = snapshot;
+          saveSupplierCatalog(snapshot);
+        }
+        if (snapshot.sourceRevision !== persistedFeedRevision) {
+          try {
+            await persistSupplierCatalogToSupabase(snapshot.items, snapshot.updatedAt);
+            persistedFeedRevision = snapshot.sourceRevision;
+          } catch (error) {
+            console.warn("Не удалось сохранить каталог в Supabase:", error.message);
+          }
+        }
         return snapshot;
       })
       .catch(error => {
@@ -670,7 +692,7 @@ async function refreshRoboGamesCatalog(page) {
 
 async function publicCatalogPreview(page) {
   const cached = publicCatalogPages.get(page);
-  if (cached && Date.now() - Date.parse(cached.updatedAt) < 55000) return cached;
+  if (cached && Date.now() - Date.parse(cached.updatedAt) < 20_000) return cached;
   if (!publicCatalogRequests.has(page)) {
     const refresh = refreshRoboGamesCatalog(page)
       .then(snapshot => {
@@ -697,7 +719,7 @@ async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new 
   let pages = progress.pages;
   let updatedAt = progress.updatedAt;
   for (let page = progress.nextPage; !pages || page <= pages; page++) {
-    if (page > 1) await wait(1500);
+    if (page > 1) await wait(750);
     const batch = await readPage(page);
     if (batch.stale) throw new Error("RoboGames, страница " + page + ": показана сохранённая копия, синхронизация будет повторена.");
     if (batch.page !== page) {
@@ -729,7 +751,7 @@ async function indexRoboGames(readPage = publicCatalogPreview, wait = ms => new 
 
 function refreshRoboGamesIndex() {
   if (roboGamesIndexTask || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
-  let next = 15 * 60 * 1000;
+  let next = 60_000;
   roboGamesIndexTask = indexRoboGames()
     .catch(async error => {
       console.warn("Фоновая синхронизация страниц каталога приостановлена:", error.message);
@@ -3398,7 +3420,7 @@ const server =
             }
             return;
           }
-          let html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
+          let html;
           try {
             const imported = mode.get("imported") === "1" ? shopDb.catalogPreviewImport : null;
             let data = mode.get("examples") === "1"
@@ -3406,15 +3428,29 @@ const server =
               : mode.get("imported") === "1"
               ? { items: catalogPreviewItems(imported?.products || []), complete: true, updatedAt: imported?.updatedAt }
               : await supplierPreviewData(Math.max(1, Math.min(999999, Number(mode.get("page")) || 1)));
-            data = { ...data, items: data.items.map(item => applyCatalogPrice(item, currentCatalogPrices())) };
+            const prices = currentCatalogPrices();
+            const includeLinks = data.roboGames && (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION));
+            const { items, sourceRevision, fileVersion, ...metadata } = data;
+            // A revision of a single page cannot validate the other pages loaded by the browser.
+            if (!(metadata.pages > 1)) {
+              metadata.revision = catalogDigest([
+                sourceRevision || catalogDigest(items), prices, Boolean(includeLinks), Boolean(metadata.example),
+                Boolean(metadata.complete), Boolean(metadata.roboGames), Boolean(metadata.preparing), Boolean(metadata.stale)
+              ]);
+              if (mode.get("format") === "json" && mode.get("revision") === metadata.revision) {
+                return send(res, 200, { ...metadata, unchanged: true });
+              }
+            }
+            data = { ...metadata, items: items.map(item => applyCatalogPrice(item, prices)) };
             if (data?.roboGames) {
-              if (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION)) {
+              if (includeLinks) {
                 data = { ...data, supplierLinks: true };
               } else {
                 data = { ...data, items: data.items.map(({ supplierUrl, ...item }) => item) };
               }
             }
             if (mode.get("format") === "json") return send(res, 200, data);
+            html = await fs.promises.readFile(path.join(__dirname, "catalog-preview.html"), "utf8");
             if (data) html = html.replace(
               '<script type="application/json" id="catalog-data">null</script>',
               () => '<script type="application/json" id="catalog-data">' + JSON.stringify(data).replace(/</g, "\\u003c") + '</script>'
