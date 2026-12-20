@@ -78,6 +78,31 @@ const ROBOGAMES_PRODUCT_ENDPOINTS = {
 };
 const publicCatalogPages = new Map();
 const publicCatalogRequests = new Map();
+const unverifiedEmailFile = path.join(DATA_DIR, "robogames-unverified-emails.json");
+let unverifiedAccountIds = new Set(loadJsonWithBackup(unverifiedEmailFile, Array.isArray)?.value || []);
+let emailVisibilityRevision = catalogDigest([...unverifiedAccountIds]);
+
+function rememberRoboGamesEmailStatus(accounts) {
+  let next;
+  for (const { id, emailVerified } of accounts) {
+    if (typeof emailVerified !== "boolean" || !id) continue;
+    if ((next || unverifiedAccountIds).has(id) === !emailVerified) continue;
+    next ||= new Set(unverifiedAccountIds);
+    if (emailVerified) next.delete(id);
+    else next.add(id);
+  }
+  if (!next) return;
+  unverifiedAccountIds = next;
+  const ids = [...next];
+  emailVisibilityRevision = catalogDigest(ids);
+  try { writeAtomic(unverifiedEmailFile, JSON.stringify(ids)); }
+  catch (error) { console.warn("Не удалось сохранить статусы почты RoboGames:", error.message); }
+}
+
+function visibleCatalogAccount(item, unverifiedIds) {
+  return item.emailVerified !== false && !unverifiedIds?.has(item.id);
+}
+
 let roboGamesIndexTask;
 let roboGamesRefreshFailed = false;
 let roboGamesCatalogState;
@@ -356,15 +381,17 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
   const fileId = snapshot.fileId || snapshot.syncId;
   const prices = currentCatalogPrices();
   const priceRevision = catalogDigest(prices);
-  const revision = (snapshot.contentRevision || fileId) + (snapshot.partial ? ":partial" : ":complete") +
+  const hiddenIds = unverifiedAccountIds;
+  const visibilityRevision = emailVisibilityRevision;
+  const revision = (snapshot.contentRevision || fileId) + ":email:" + visibilityRevision + (snapshot.partial ? ":partial" : ":complete") +
     (roboGamesRefreshFailed ? ":stale" : "") + (includeLinks ? ":staff:" : ":public:") + priceRevision;
   const metadata = {
     revision, complete: !snapshot.partial, partial: Boolean(snapshot.partial), roboGames: true,
-    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount,
+    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt,
     page: 1, pages: 1, ...(includeLinks ? { supplierLinks: true } : {})
   };
-  if (mode.get("format") === "json" && mode.get("revision") === revision) {
-    send(res, 200, { ...metadata, unchanged: true });
+  if (mode.get("format") === "json" && mode.get("revision") === revision && snapshot.countRevision === visibilityRevision) {
+    send(res, 200, { ...metadata, totalItems: snapshot.visibleCount, unchanged: true });
     return true;
   }
   const file = await fs.promises.open(supplierSnapshotFile(fileId, includeLinks), "r");
@@ -389,14 +416,19 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
       if (before) yield before;
       yield '{"items":[';
       let first = true, buffer = "";
+      let visibleCount = 0;
       const stream = file.createReadStream({ encoding: "utf8", autoClose: false });
       for await (const item of readCatalogSnapshotItems(stream)) {
+        if (!visibleCatalogAccount(item, hiddenIds)) continue;
+        visibleCount++;
         buffer += (first ? "" : ",") + JSON.stringify(applyCatalogPrice(item, prices)).replace(/</g, "\\u003c");
         first = false;
         if (buffer.length >= 65536) { yield buffer; buffer = ""; }
       }
       if (buffer) yield buffer;
-      yield '],' + JSON.stringify(metadata).slice(1);
+      snapshot.countRevision = visibilityRevision;
+      snapshot.visibleCount = visibleCount;
+      yield '],' + JSON.stringify({ ...metadata, totalItems: visibleCount }).slice(1);
       if (after) yield after;
     }
     await pipeline(Readable.from(contents()), res);
@@ -479,11 +511,10 @@ function catalogPreviewItems(products, now = Date.now()) {
     if (!product || product.available !== true || !Number.isSafeInteger(product.priceKopecks) ||
         product.priceKopecks <= 0 || !Number.isSafeInteger(product.skinCount) || product.skinCount < 0) continue;
     let days = null;
-    if (product.lastActive != null) {
-      if (typeof product.lastActive !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(product.lastActive)) continue;
+    if (typeof product.lastActive === "string" && /^\d{4}-\d{2}-\d{2}$/.test(product.lastActive)) {
       const lastActive = Date.parse(product.lastActive + "T00:00:00Z");
-      if (!Number.isFinite(lastActive) || new Date(lastActive).toISOString().slice(0, 10) !== product.lastActive) continue;
-      days = today - Math.floor(lastActive / dayMs);
+      if (Number.isFinite(lastActive) && new Date(lastActive).toISOString().slice(0, 10) === product.lastActive)
+        days = today - Math.floor(lastActive / dayMs);
     }
     const retailKopecks = Math.round(product.priceKopecks * DEFAULT_MULTIPLIER);
     if (!Number.isSafeInteger(retailKopecks)) continue;
@@ -495,6 +526,7 @@ function catalogPreviewItems(products, now = Date.now()) {
       ...(product.partialLocker ? { partialLocker: true } : {}),
       skins: product.skinCount,
       days,
+      emailVerified: emailVerificationFlag(product.emailVerified),
       supplierPriceKopecks: product.priceKopecks,
       price: retailKopecks / 100,
       lockerItemIds: Array.isArray(product.lockerItemIds)
@@ -516,23 +548,24 @@ function currentCatalogPrices() {
 
 async function catalogPreviewPriceData(mode) {
   const counts = new Map();
-  const add = item => {
+  const add = (item, hiddenIds) => {
+    if (!visibleCatalogAccount(item, hiddenIds)) return;
     const cost = supplierPriceKopecks(item);
     if (cost !== null) counts.set(cost, (counts.get(cost) || 0) + 1);
   };
   let partial = false;
   if (mode.get("examples") === "1") {
-    catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES).forEach(add);
+    catalogPreviewItems(CATALOG_PREVIEW_EXAMPLES).forEach(item => add(item));
   } else if (mode.get("imported") === "1") {
-    catalogPreviewItems(shopDb.catalogPreviewImport?.products || []).forEach(add);
+    catalogPreviewItems(shopDb.catalogPreviewImport?.products || []).forEach(item => add(item));
   } else if (preparedSupplierCatalog && !SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
     const snapshot = preparedSupplierCatalog;
     const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
-    for await (const item of readCatalogSnapshotItems(stream)) add(item);
+    for await (const item of readCatalogSnapshotItems(stream)) add(item, unverifiedAccountIds);
     partial = Boolean(snapshot.partial);
   } else {
     const data = await supplierPreviewData(1);
-    data.items.forEach(add);
+    data.items.forEach(item => add(item, data.roboGames ? unverifiedAccountIds : undefined));
     if (data.roboGames && !data.complete) {
       const pages = new Set([data.page || 1]);
       const seen = new Set(data.items.map(supplierItemId));
@@ -541,7 +574,7 @@ async function catalogPreviewPriceData(mode) {
         pages.add(cached.page);
         for (const item of cached.items) {
           const id = supplierItemId(item);
-          if (!seen.has(id)) { add(item); seen.add(id); }
+          if (!seen.has(id)) { add(item, unverifiedAccountIds); seen.add(id); }
         }
       }
       partial = Boolean(data.preparing) || pages.size < data.pages;
@@ -630,13 +663,38 @@ function warmCompleteCatalog() {
   });
 }
 
+function emailVerificationFlag(value) {
+  if (typeof value === "boolean") return value;
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  if (/^(?:true|1|verified|confirmed|да)$/i.test(String(value).trim())) return true;
+  if (/^(?:false|0|unverified|unconfirmed|нет)$/i.test(String(value).trim())) return false;
+  return null;
+}
+
+function cardEmailVerification(card) {
+  const flag = /\bdata-email-(?:verified|confirmed)\s*=\s*["']([^"']+)["']/i.exec(card);
+  const explicit = emailVerificationFlag(flag?.[1]);
+  if (explicit !== null) return explicit;
+  const text = card.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;|&#x0*a0;/gi, " ")
+    .replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
+  const labels = Array.from(card.matchAll(/\b(?:title|alt|aria-label)=["']([^"']+)["']/gi), match => match[1]);
+  for (const value of [text, ...labels.map(s => s.toLowerCase().replace(/ё/g, "е"))]) {
+    const flagLabel = /(?:почта\s+подтверждена|e-?mail\s+(?:verified|confirmed))\s*:\s*([\p{L}\d-]+)/u.exec(value);
+    if (flagLabel) return emailVerificationFlag(flagLabel[1]);
+    const status = /(?:почт[аы]|e-?mail)\s*[:—–-]?\s*(не\s*|not\s+|un)?(?:подтвержден[а-я]*|верифицирован[а-я]*|verified|confirmed)|(?:^|[^\p{L}])(не\s*|un)?(?:подтверждена|подтвержденная|верифицирована|верифицированная|verified|confirmed)\s+(?:почта|e-?mail)/u.exec(value);
+    if (status) return !(status[1] || status[2]);
+  }
+  return null;
+}
+
 function parseRoboGamesCatalog(html) {
   const rows = new Map();
   let recognizedCards = 0;
   const cards = html.matchAll(/<a\b(?=[^>]*\bhref="\/fortnite\/account\/unique\/(\d+)-([^"]+)")(?=[^>]*\baria-label="Fortnite account:\s*([^"]+)")[^>]*>([\s\S]*?)<\/a>/gi);
-  for (const [, id, slug, label, card] of cards) {
+  for (const [markup, id, slug, label, card] of cards) {
     const title = /^(\d+) skins?\s*\|\s*(.*?)\s*\|\s*\d+ exclusives?\s*\|\s*([\d\s\u00a0\u202f]+(?:[.,]\d{1,2})?)\s*₽$/i.exec(label);
-    const activity = /Последний актив\s*[-–—]\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(card);
+    const cardText = card.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ");
+    const activity = /(?:Последний актив|Последняя активность)\s*[:–—-]?\s*(\d{2})\.(\d{2})\.(\d{4})/i.exec(cardText);
     if (!title) continue;
     recognizedCards++;
     if (!/<button\b(?![^>]*\bdisabled\b)[^>]*>(?:(?!<\/button>)[\s\S])*?Купить сейчас/i.test(card)) continue;
@@ -648,6 +706,7 @@ function parseRoboGamesCatalog(html) {
       priceKopecks: Math.round(Number(title[3].replace(/\s/g, "").replace(",", ".")) * 100),
       skinCount: Number(title[1]),
       lastActive: activity ? activity[3] + "-" + activity[2] + "-" + activity[1] : null,
+      emailVerified: cardEmailVerification(markup),
       lockerItemIds: [...new Set(Array.from(card.matchAll(/\/fortnite_skins\/([\w-]+)\/icon\.(?:png|webp)/gi), match => match[1]))],
       partialLocker: true
     });
@@ -671,6 +730,7 @@ async function refreshRoboGamesCatalog(page) {
   const actualPage = Number(/data-current-page="(\d+)"/.exec(html)?.[1]);
   if (actualPage !== page) throw new Error("RoboGames вернул страницу " + (actualPage || "без номера") + " вместо " + page + ".");
   const products = parseRoboGamesCatalog(html);
+  rememberRoboGamesEmailStatus(products.values());
   const pageNumbers = [];
   for (const match of html.matchAll(/\bhref=["']([^"']+)["']/gi)) {
     const href = match[1].replace(/&amp;/g, "&");
@@ -841,7 +901,7 @@ function normalizeCatalogImport(data) {
     if (!product || typeof product.available !== "boolean" ||
         !Number.isSafeInteger(product.priceKopecks) || product.priceKopecks <= 0 ||
         !Number.isSafeInteger(product.skinCount) || product.skinCount < 0 ||
-        (product.lastActive !== null && (typeof product.lastActive !== "string" ||
+        (product.lastActive != null && (typeof product.lastActive !== "string" ||
           !/^\d{4}-\d{2}-\d{2}$/.test(product.lastActive) ||
           !Number.isFinite(Date.parse(product.lastActive + "T00:00:00Z")) ||
           new Date(product.lastActive + "T00:00:00Z").toISOString().slice(0, 10) !== product.lastActive)) ||
@@ -853,7 +913,8 @@ function normalizeCatalogImport(data) {
       available: product.available,
       priceKopecks: product.priceKopecks,
       skinCount: product.skinCount,
-      lastActive: product.lastActive,
+      lastActive: product.lastActive ?? null,
+      emailVerified: emailVerificationFlag(product.emailVerified),
       lockerItemIds: [...new Set(product.lockerItemIds || [])]
     };
   });
@@ -3371,7 +3432,7 @@ const server =
             shopDb.catalogPreviewImport = previous;
             return send(res, 500, { error: "Не удалось сохранить каталог." });
           }
-          return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).length });
+          return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).filter(item => visibleCatalogAccount(item)).length });
         }
 
         const previewLocker = /^\/api\/admin\/catalog-preview\/(account|locker|seasons)\/(\d{1,12})$/.exec(url);
@@ -3380,6 +3441,7 @@ const server =
           if (!u) return;
           if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
+          if (section !== "account" && unverifiedAccountIds.has(productId)) return send(res, 200, { hidden: true });
           try {
             const response = await fetch(ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + productId, {
               headers: { Accept: "application/json" },
@@ -3391,7 +3453,13 @@ const server =
             }
             if (!response.ok) throw new Error("HTTP " + response.status);
             const data = await response.json();
-            if (section === "account") return send(res, 200, { rows: roboGamesAccountRows(data) });
+            if (section === "account") {
+              const flag = data?.email_verified ?? data?.is_email_verified ?? data?.emailVerified ?? data?.email_confirmed;
+              const emailVerified = emailVerificationFlag(flag);
+              rememberRoboGamesEmailStatus([{ id: productId, emailVerified }]);
+              if (unverifiedAccountIds.has(productId)) return send(res, 200, { hidden: true });
+              return send(res, 200, { rows: roboGamesAccountRows(data), emailVerified });
+            }
             if (section === "seasons") return send(res, 200, { current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
             if (!Array.isArray(data?.skins?.content)) throw new Error("Неизвестный формат шкафчика.");
             return send(res, 200, { sections: roboGamesLockerSections(data) });
@@ -3430,11 +3498,12 @@ const server =
               : await supplierPreviewData(Math.max(1, Math.min(999999, Number(mode.get("page")) || 1)));
             const prices = currentCatalogPrices();
             const includeLinks = data.roboGames && (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION));
-            const { items, sourceRevision, fileVersion, ...metadata } = data;
+            const { items: allItems, sourceRevision, fileVersion, ...metadata } = data;
+            const items = allItems.filter(item => visibleCatalogAccount(item, data.roboGames ? unverifiedAccountIds : undefined));
             // A revision of a single page cannot validate the other pages loaded by the browser.
             if (!(metadata.pages > 1)) {
               metadata.revision = catalogDigest([
-                sourceRevision || catalogDigest(items), prices, Boolean(includeLinks), Boolean(metadata.example),
+                "email-filter", sourceRevision || catalogDigest(items), prices, Boolean(includeLinks), Boolean(metadata.example),
                 Boolean(metadata.complete), Boolean(metadata.roboGames), Boolean(metadata.preparing), Boolean(metadata.stale)
               ]);
               if (mode.get("format") === "json" && mode.get("revision") === metadata.revision) {
