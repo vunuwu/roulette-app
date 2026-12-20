@@ -314,9 +314,11 @@ body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSyst
 #copyCategoryLink:hover{background:rgba(220,255,245,.08)}
 #categoryLinkValue{flex:1 0 100%;margin:0}
 #catalogPreview{overscroll-behavior:contain}
-.catalog-preview-inner{max-width:960px;margin:auto;display:flex;flex-direction:column;gap:12px;min-height:100%}
-.catalog-preview-frame{display:block;width:100%;height:76vh;min-height:400px;border:1px solid var(--glass-edge);border-radius:18px}
+html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
+.catalog-preview-inner{max-width:1200px;margin:auto;display:flex;flex-direction:column;gap:12px;min-height:100%}
+.catalog-preview-frame{display:block;width:100%;height:80vh;height:80dvh;min-height:400px;border:1px solid var(--glass-edge);border-radius:18px}
 .catalog-preview-frame[hidden]{display:none}
+.catalog-preview-frame.product-open{position:fixed;inset:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px)) max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)) max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px)) max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px));width:calc(100% - max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px)) - max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px)));height:calc(100% - max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px)) - max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px)));min-height:0;z-index:1;border:0;border-radius:0;background:#07151f}
 .catalog-preview-tools{padding:12px 16px}
 #catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
 </style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
@@ -551,7 +553,13 @@ let previewRefreshTimer=null, previewRequest=null, previewProductOpen=false, pre
 let previewFeedRequest=null;
 let previewLoadedMode=null;
 let previewRevision=null;
-let previewFilters={values:{},expanded:false};
+let previewFilters={values:{'days-min':'55'},expanded:false};
+function setPreviewProductOpen(open){
+  previewProductOpen=open;
+  $('catalogPreviewFrame').classList.toggle('product-open',open);
+  $('catalogPreview').classList.toggle('product-open',open);
+  document.documentElement.classList.toggle('catalog-product-open',open);
+}
 function showAdmin(view){
   adminView=view;
   $('adminOverlay').hidden=false;
@@ -572,7 +580,7 @@ async function loadCatalogPreview(automatic=false){
   if(!canUseCatalogPreview())return;
   const replaceOpenProduct=!automatic&&previewProductOpen;
   if(!automatic){
-    previewProductOpen=false;
+    setPreviewProductOpen(false);
     previewDetailRequest?.abort();
     previewFeedRequest?.abort();
     previewFeedRequest=null;
@@ -627,7 +635,7 @@ async function loadCatalogPreview(automatic=false){
     frame.removeAttribute('srcdoc');
     status.textContent=error.message;
     if(accessDenied){
-      previewProductOpen=false;
+      setPreviewProductOpen(false);
       previewDetailRequest?.abort();
       previewFeedRequest?.abort();
       $('catalogPreviewLaunch').hidden=true;
@@ -714,7 +722,7 @@ window.addEventListener('message',async event=>{
     return;
   }
   if(message?.type==='catalog-product-state'){
-    previewProductOpen=message.open===true;
+    setPreviewProductOpen(message.open===true);
     if(!previewProductOpen)previewDetailRequest?.abort();
     return;
   }
@@ -775,7 +783,7 @@ $('catalogPreviewClose').onclick=()=>{
   previewDetailRequest?.abort();
   previewFeedRequest?.abort();
   previewFeedRequest=null;
-  previewProductOpen=false;
+  setPreviewProductOpen(false);
   $('catalogPreviewFrame').removeAttribute('srcdoc');
   previewLoadedMode=null;
   $('catalogPreviewFrame').hidden=true;
