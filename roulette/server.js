@@ -699,11 +699,17 @@ function roboGamesLockerSections(data) {
   for (const [key, title] of Object.entries(categories)) {
     const category = data?.[key];
     if (!Array.isArray(category?.content) || !category.content.length) continue;
-    const items = category.content.filter(item => typeof item?.id === "string").map(item => ({
-      name: [item.name?.ru, item.name?.en, item.id].find(name => typeof name === "string" && name.trim()),
-      image: typeof item.url === "string" && /^https:\/\/cdn\.robogames\.sale\/fortnite_skins\/[\w-]+\/[\w.-]+\.(?:png|webp|jpg)$/i.test(item.url)
-        ? item.url : ""
-    }));
+    const items = category.content.filter(item => typeof item?.id === "string").map(item => {
+      const searchNames = [...new Set([item.name?.ru, item.name?.en, item.id]
+        .filter(name => typeof name === "string" && name.trim()).map(name => name.trim()))];
+      return {
+        id: item.id,
+        name: searchNames[0] || item.id,
+        searchNames,
+        image: typeof item.url === "string" && /^https:\/\/cdn\.robogames\.sale\/fortnite_skins\/[\w-]+\/[\w.-]+\.(?:png|webp|jpg)$/i.test(item.url)
+          ? item.url : ""
+      };
+    });
     if (items.length) sections.push({ title, items });
   }
   return sections;
