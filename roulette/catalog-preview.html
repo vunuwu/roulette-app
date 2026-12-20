@@ -285,6 +285,7 @@
         <h3></h3>
         <p class="skin-count"></p>
         <div class="age"></div>
+        <div class="age email-status"></div>
         <span class="account-warning" hidden>Не рекомендую</span>
         <span class="price"></span>
         <button type="button" class="card-open"><span>Смотреть аккаунт</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button>
@@ -299,8 +300,45 @@
     const dayMs = 86400000;
     const today = new Date();
     const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-    const normalizeSearch = value => value.toLocaleLowerCase("ru-RU").replace(/ё/g, "е");
-    const itemSearchText = item => normalizeSearch([item.name, ...(item.searchNames || [])].filter(Boolean).join(" "));
+    function searchForms(value) {
+      const text = value.normalize("NFKC").replace(/(\p{Ll})(\p{Lu})/gu, "$1-$2")
+        .toLocaleLowerCase("ru-RU").replace(/ё/g, "е").replace(/['’ʼ]/g, "");
+      const words = s => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      return [...new Set([words(text), words(text.replace(/[\p{Pd}\u00ad]/gu, ""))])].filter(Boolean);
+    }
+
+    function searchQuery(value) {
+      const forms = searchForms(value);
+      return { id: value.trim().toLowerCase(), forms,
+        words: forms.map(form => form.split(" ").sort((a, b) => b.length - a.length)) };
+    }
+
+    const indexedNames = new WeakMap();
+    function matchesName(item, query, accountTitle = false) {
+      // Technical IDs are useful on their own, but their internal words are not skin names.
+      const id = accountTitle ? null : item.id;
+      if (id && query.id === id.toLowerCase()) return true;
+      let names = indexedNames.get(item);
+      if (!names) {
+        const aliases = new Set([item.name || (accountTitle ? "Аккаунт Fortnite" : ""), ...(item.searchNames || [])]);
+        names = [...aliases].filter(name => typeof name === "string" && name !== id)
+          .flatMap(searchForms).map(name => ({ phrase: " " + name, words: name.split(" ") }));
+        indexedNames.set(item, names);
+      }
+      if (query.forms.some(form => names.some(name => name.phrase.includes(" " + form)))) return true;
+      if (accountTitle) return false;
+      // A multi-word abbreviation can match in either order, within one localized name.
+      return query.words.some(parts => parts.length > 1 && names.some(name => {
+        if (parts.length > name.words.length) return false;
+        const remaining = [...name.words];
+        return parts.every(part => {
+          const index = remaining.findIndex(word => word.startsWith(part));
+          if (index < 0) return false;
+          remaining.splice(index, 1);
+          return true;
+        });
+      }));
+    }
 
     // Illustrative inventory for the local, non-transactional preview.
     const examples = [
@@ -319,6 +357,19 @@
 
     function needsAgeWarning(item) {
       return Number.isFinite(item.days) && item.days < 39;
+    }
+
+    const detailEmailStatus = new WeakMap();
+    function emailLabel(item) {
+      const verified = detailEmailStatus.get(item) ?? item.emailVerified;
+      if (verified === true) return "Почта подтверждена";
+      if (verified === false) return "Почта не подтверждена";
+      return "Статус почты неизвестен";
+    }
+
+    function productInfo(item) {
+      return "Скины · " + item.skins + " · " +
+        (Number.isFinite(item.days) ? "Отлёжка " + item.days + " дн." : "Отлёжка неизвестна") + " · " + emailLabel(item);
     }
 
     const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -363,38 +414,43 @@
     const feedStatus = document.querySelector("#feed-status");
     const moreButton = document.querySelector("#feed-more");
 
-    let cosmeticCatalog;
+    const cosmeticsById = new Map();
+    const missingLanguages = new Set(["ru", "en"]);
+    let cosmeticCatalog, cosmeticRetryDelay = 5000;
+    let cosmeticNamesStatus = "";
     function loadCosmetics() {
       if (!cosmeticCatalog) {
-        cosmeticCatalog = Promise.allSettled(["ru", "en"].map(async language => {
+        if (!cosmeticsById.size) cosmeticNamesStatus = "Загружаем названия скинов…";
+        cosmeticCatalog = Promise.allSettled([...missingLanguages].map(async language => {
           const response = await fetch("https://fortnite-api.com/v2/cosmetics/br?language=" + language, {
             signal: AbortSignal.timeout(15000)
           });
           if (!response.ok) throw Error("Не удалось загрузить названия предметов.");
           const data = await response.json();
-          if (!Array.isArray(data.data)) throw Error("Некорректный каталог предметов.");
-          return data.data;
-        }))
-          .then(results => {
-            if (results.every(result => result.status === "rejected")) throw Error("Не удалось загрузить каталог предметов.");
-            const catalog = new Map();
-            for (const result of results) {
-              if (result.status !== "fulfilled") continue;
-              for (const item of result.value) {
-                if (typeof item?.id !== "string") continue;
-                const key = item.id.toLowerCase();
-                const previous = catalog.get(key);
-                const searchNames = [...new Set([...(previous?.searchNames || []), item.name, item.id]
-                  .filter(name => typeof name === "string" && name.trim()))];
-                catalog.set(key, { ...(previous || item), searchNames });
-              }
-            }
-            return catalog;
-          })
-          .catch(error => {
-            cosmeticCatalog = null;
-            throw error;
-          });
+          if (!Array.isArray(data.data) || !data.data.some(item => typeof item?.id === "string" && item.name))
+            throw Error("Некорректный каталог предметов.");
+          for (const item of data.data) {
+            if (typeof item?.id !== "string" || typeof item.name !== "string") continue;
+            const key = item.id.toLowerCase(), previous = cosmeticsById.get(key);
+            const searchNames = [...new Set([...(previous?.searchNames || []), item.name, item.id])];
+            cosmeticsById.set(key, { ...(language === "ru" ? item : previous || item), searchNames });
+          }
+          missingLanguages.delete(language);
+          cosmeticNamesStatus = missingLanguages.size ? "Загружаем названия на втором языке…" : "";
+          if ((!liveData?.roboGames || parent === window) && sectionResults.delete("locker") && dialog.open &&
+              productTabs.some(tab => tab.dataset.section === "locker" && tab.getAttribute("aria-pressed") === "true")) {
+            void showProductSection("locker");
+          }
+          if (controls.search.value.trim()) render();
+        })).then(() => {
+          if (missingLanguages.size) {
+            cosmeticNamesStatus = cosmeticsById.size ? "Пока доступны названия на одном языке." : "Повторяем загрузку названий скинов.";
+            setTimeout(() => { cosmeticCatalog = null; loadCosmetics(); }, cosmeticRetryDelay);
+            cosmeticRetryDelay = Math.min(cosmeticRetryDelay * 2, 60000);
+            if (controls.search.value.trim()) render();
+          }
+          return cosmeticsById;
+        });
       }
       return cosmeticCatalog;
     }
@@ -455,6 +511,7 @@
     document.querySelector("#product-close").onclick = () => dialog.close();
     let lockerRequestId = 0;
     let selectedProduct;
+    const openedLockerSkins = new WeakMap();
     let sectionResults = new Map();
     let lockerData = [];
     let lockerPartial = false;
@@ -463,20 +520,17 @@
     let lockerLimit = lockerPageSize;
 
     function updateLocker() {
-      const terms = normalizeSearch(lockerSearch.value.trim()).split(/\s+/).filter(Boolean);
+      const query = searchQuery(lockerSearch.value);
       const sections = lockerData.map((section, index) => ({
         title: section.title,
         items: lockerCategory === "all" || lockerCategory === index
-          ? section.items.filter(item => {
-            const text = itemSearchText(item);
-            return terms.every(term => text.includes(term));
-          }) : []
+          ? section.items.filter(item => !query.id || matchesName(item, query)) : []
       }));
       const count = sections.reduce((sum, section) => sum + section.items.length, 0);
       lockerCount.textContent = "Показано " + Math.min(count, lockerLimit) + " из " + count +
-        (terms.length ? " найденных предметов" : " предметов") +
+        (query.id ? " найденных предметов" : " предметов") +
         (lockerPartial ? " · показана часть шкафчика" : "");
-      lockerStatus.textContent = count ? "" : terms.length
+      lockerStatus.textContent = count ? "" : query.id
         ? "Ничего не найдено. Попробуйте другое название или категорию."
         : "В шкафчике нет предметов для отображения.";
       lockerSections.replaceChildren();
@@ -604,8 +658,7 @@
       const title = document.querySelector("#product-title");
       title.textContent = item.name || "Аккаунт Fortnite";
       title.title = title.textContent;
-      document.querySelector("#product-info").textContent = "Скины · " + item.skins + " · " +
-        (item.days === null ? "Отлёжка неизвестна" : "Отлёжка " + item.days + " дн.");
+      document.querySelector("#product-info").textContent = productInfo(item);
       document.querySelector("#product-price").textContent = rubles.format(item.price);
       document.querySelector("#product-warning").hidden = !needsAgeWarning(item);
       document.querySelector("#product-links").hidden = !liveData;
@@ -659,6 +712,7 @@
         const title = categories[cosmetic?.type?.value] || "Прочие предметы";
         if (!groups.has(title)) groups.set(title, []);
         groups.get(title).push({
+          id,
           name: cosmetic?.name || id,
           searchNames: cosmetic?.searchNames || [id],
           image: cosmetic?.images?.smallIcon || cosmetic?.images?.icon
@@ -677,12 +731,30 @@
       lockerRequestId++;
       document.documentElement.style.overflow = "";
       if (parent !== window) parent.postMessage({ type: "catalog-product-state", open: false }, "*");
+      if (controls.search.value.trim()) render();
     });
     window.addEventListener("message", event => {
       const message = event.data;
       if (event.source !== parent || message?.type !== "catalog-detail-result" ||
           message.requestId !== lockerRequestId || !dialog.open) return;
       const result = message.result || {};
+      if (result.hidden || (message.section === "account" && result.emailVerified === false)) {
+        items = items.filter(item => item.id !== selectedProduct.id);
+        knownIds.delete(selectedProduct.id);
+        dialog.close();
+        render();
+        updateCatalogNotice();
+        return;
+      }
+      if (message.section === "account" && typeof result.emailVerified === "boolean") {
+        detailEmailStatus.set(selectedProduct, result.emailVerified);
+        document.querySelector("#product-info").textContent = productInfo(selectedProduct);
+        const label = cardNodes.get(selectedProduct)?.querySelector(".email-status");
+        if (label) label.textContent = emailLabel(selectedProduct);
+      }
+      if (message.section === "locker" && Array.isArray(result.sections) && !result.partial) {
+        openedLockerSkins.set(selectedProduct, result.sections.find(section => section.title === "Скины")?.items || []);
+      }
       if (!result.error) sectionResults.set(message.section, result);
       renderProductSection(message.section, result);
     });
@@ -706,28 +778,17 @@
       "price-desc": (a, b) => b.price - a.price,
       skins: (a, b) => b.skins - a.skins,
       "skins-asc": (a, b) => a.skins - b.skins,
-      days: (a, b) => b.days - a.days
+      days: (a, b) => (b.days ?? -Infinity) - (a.days ?? -Infinity)
     };
     const groupBands = {
       skins: [[20, "До 20 скинов"], [50, "20–49 скинов"], [100, "50–99 скинов"], [Infinity, "100+ скинов"]],
       price: [[500, "До 500 ₽"], [1500, "500–1 499,99 ₽"], [5000, "1 500–4 999,99 ₽"], [Infinity, "От 5 000 ₽"]],
-      days: [[90, "До 90 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"]]
+      days: [[90, "До 90 дней"], [180, "90–179 дней"], [365, "180–364 дня"], [Infinity, "От года"], [null, "Отлёжка неизвестна"]]
     };
-    const namesByItem = new WeakMap();
-    function indexCatalogNames(accounts) {
-      if (!accounts.some(item => item.lockerItemIds?.length)) return;
-      loadCosmetics().then(catalog => {
-        for (const item of accounts) {
-          const names = item.lockerItemIds?.map(id => {
-            const cosmetic = catalog.get(id.toLowerCase());
-            return cosmetic ? itemSearchText(cosmetic) : id;
-          }).join(" ") || "";
-          namesByItem.set(item, names);
-        }
-        if (controls.search.value.trim()) render();
-      }).catch(() => {});
+    function loadCatalogNames(accounts) {
+      if (!cosmeticCatalog && accounts.some(item => item.lockerItemIds?.length)) loadCosmetics();
     }
-    indexCatalogNames(items);
+    loadCatalogNames(items);
 
     function selectAccounts() {
       const bounds = [];
@@ -741,15 +802,29 @@
         }
         bounds.push([key, min, max]);
       }
-      const terms = normalizeSearch(controls.search.value.trim()).split(/\s+/).filter(Boolean);
+      const query = searchQuery(controls.search.value);
+      const skinMatches = new Map();
+      function matchesSkin(id) {
+        const key = id.toLowerCase();
+        if (!skinMatches.has(key)) {
+          const cosmetic = cosmeticsById?.get(key);
+          const match = cosmetic ? cosmetic.type?.value === "outfit" && matchesName(cosmetic, query)
+            : /^(character_|cid_)/i.test(key) && query.id === key;
+          skinMatches.set(key, match);
+        }
+        return skinMatches.get(key);
+      }
       const selected = items.filter(item => {
-        const name = normalizeSearch((item.name || "Аккаунт Fortnite") + " " + (namesByItem?.get(item) || ""));
-        return terms.every(term => name.includes(term)) && bounds.every(([key, min, max]) =>
-          (min === -Infinity && max === Infinity) || (Number.isFinite(item[key]) && item[key] >= min && item[key] <= max));
+        const fullSkins = openedLockerSkins.get(item);
+        return (!query.id || matchesName(item, query, true) || (fullSkins
+          ? fullSkins.some(skin => matchesName(skin, query))
+          : item.lockerItemIds?.some(matchesSkin))) && bounds.every(([key, min, max]) =>
+          (key === "days" && item.days == null) || (min === -Infinity && max === Infinity) ||
+          (Number.isFinite(item[key]) && item[key] >= min && item[key] <= max));
       });
       const compare = sorts[controls.sort.value];
       if (compare) selected.sort(compare);
-      return { selected };
+      return { selected, searching: Boolean(query.id) };
     }
 
     function catalogCard(item) {
@@ -758,7 +833,8 @@
         card.querySelector(".cover strong").textContent = item.skins;
         card.querySelector("h3").textContent = item.name || "Аккаунт Fortnite";
         card.querySelector(".skin-count").textContent = "Скины · " + item.skins;
-        card.querySelector(".age").textContent = item.days === null ? "Отлёжка неизвестна" : "Отлёжка: " + item.days + " дн.";
+        card.querySelector(".age").textContent = Number.isFinite(item.days) ? "Отлёжка: " + item.days + " дн." : "Отлёжка неизвестна";
+        card.querySelector(".email-status").textContent = emailLabel(item);
         card.querySelector(".account-warning").hidden = !needsAgeWarning(item);
         card.querySelector(".price").textContent = rubles.format(item.price);
         const open = card.querySelector(".card-open");
@@ -820,13 +896,15 @@
       const maximumDays = controls["days-max"].value;
       const daysRange = [minimumDays ? "от " + minimumDays : "", maximumDays ? "до " + maximumDays : ""].filter(Boolean).join(" ");
       document.querySelector("#days-notice").textContent = daysRange
-        ? "Отлёжка " + daysRange + " дней · аккаунты без даты активности скрыты" : "Любая отлёжка";
-      const { selected = [], error } = selectAccounts();
+        ? "Отлёжка " + daysRange + " дней или неизвестна" : "Любая отлёжка";
+      const { selected = [], error, searching } = selectAccounts();
       filteredCount = selected.length;
       const shown = selected.slice(0, visibleLimit);
       document.querySelector("#count").textContent = error ? "" : "Найдено: " + selected.length + " из " + items.length +
         (loadedPage && loadedPage < pageCount ? " загруженных аккаунтов" : " аккаунтов") +
-        (shown.length < selected.length ? " · показано " + shown.length : "");
+        (shown.length < selected.length ? " · показано " + shown.length : "") +
+        (searching && cosmeticNamesStatus ? " · " + cosmeticNamesStatus : "") +
+        (searching && items.some(item => item.partialLocker && !openedLockerSkins.has(item)) ? " · Для части аккаунтов доступны только скины из превью." : "");
       filterError.textContent = error || "";
       products.replaceChildren();
       moreButton.hidden = Boolean(error) || (shown.length >= selected.length && loadedPage >= pageCount);
@@ -847,15 +925,16 @@
         empty.className = "empty";
         empty.textContent = loadedPage < pageCount
           ? "Среди загруженных аккаунтов пока нет подходящих. Можно подгрузить ещё товары."
-          : "По выбранным условиям аккаунтов нет.";
+          : searching ? "С учётом фильтров среди доступных названий совпадений нет." : "По выбранным условиям аккаунтов нет.";
         products.append(empty);
         return;
       }
       const group = controls.group.value;
       const bands = groupBands[group];
-      let min = 0;
+      let min = -Infinity;
       for (const [max, label] of bands || [[Infinity, ""]]) {
-        const members = bands ? shown.filter(item => item[group] >= min && item[group] < max) : shown;
+        const members = bands ? shown.filter(item => max === null ? item[group] == null :
+          Number.isFinite(item[group]) && item[group] >= min && item[group] < max) : shown;
         min = max;
         if (!members.length) continue;
         const section = document.createElement("section");
@@ -877,23 +956,42 @@
     }
 
     const knownIds = new Set(items.map(item => item.id).filter(Boolean));
-    function appendCatalogPages(pages) {
-      const added = [];
-      for (const data of pages) {
-        for (const item of data.items) {
-          if (item.id && knownIds.has(item.id)) continue;
+    function reconcileAccount(old, item) {
+      if (!old) return item;
+      if (JSON.stringify(old) === JSON.stringify(item)) return old;
+      if (openedLockerSkins.has(old) && old.skins === item.skins &&
+          JSON.stringify(old.lockerItemIds) === JSON.stringify(item.lockerItemIds)) {
+        openedLockerSkins.set(item, openedLockerSkins.get(old));
+      }
+      return item;
+    }
+    function replaceCatalogPages(pages) {
+      const batches = new Map(pages.map(data => [data.page, data.items]));
+      const loaded = new Set(batches.keys());
+      const refreshedIds = new Set(pages.flatMap(data => data.items.map(item => item.id)));
+      const previous = new Map(items.map(item => [item.id, item]));
+      pageCount = Math.max(...pages.map(data => data.pages));
+      for (const item of items) {
+        const page = itemPages.get(item);
+        if (!page || loaded.has(page) || page > pageCount || refreshedIds.has(item.id)) continue;
+        if (!batches.has(page)) batches.set(page, []);
+        batches.get(page).push(item);
+      }
+      const next = [];
+      knownIds.clear();
+      for (const page of [...batches.keys()].sort((a, b) => a - b)) {
+        for (const item of batches.get(page)) {
+          if (knownIds.has(item.id)) continue;
+          const retained = reconcileAccount(previous.get(item.id), item);
           if (item.id) knownIds.add(item.id);
-          itemPages.set(item, data.page || 1);
-          added.push(item);
+          itemPages.set(retained, page);
+          next.push(retained);
         }
       }
-      items.push(...added);
-      const loaded = new Set(pages.map(data => data.page));
+      items = next;
       loadedPage = 1;
       while (loaded.has(loadedPage + 1)) loadedPage++;
-      pageCount = Math.max(...pages.map(data => data.pages));
-      indexCatalogNames(added);
-      render();
+      loadCatalogNames(items);
       updateCatalogNotice();
     }
     if (automaticPageLoading) {
@@ -905,7 +1003,14 @@
       if (event.source !== parent || event.data?.type !== "catalog-refresh" || dialog.open || loadingMore) return;
       const data = event.data.data;
       if (!Array.isArray(data?.items)) return;
-      if (items.length && !data.items.length && !data.complete) return;
+      if (data.roboGames && data.pages > 1 && data.pages <= 5000 && parent !== window) {
+        // Keep all searchable pages visible until the background scan has results.
+        liveData = data;
+        loadingMore = true;
+        parent.postMessage({ type: "catalog-all-pages-request", pages: data.pages }, "*");
+        return;
+      }
+      if (items.length && !data.items.length && data.preparing) return;
       const changed = JSON.stringify(items) !== JSON.stringify(data.items);
       const nextPage = Number.isInteger(data.page) ? data.page : 1;
       const nextPageCount = Number.isInteger(data.pages) ? data.pages : nextPage;
@@ -916,7 +1021,7 @@
         const previousItems = new Map(items.filter(item => item.id).map(item => [item.id, item]));
         items = data.items.map(item => {
           const previous = previousItems.get(item.id);
-          const retained = previous && JSON.stringify(previous) === JSON.stringify(item) ? previous : item;
+          const retained = reconcileAccount(previous, item);
           itemPages.set(retained, data.page || 1);
           return retained;
         });
@@ -931,7 +1036,7 @@
         render();
         window.scrollTo(0, position);
       }
-      if (changed) indexCatalogNames(items);
+      if (changed) loadCatalogNames(items);
       updateCatalogNotice();
       parent.postMessage({ type: "catalog-refresh-applied", revision: liveData.revision }, "*");
       if (automaticPageLoading) loadMore();
@@ -974,7 +1079,7 @@
           render();
           return;
         }
-        appendCatalogPages(pages);
+        replaceCatalogPages(pages);
         automaticPageLoading = false;
         feedStatus.textContent = failedPages ? "Не удалось загрузить часть каталога. Нажмите «Показать ещё», чтобы повторить загрузку." : "";
         render();
@@ -1007,7 +1112,7 @@
       pageCount = data.pages;
       if (!automaticPageLoading) visibleLimit += 60;
       feedStatus.textContent = "";
-      indexCatalogNames(added);
+      loadCatalogNames(added);
       render();
       updateCatalogNotice();
       if (automaticPageLoading) loadMore();
