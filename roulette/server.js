@@ -27,6 +27,7 @@ const crypto = require("crypto");
 const { Readable } = require("stream");
 const { pipeline } = require("stream/promises");
 const { createSkinQuiz } = require("./skin-quiz");
+const { createRoboGamesCache } = require("./robogames-cache");
 const {
   DEFAULT_MULTIPLIER, supplierPriceKopecks, applyCatalogPrice,
   updateCatalogPrices, catalogPriceGroups, readCatalogSnapshotItems
@@ -76,31 +77,46 @@ const ROBOGAMES_PRODUCT_ENDPOINTS = {
   locker: "get_fortnite_cosmetics",
   seasons: "get_fortnite_seasons"
 };
+const DETAIL_TTL = 6 * 60 * 60 * 1000;
+const ICON_TTL = 30 * 24 * 60 * 60 * 1000;
+const productCacheRemote = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY ? {
+  async read(kind, id) {
+    const url = new URL("/rest/v1/robogames_product_cache", SUPABASE_URL);
+    url.search = new URLSearchParams({ select: "payload,updated_at,gone", kind: "eq." + kind, item_key: "eq." + id });
+    const [row] = await (await supabaseCatalogRequest(url)).json();
+    return row;
+  },
+  async save(kind, id, record) {
+    await supabaseCatalogRequest(new URL("/rest/v1/rpc/save_robogames_product_cache", SUPABASE_URL), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ p_kind: kind, p_item_key: id, p_updated_at: record.updated_at, p_payload: record.payload, p_gone: record.gone === true })
+    });
+  }
+} : null;
+const productCache = createRoboGamesCache({ directory: path.join(DATA_DIR, "robogames-details"), remote: productCacheRemote });
 const publicCatalogPages = new Map();
 const publicCatalogRequests = new Map();
-const unverifiedEmailFile = path.join(DATA_DIR, "robogames-unverified-emails.json");
-let unverifiedAccountIds = new Set(loadJsonWithBackup(unverifiedEmailFile, Array.isArray)?.value || []);
-let emailVisibilityRevision = catalogDigest([...unverifiedAccountIds]);
+const emailStatusFile = path.join(DATA_DIR, "robogames-email-status.json");
+const emailStatuses = loadJsonWithBackup(emailStatusFile, value => value && typeof value === "object" && !Array.isArray(value))?.value ??
+  Object.fromEntries((loadJsonWithBackup(path.join(DATA_DIR, "robogames-unverified-emails.json"), Array.isArray)?.value || [])
+    .map(id => [id, false]));
+let emailStatusRevision = crypto.randomUUID();
+let emailSaveTimer;
+const pendingEmailChecks = new Map();
+const nextEmailCheck = new Map();
+let emailWorkerRunning = false;
 
-function rememberRoboGamesEmailStatus(accounts) {
-  let next;
-  for (const { id, emailVerified } of accounts) {
-    if (typeof emailVerified !== "boolean" || !id) continue;
-    if ((next || unverifiedAccountIds).has(id) === !emailVerified) continue;
-    next ||= new Set(unverifiedAccountIds);
-    if (emailVerified) next.delete(id);
-    else next.add(id);
-  }
-  if (!next) return;
-  unverifiedAccountIds = next;
-  const ids = [...next];
-  emailVisibilityRevision = catalogDigest(ids);
-  try { writeAtomic(unverifiedEmailFile, JSON.stringify(ids)); }
-  catch (error) { console.warn("Не удалось сохранить статусы почты RoboGames:", error.message); }
-}
-
-function visibleCatalogAccount(item, unverifiedIds) {
-  return item.emailVerified !== false && !unverifiedIds?.has(item.id);
+function rememberEmailStatus(id, value) {
+  if (typeof value !== "boolean") return;
+  nextEmailCheck.set(id, Date.now() + 60 * 60 * 1000);
+  if (emailStatuses[id] === value) return;
+  emailStatuses[id] = value;
+  emailStatusRevision = crypto.randomUUID();
+  if (!emailSaveTimer) emailSaveTimer = setTimeout(() => {
+    emailSaveTimer = null;
+    try { writeAtomic(emailStatusFile, JSON.stringify(emailStatuses)); }
+    catch (error) { console.warn("Не удалось сохранить статусы почты RoboGames:", error.message); }
+  }, 1500);
 }
 
 let roboGamesIndexTask;
@@ -129,7 +145,7 @@ function supplierConnectionError(error) {
   return error.message + (codes.size ? " (" + [...codes].join(", ") + ")" : "");
 }
 
-async function readSupplierPage(url, page) {
+async function readSupplierPage(url, page, options) {
   const previous = roboGamesRequestQueue;
   let release;
   roboGamesRequestQueue = new Promise(resolve => { release = resolve; });
@@ -138,21 +154,21 @@ async function readSupplierPage(url, page) {
     if (Date.now() < roboGamesRetryAt) {
       throw new Error("RoboGames вернул HTTP " + roboGamesUnavailableStatus + ". Повторная проверка после паузы.");
     }
-    return await requestSupplierPage(url, page);
+    return await requestSupplierPage(url, page, options);
   } finally {
     release();
   }
 }
 
-async function requestSupplierPage(url, page) {
-  for (let attempt = 1; attempt <= 3; attempt++) {
+async function requestSupplierPage(url, page, { accept = "text/html", attempts = 3, timeout = 30000 } = {}) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const response = await fetch(url, {
-        headers: { Accept: "text/html", "Accept-Language": "ru" },
+        headers: { Accept: accept, "Accept-Language": "ru" },
         redirect: "error",
-        signal: AbortSignal.timeout(30000)
+        signal: AbortSignal.timeout(timeout)
       });
-      if ([502, 504].includes(response.status) && attempt < 3) {
+      if ([502, 504].includes(response.status) && attempt < attempts) {
         await response.body?.cancel();
       } else {
         if ([429, 503].includes(response.status)) {
@@ -165,7 +181,7 @@ async function requestSupplierPage(url, page) {
         return { status: response.status, ok: response.ok, html: await response.text() };
       }
     } catch (error) {
-      if (attempt === 3) throw new Error("RoboGames, страница " + page + ": " + supplierConnectionError(error));
+      if (attempt === attempts) throw new Error("RoboGames, страница " + page + ": " + supplierConnectionError(error));
     }
     await new Promise(resolve => setTimeout(resolve, attempt * 2000));
   }
@@ -381,17 +397,15 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
   const fileId = snapshot.fileId || snapshot.syncId;
   const prices = currentCatalogPrices();
   const priceRevision = catalogDigest(prices);
-  const hiddenIds = unverifiedAccountIds;
-  const visibilityRevision = emailVisibilityRevision;
-  const revision = (snapshot.contentRevision || fileId) + ":email:" + visibilityRevision + (snapshot.partial ? ":partial" : ":complete") +
+  const revision = (snapshot.contentRevision || fileId) + ":status:" + emailStatusRevision + (snapshot.partial ? ":partial" : ":complete") +
     (roboGamesRefreshFailed ? ":stale" : "") + (includeLinks ? ":staff:" : ":public:") + priceRevision;
   const metadata = {
     revision, complete: !snapshot.partial, partial: Boolean(snapshot.partial), roboGames: true,
-    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt,
+    stale: roboGamesRefreshFailed, updatedAt: snapshot.updatedAt, totalItems: snapshot.itemCount,
     page: 1, pages: 1, ...(includeLinks ? { supplierLinks: true } : {})
   };
-  if (mode.get("format") === "json" && mode.get("revision") === revision && snapshot.countRevision === visibilityRevision) {
-    send(res, 200, { ...metadata, totalItems: snapshot.visibleCount, unchanged: true });
+  if (mode.get("format") === "json" && mode.get("revision") === revision) {
+    send(res, 200, { ...metadata, unchanged: true });
     return true;
   }
   const file = await fs.promises.open(supplierSnapshotFile(fileId, includeLinks), "r");
@@ -416,19 +430,15 @@ async function sendPreparedSupplierCatalog(res, user, mode) {
       if (before) yield before;
       yield '{"items":[';
       let first = true, buffer = "";
-      let visibleCount = 0;
       const stream = file.createReadStream({ encoding: "utf8", autoClose: false });
       for await (const item of readCatalogSnapshotItems(stream)) {
-        if (!visibleCatalogAccount(item, hiddenIds)) continue;
-        visibleCount++;
+        item.emailVerified = emailStatuses[item.id] ?? item.emailVerified ?? null;
         buffer += (first ? "" : ",") + JSON.stringify(applyCatalogPrice(item, prices)).replace(/</g, "\\u003c");
         first = false;
         if (buffer.length >= 65536) { yield buffer; buffer = ""; }
       }
       if (buffer) yield buffer;
-      snapshot.countRevision = visibilityRevision;
-      snapshot.visibleCount = visibleCount;
-      yield '],' + JSON.stringify({ ...metadata, totalItems: visibleCount }).slice(1);
+      yield '],' + JSON.stringify(metadata).slice(1);
       if (after) yield after;
     }
     await pipeline(Readable.from(contents()), res);
@@ -548,8 +558,7 @@ function currentCatalogPrices() {
 
 async function catalogPreviewPriceData(mode) {
   const counts = new Map();
-  const add = (item, hiddenIds) => {
-    if (!visibleCatalogAccount(item, hiddenIds)) return;
+  const add = item => {
     const cost = supplierPriceKopecks(item);
     if (cost !== null) counts.set(cost, (counts.get(cost) || 0) + 1);
   };
@@ -561,11 +570,11 @@ async function catalogPreviewPriceData(mode) {
   } else if (preparedSupplierCatalog && !SUPPLIER_CATALOG_URL && !SUPPLIER_CATALOG_FILE) {
     const snapshot = preparedSupplierCatalog;
     const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
-    for await (const item of readCatalogSnapshotItems(stream)) add(item, unverifiedAccountIds);
+    for await (const item of readCatalogSnapshotItems(stream)) add(item);
     partial = Boolean(snapshot.partial);
   } else {
     const data = await supplierPreviewData(1);
-    data.items.forEach(item => add(item, data.roboGames ? unverifiedAccountIds : undefined));
+    data.items.forEach(add);
     if (data.roboGames && !data.complete) {
       const pages = new Set([data.page || 1]);
       const seen = new Set(data.items.map(supplierItemId));
@@ -574,7 +583,7 @@ async function catalogPreviewPriceData(mode) {
         pages.add(cached.page);
         for (const item of cached.items) {
           const id = supplierItemId(item);
-          if (!seen.has(id)) { add(item, unverifiedAccountIds); seen.add(id); }
+          if (!seen.has(id)) { add(item); seen.add(id); }
         }
       }
       partial = Boolean(data.preparing) || pages.size < data.pages;
@@ -666,8 +675,18 @@ function warmCompleteCatalog() {
 function emailVerificationFlag(value) {
   if (typeof value === "boolean") return value;
   if (typeof value !== "string" && typeof value !== "number") return null;
-  if (/^(?:true|1|verified|confirmed|да)$/i.test(String(value).trim())) return true;
-  if (/^(?:false|0|unverified|unconfirmed|нет)$/i.test(String(value).trim())) return false;
+  if (/^(?:true|1|yes|verified|confirmed|да)$/i.test(String(value).trim())) return true;
+  if (/^(?:false|0|no|unverified|unconfirmed|нет)$/i.test(String(value).trim())) return false;
+  return null;
+}
+
+function accountEmailVerification(data) {
+  for (const account of [data, data?.account, data?.user_stat, data?.data]) {
+    for (const key of ["email_verified", "emailVerified", "is_email_verified", "isEmailVerified", "email_confirmed", "emailConfirmed"]) {
+      const flag = emailVerificationFlag(account?.[key]);
+      if (flag !== null) return flag;
+    }
+  }
   return null;
 }
 
@@ -679,12 +698,54 @@ function cardEmailVerification(card) {
     .replace(/\s+/g, " ").toLowerCase().replace(/ё/g, "е");
   const labels = Array.from(card.matchAll(/\b(?:title|alt|aria-label)=["']([^"']+)["']/gi), match => match[1]);
   for (const value of [text, ...labels.map(s => s.toLowerCase().replace(/ё/g, "е"))]) {
-    const flagLabel = /(?:почта\s+подтверждена|e-?mail\s+(?:verified|confirmed))\s*:\s*([\p{L}\d-]+)/u.exec(value);
+    const flagLabel = /(?:почта\s+(?:подтверждена|верифицирована)|(?:подтверждена|верифицирована)\s+(?:ли\s+)?почта|(?:подтверждение|верификация)\s+почты|подтвержденная\s+почта|e-?mail\s+(?:verified|confirmed|verification))(?:\s*[:?—–-]\s*|\s+)(да|нет|yes|no|true|false|0|1|неизвестно)(?![\p{L}\d])/u.exec(value);
     if (flagLabel) return emailVerificationFlag(flagLabel[1]);
     const status = /(?:почт[аы]|e-?mail)\s*[:—–-]?\s*(не\s*|not\s+|un)?(?:подтвержден[а-я]*|верифицирован[а-я]*|verified|confirmed)|(?:^|[^\p{L}])(не\s*|un)?(?:подтверждена|подтвержденная|верифицирована|верифицированная|verified|confirmed)\s+(?:почта|e-?mail)/u.exec(value);
     if (status) return !(status[1] || status[2]);
   }
   return null;
+}
+
+async function readProductEmailStatus(id, url) {
+  const options = { attempts: 1, timeout: 10000 };
+  const page = await readSupplierPage(url, id, options).catch(() => null);
+  if (page?.ok) {
+    // Recommended products have their own badges and must not supply this product's status.
+    const body = page.html.replace(/<(script|style|template|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+    const main = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(body)?.[1] ?? body;
+    const product = main.replace(/<a\b(?=[^>]*\bhref=["'][^"']*\/fortnite\/account\/unique\/\d+-)[^>]*>[\s\S]*?<\/a>/gi, "");
+    const status = cardEmailVerification(product);
+    if (status !== null) return status;
+  }
+  if (Date.now() < roboGamesRetryAt) return null;
+  const record = await cachedProductSection("account", id);
+  return record.gone ? null : accountEmailVerification(record.payload);
+}
+
+async function checkPendingEmailStatuses() {
+  if (emailWorkerRunning) return;
+  emailWorkerRunning = true;
+  try {
+    while (pendingEmailChecks.size) {
+      const pause = roboGamesRetryAt - Date.now();
+      if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+      const [id, url] = pendingEmailChecks.entries().next().value || [];
+      if (!id) break;
+      pendingEmailChecks.delete(id);
+      if (nextEmailCheck.get(id) > Date.now()) continue;
+      const retryAt = Date.now() + 60000;
+      nextEmailCheck.set(id, retryAt);
+      try {
+        const status = await readProductEmailStatus(id, url);
+        if (nextEmailCheck.get(id) === retryAt) rememberEmailStatus(id, status);
+      } catch (error) {
+        console.warn("Не удалось проверить почту товара RoboGames", id, error.message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  } finally {
+    emailWorkerRunning = false;
+  }
 }
 
 function parseRoboGamesCatalog(html) {
@@ -730,7 +791,17 @@ async function refreshRoboGamesCatalog(page) {
   const actualPage = Number(/data-current-page="(\d+)"/.exec(html)?.[1]);
   if (actualPage !== page) throw new Error("RoboGames вернул страницу " + (actualPage || "без номера") + " вместо " + page + ".");
   const products = parseRoboGamesCatalog(html);
-  rememberRoboGamesEmailStatus(products.values());
+  for (const product of products.values()) {
+    enqueueProductDetails(product.id);
+    if (typeof product.emailVerified === "boolean") {
+      rememberEmailStatus(product.id, product.emailVerified);
+      pendingEmailChecks.delete(product.id);
+    } else {
+      if (!(nextEmailCheck.get(product.id) > Date.now())) pendingEmailChecks.set(product.id, product.supplierUrl);
+      product.emailVerified = emailStatuses[product.id] ?? null;
+    }
+  }
+  void checkPendingEmailStatuses();
   const pageNumbers = [];
   for (const match of html.matchAll(/\bhref=["']([^"']+)["']/gi)) {
     const href = match[1].replace(/&amp;/g, "&");
@@ -831,15 +902,22 @@ function refreshRoboGamesIndex() {
     });
 }
 
+const lockerIconUrl = /^https:\/\/cdn\.robogames\.sale\/fortnite_skins\/[\w-]+\/[\w.-]+\.(?:png|webp|jpe?g)$/i;
+function iconKey(url) {
+  return crypto.createHash("sha256").update(url).digest("hex");
+}
+
 function roboGamesLockerSections(data) {
   const categories = {
     skins: "Скины", backpacks: "Рюкзаки", pickaxes: "Кирки",
-    gliders: "Дельтапланы", emotes: "Эмоции", exclusives: "Эксклюзивы"
+    gliders: "Дельтапланы", emotes: "Эмоции", exclusives: "Эксклюзивы",
+    wraps: "Обёртки", contrails: "Следы", music: "Музыка", sprays: "Спреи", toys: "Игрушки", loading_screens: "Экраны загрузки"
   };
   const sections = [];
-  for (const [key, title] of Object.entries(categories)) {
-    const category = data?.[key];
+  for (const [key, category] of Object.entries(data || {})) {
     if (!Array.isArray(category?.content) || !category.content.length) continue;
+    const title = Object.hasOwn(categories, key) ? categories[key] :
+      (typeof category.name?.ru === "string" ? category.name.ru : key);
     const items = category.content.filter(item => typeof item?.id === "string").map(item => {
       const searchNames = [...new Set([item.name?.ru, item.name?.en, item.id]
         .filter(name => typeof name === "string" && name.trim()).map(name => name.trim()))];
@@ -847,8 +925,8 @@ function roboGamesLockerSections(data) {
         id: item.id,
         name: searchNames[0] || item.id,
         searchNames,
-        image: typeof item.url === "string" && /^https:\/\/cdn\.robogames\.sale\/fortnite_skins\/[\w-]+\/[\w.-]+\.(?:png|webp|jpg)$/i.test(item.url)
-          ? item.url : ""
+        ...(typeof item.url === "string" && lockerIconUrl.test(item.url)
+          ? { image: item.url, cachedImage: "/robogames-icons/" + iconKey(item.url) } : { image: "" })
       };
     });
     if (items.length) sections.push({ title, items });
@@ -891,6 +969,133 @@ function roboGamesCurrentSeason(data) {
     battleRoyaleRank: typeof season.battle_royale === "string" ? season.battle_royale : "",
     zeroBuildRank: typeof season.zero_build === "string" ? season.zero_build : ""
   };
+}
+
+async function downloadProductSection(section, id) {
+  const url = ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + id;
+  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 1, timeout: 10000 });
+  if ([404, 410].includes(response.status)) return null;
+  if (!response.ok) throw Error("RoboGames HTTP " + response.status);
+  const data = JSON.parse(response.html);
+  if (!data || data.error || Array.isArray(data) || typeof data !== "object" ||
+      (section === "locker" && !Array.isArray(data.skins?.content)) ||
+      (section === "seasons" && !Array.isArray(data.past_seasons) && !roboGamesCurrentSeason(data)) ||
+      (section === "account" && !roboGamesAccountRows(data).length && accountEmailVerification(data) === null)) {
+    throw Error("Неизвестный формат раздела " + section);
+  }
+  if (section === "account") rememberEmailStatus(id, accountEmailVerification(data));
+  return data;
+}
+
+// Only IDs/URLs are queued. Full lockers are read and released one at a time.
+function backgroundQueue(processItem, pauseUntil) {
+  const pending = new Map(), due = new Map();
+  let running = false;
+  async function run() {
+    running = true;
+    try {
+      while (pending.size) {
+        const pause = pauseUntil() - Date.now();
+        if (pause > 0) await new Promise(resolve => setTimeout(resolve, pause));
+        const [key, { value, retryDelay }] = pending.entries().next().value;
+        pending.delete(key);
+        due.set(key, Infinity);
+        let next;
+        try { next = await processItem(key, value); }
+        catch (error) {
+          console.warn("Фоновое обновление RoboGames", key, error.message);
+        }
+        if (next) due.set(key, next);
+        else {
+          const retryAt = Date.now() + retryDelay;
+          due.set(key, retryAt);
+          setTimeout(() => {
+            if (due.get(key) !== retryAt) return;
+            due.delete(key);
+            enqueue(key, value, Math.min(1800000, 2 * retryDelay));
+          }, retryDelay).unref?.();
+        }
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+    } finally { running = false; }
+  }
+  function enqueue(key, value, retryDelay = 61000) {
+    if (due.get(key) > Date.now()) return;
+    if (!pending.has(key)) pending.set(key, { value, retryDelay });
+    if (!running) void run();
+  }
+  return enqueue;
+}
+
+function nextDetailUpdate(record, ttl) {
+  if (productCacheRemote && !record.synced) return null;
+  const expires = Date.parse(record.updated_at) + (record.gone ? 60000 : ttl);
+  return expires > Date.now() ? expires : null;
+}
+
+let iconRetryAt = 0;
+async function downloadLockerIcon(url) {
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if ([404, 410].includes(response.status)) return null;
+    if ([429, 503].includes(response.status)) {
+      const retry = response.headers.get("retry-after");
+      const ms = /^\d+$/.test(retry || "") ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      iconRetryAt = Date.now() + Math.min(3600000, Math.max(60000, Number.isFinite(ms) ? ms : 60000));
+    }
+    throw Error("CDN RoboGames HTTP " + response.status);
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > 4 * 1024 * 1024) throw Error("Слишком большой файл иконки.");
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  let mime;
+  if (bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) mime = "image/png";
+  else if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = "image/jpeg";
+  else if (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") mime = "image/webp";
+  else throw Error("Неизвестный формат иконки.");
+  return { mime, base64: bytes.toString("base64") };
+}
+
+const queueLockerIcon = backgroundQueue(async (key, url) => {
+  const record = await productCache.refresh("icon", key, ICON_TTL, () => downloadLockerIcon(url));
+  return nextDetailUpdate(record, ICON_TTL);
+}, () => iconRetryAt);
+
+async function cachedProductSection(section, id, background = false) {
+  const load = background ? productCache.refresh : productCache.get;
+  const record = await load(section, id, DETAIL_TTL, () => downloadProductSection(section, id));
+  if (section === "locker" && !record.gone && record.payload) {
+    for (const category of Object.values(record.payload)) {
+      if (!Array.isArray(category?.content)) continue;
+      for (const item of category.content) {
+        if (typeof item?.url === "string" && lockerIconUrl.test(item.url)) queueLockerIcon(iconKey(item.url), item.url);
+      }
+    }
+  }
+  return record;
+}
+
+const queueDetailSection = backgroundQueue(async (key, id) => {
+  const section = key.split("/")[0];
+  return nextDetailUpdate(await cachedProductSection(section, id, true), DETAIL_TTL);
+}, () => roboGamesRetryAt);
+
+function enqueueProductDetails(id) {
+  if (!/^\d{1,12}$/.test(id)) return;
+  for (const section of ["locker", "account", "seasons"]) queueDetailSection(section + "/" + id, id);
+}
+
+async function warmPreparedProductDetails() {
+  const snapshot = preparedSupplierCatalog;
+  if (!snapshot) return;
+  const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
+  for await (const item of readCatalogSnapshotItems(stream)) enqueueProductDetails(item.id);
 }
 
 function normalizeCatalogImport(data) {
@@ -3432,7 +3637,7 @@ const server =
             shopDb.catalogPreviewImport = previous;
             return send(res, 500, { error: "Не удалось сохранить каталог." });
           }
-          return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).filter(item => visibleCatalogAccount(item)).length });
+          return send(res, 200, { imported: products.length, visible: catalogPreviewItems(products).length });
         }
 
         const previewLocker = /^\/api\/admin\/catalog-preview\/(account|locker|seasons)\/(\d{1,12})$/.exec(url);
@@ -3441,28 +3646,18 @@ const server =
           if (!u) return;
           if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
           const [, section, productId] = previewLocker;
-          if (section !== "account" && unverifiedAccountIds.has(productId)) return send(res, 200, { hidden: true });
           try {
-            const response = await fetch(ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + productId, {
-              headers: { Accept: "application/json" },
-              redirect: "error",
-              signal: AbortSignal.timeout(10000)
-            });
-            if ([404, 410].includes(response.status)) {
+            const record = await cachedProductSection(section, productId);
+            const data = record.payload;
+            if (record.gone || data === null) {
               return send(res, 404, { error: "Аккаунт снят с продажи или продан." });
             }
-            if (!response.ok) throw new Error("HTTP " + response.status);
-            const data = await response.json();
+            const metadata = { updatedAt: record.updated_at, stale: Date.now() - Date.parse(record.updated_at) >= DETAIL_TTL };
             if (section === "account") {
-              const flag = data?.email_verified ?? data?.is_email_verified ?? data?.emailVerified ?? data?.email_confirmed;
-              const emailVerified = emailVerificationFlag(flag);
-              rememberRoboGamesEmailStatus([{ id: productId, emailVerified }]);
-              if (unverifiedAccountIds.has(productId)) return send(res, 200, { hidden: true });
-              return send(res, 200, { rows: roboGamesAccountRows(data), emailVerified });
+              return send(res, 200, { ...metadata, rows: roboGamesAccountRows(data), emailVerified: emailStatuses[productId] ?? accountEmailVerification(data) });
             }
-            if (section === "seasons") return send(res, 200, { current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
-            if (!Array.isArray(data?.skins?.content)) throw new Error("Неизвестный формат шкафчика.");
-            return send(res, 200, { sections: roboGamesLockerSections(data) });
+            if (section === "seasons") return send(res, 200, { ...metadata, current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
+            return send(res, 200, { ...metadata, sections: roboGamesLockerSections(data) });
           } catch {
             return send(res, 502, { error: "Данные товара временно недоступны. Попробуйте ещё раз." });
           }
@@ -3499,11 +3694,13 @@ const server =
             const prices = currentCatalogPrices();
             const includeLinks = data.roboGames && (isAdmin(u) || hasPermission(u, SUPPLIER_LINKS_PERMISSION));
             const { items: allItems, sourceRevision, fileVersion, ...metadata } = data;
-            const items = allItems.filter(item => visibleCatalogAccount(item, data.roboGames ? unverifiedAccountIds : undefined));
+            const items = data.roboGames ? allItems.map(item => ({
+              ...item, emailVerified: emailStatuses[item.id] ?? item.emailVerified ?? null
+            })) : allItems;
             // A revision of a single page cannot validate the other pages loaded by the browser.
             if (!(metadata.pages > 1)) {
               metadata.revision = catalogDigest([
-                "email-filter", sourceRevision || catalogDigest(items), prices, Boolean(includeLinks), Boolean(metadata.example),
+                sourceRevision || catalogDigest(items), prices, Boolean(includeLinks), Boolean(metadata.example),
                 Boolean(metadata.complete), Boolean(metadata.roboGames), Boolean(metadata.preparing), Boolean(metadata.stale)
               ]);
               if (mode.get("format") === "json" && mode.get("revision") === metadata.revision) {
@@ -3871,6 +4068,14 @@ const server =
 
         // ---------- Статика ----------
 
+        const icon = /^\/robogames-icons\/([a-f0-9]{64})$/.exec(url);
+        if (req.method === "GET" && icon) {
+          const saved = (await productCache.read("icon", icon[1]))?.payload;
+          if (!saved || !["image/png", "image/jpeg", "image/webp"].includes(saved.mime)) return send(res, 404, { error: "Иконка пока не сохранена." });
+          res.writeHead(200, { "Content-Type": saved.mime, "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
+          return res.end(Buffer.from(saved.base64, "base64"));
+        }
+
         if (
           req.method === "GET"
         ) {
@@ -4017,6 +4222,8 @@ async function startServer() {
         .catch(error => console.warn("Не удалось подготовить сохранённый каталог:", error.message))
         .then(recoverPartialSupplierCatalog)
         .catch(error => console.warn("Не удалось восстановить промежуточный каталог:", error.message))
+        .then(warmPreparedProductDetails)
+        .catch(error => console.warn("Не удалось поставить сохранённые карточки в очередь:", error.message))
         .finally(refreshRoboGamesIndex);
     }
 
