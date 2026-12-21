@@ -78,6 +78,13 @@
     #product-status:empty { display: none; }
     .supplier-link { display: inline-block; margin: 6px 0 0; color: var(--mint); font-size: 12px; font-weight: 700; vertical-align: middle; }
     .supplier-link[hidden] { display: none; }
+    .publish-box { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
+    .publish-box[hidden] { display: none; }
+    .publish-box select, .publish-box input { font: 600 13px var(--font); color: #e7f8ee; background: rgba(0,0,0,.25); border: 1px solid var(--line); border-radius: 10px; padding: 7px 8px; }
+    .publish-box input { width: 110px; }
+    .publish-box button { background: linear-gradient(135deg, rgba(120,255,200,.25), rgba(80,200,160,.12)); color: #e7f8ee; font: 700 13px var(--font); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+    .publish-box button:disabled { opacity: .6; cursor: default; }
+    .publish-status { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--mint); }
     .product-header button, .product-tabs button, .pagination button, .filters button, .locker-categories button, .locker-more, .card-copy, #product-copy { background: linear-gradient(135deg, rgba(215,255,240,.11), rgba(159,221,210,.045)); color: #e7f8ee; font: 700 13px var(--font); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; box-shadow: inset 0 1px rgba(255,255,255,.04); }
     .card-copy { color: #b7d4c7; font-size: 11px; background: rgba(220,255,245,.035); border-color: rgba(214,245,242,.1); box-shadow: none; }
     .card-copy:disabled, #product-copy:disabled { opacity: .6; cursor: default; }
@@ -262,6 +269,12 @@
       <div class="product-summary"><p id="product-info"></p><span id="product-price" class="price"></span><span id="product-warning" class="account-warning" hidden>Не рекомендую</span></div>
       <div id="product-links" class="product-links" hidden><button id="product-copy" type="button" data-copy-label="Скопировать ссылку" aria-label="Скопировать ссылку на карточку">Скопировать ссылку</button><input id="product-copy-value" class="copy-value" type="url" readonly aria-label="Ссылка на карточку в тестовом каталоге" hidden></div>
       <a id="supplier-link" class="supplier-link" target="_blank" rel="noopener noreferrer" aria-label="Открыть товар на RoboGames" hidden>Товар на RoboGames ↗</a>
+      <div id="publish-box" class="publish-box" hidden>
+        <select id="publish-category" aria-label="Раздел магазина"></select>
+        <input id="publish-price" type="text" inputmode="decimal" aria-label="Цена в магазине, ₽" placeholder="Цена, ₽">
+        <button id="publish-button" type="button">Выложить в наличие</button>
+        <p id="publish-status" class="publish-status" role="status"></p>
+      </div>
       <div id="product-tabs" class="product-tabs" role="group" aria-label="Разделы товара">
         <button type="button" data-section="account" aria-pressed="false">Учётная запись</button>
         <button type="button" data-section="locker" aria-pressed="false">Шкафчик</button>
@@ -361,6 +374,40 @@
     }
 
     const detailEmailStatus = new WeakMap();
+    // Unknown statuses are read from the Epic Games tab on RoboGames through the shop page.
+    const emailQueue = [], emailRequested = new Set(), emailWaiting = new Map();
+    let emailActive = 0;
+    function requestEmailStatus(item) {
+      if (parent === window || !liveData?.roboGames || !item.id || emailRequested.has(item.id) ||
+          typeof (detailEmailStatus.get(item) ?? item.emailVerified) === "boolean") return;
+      emailRequested.add(item.id);
+      emailQueue.push(item);
+      pumpEmailQueue();
+    }
+    function pumpEmailQueue() {
+      while (emailActive < 3 && emailQueue.length) {
+        const item = emailQueue.shift();
+        emailActive++;
+        emailWaiting.set(item.id, item);
+        parent.postMessage({ type: "catalog-email-request", id: item.id }, "*");
+        setTimeout(() => { if (emailWaiting.delete(item.id)) { emailActive--; pumpEmailQueue(); } }, 15000);
+      }
+    }
+    function applyEmailStatus(item, verified) {
+      detailEmailStatus.set(item, verified);
+      const label = cardNodes.get(item)?.querySelector(".email-status");
+      if (label) label.textContent = emailLabel(item);
+      if (selectedProduct === item && dialog.open) document.querySelector("#product-info").textContent = productInfo(item);
+    }
+    window.addEventListener("message", event => {
+      if (event.source !== parent || event.data?.type !== "catalog-email-result") return;
+      const item = emailWaiting.get(event.data.id);
+      if (!item) return;
+      emailWaiting.delete(event.data.id);
+      emailActive--;
+      if (typeof event.data.emailVerified === "boolean") applyEmailStatus(item, event.data.emailVerified);
+      pumpEmailQueue();
+    });
     function emailLabel(item) {
       const verified = detailEmailStatus.get(item) ?? item.emailVerified;
       if (verified === true) return "Почта подтверждена";
@@ -679,12 +726,66 @@
       supplierLink.hidden = !liveData?.supplierLinks || !validSupplierUrl;
       if (!supplierLink.hidden) supplierLink.href = item.supplierUrl;
       else supplierLink.removeAttribute("href");
+      setupPublish(item);
       const hasSupplierDetails = Boolean(liveData?.roboGames && item.id && parent !== window);
       for (const tab of productTabs) tab.hidden = !hasSupplierDetails && tab.dataset.section !== "locker";
       dialog.showModal();
       document.documentElement.style.overflow = "hidden";
       if (parent !== window) parent.postMessage({ type: "catalog-product-state", open: true }, "*");
       showProductSection("locker");
+    }
+
+    let publishConfig = null, publishRequestId = 0;
+    const publishWaiting = new Map();
+    window.addEventListener("message", event => {
+      if (event.source !== parent) return;
+      if (event.data?.type === "catalog-publish-config") {
+        publishConfig = Array.isArray(event.data.categories) && event.data.categories.length ? event.data : null;
+        if (dialog.open && selectedProduct) setupPublish(selectedProduct);
+      }
+      if (event.data?.type === "catalog-publish-result") {
+        const done = publishWaiting.get(event.data.requestId);
+        if (done) done(event.data);
+      }
+    });
+    const publishedIds = new Set();
+    function setupPublish(item) {
+      const box = document.querySelector("#publish-box");
+      box.hidden = !publishConfig || !liveData?.roboGames || !item.id || parent === window;
+      if (box.hidden) return;
+      const select = document.querySelector("#publish-category");
+      const previous = select.value;
+      select.replaceChildren(...publishConfig.categories.map(category => {
+        const option = document.createElement("option");
+        option.value = category.id;
+        option.textContent = category.name;
+        return option;
+      }));
+      if (publishConfig.categories.some(category => category.id === previous)) select.value = previous;
+      document.querySelector("#publish-price").value = String(item.price).replace(".", ",");
+      const button = document.querySelector("#publish-button");
+      const status = document.querySelector("#publish-status");
+      button.disabled = publishedIds.has(item.id);
+      status.textContent = publishedIds.has(item.id) ? "✓ Уже выложен в магазин" : "";
+      button.onclick = () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        status.textContent = "Выкладываем…";
+        const requestId = ++publishRequestId;
+        const timer = setTimeout(() => publishWaiting.get(requestId)?.({ error: "Нет ответа. Проверьте магазин и попробуйте ещё раз." }), 30000);
+        publishWaiting.set(requestId, result => {
+          clearTimeout(timer);
+          publishWaiting.delete(requestId);
+          if (result.ok) publishedIds.add(item.id);
+          if (selectedProduct !== item) return;
+          button.disabled = Boolean(result.ok);
+          status.textContent = result.ok ? "✓ Выложен в магазин (1 шт.)" : result.error || "Не удалось выложить.";
+        });
+        parent.postMessage({
+          type: "catalog-publish-request", requestId, id: item.id,
+          category: select.value, price: document.querySelector("#publish-price").value
+        }, "*");
+      };
     }
 
     async function showProductSection(section) {
@@ -834,6 +935,7 @@
         card.querySelector(".skin-count").textContent = "Скины · " + item.skins;
         card.querySelector(".age").textContent = Number.isFinite(item.days) ? "Отлёжка: " + item.days + " дн." : "Отлёжка неизвестна";
         card.querySelector(".email-status").textContent = emailLabel(item);
+        requestEmailStatus(item);
         card.querySelector(".account-warning").hidden = !needsAgeWarning(item);
         card.querySelector(".price").textContent = rubles.format(item.price);
         const open = card.querySelector(".card-open");
