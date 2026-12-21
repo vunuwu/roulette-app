@@ -180,7 +180,7 @@ async function requestSupplierPage(url, page, { accept = "text/html", attempts =
         redirect: "error",
         signal: AbortSignal.timeout(timeout)
       });
-      if ([502, 504].includes(response.status) && attempt < attempts) {
+      if ([500, 502, 504].includes(response.status) && attempt < attempts) {
         await response.body?.cancel();
       } else {
         if ([429, 503].includes(response.status)) {
@@ -804,7 +804,7 @@ function parseRoboGamesCatalog(html) {
 
 async function refreshRoboGamesCatalog(page) {
   const url = page === 1 ? ROBOGAMES_CATALOG : ROBOGAMES_CATALOG + "/page/" + page;
-  const response = await readSupplierPage(url, page);
+  const response = await readSupplierPage(url, page, { priority: true });
   if (page > 1 && [404, 410].includes(response.status)) {
     publicCatalogPages.delete(1);
     const first = await publicCatalogPreview(1);
@@ -2338,6 +2338,7 @@ function enqueueRestock(product, added, available) {
     priceKopecks: priceKopecks(product.price),
     priceStars: stock?.auto ? stock.priceStars : null,
     photo: product.images?.[0] || product.image || null,
+    skinCount: Number.isSafeInteger(product.skinCount) && product.skinCount >= 0 ? product.skinCount : null,
     added, available
   });
   saveShop();
@@ -2385,8 +2386,10 @@ async function sendRestockNotifications() {
       const stock = shopStock[item.productId];
       const stars = item.priceStars === undefined && stock?.auto ? stock.priceStars : item.priceStars;
       const prices = [amount > 0 && restockRubles.format(amount / 100).replace(/,00(?=\s)/, ""), stars > 0 && `${stars} ⭐`].filter(Boolean);
+      const skinCount = item.skinCount === undefined ? product?.skinCount : item.skinCount;
+      const skinLine = Number.isSafeInteger(skinCount) && skinCount >= 0 ? `Скинов: ${skinCount}\n` : "";
       const priceLine = prices.length ? `Цена: ${prices.join(" · ")}\n` : "";
-      const text = `🛍 Пополнение магазина!\n\n${item.name}\n${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
+      const text = `🛍 Пополнение магазина!\n\n${item.name}\n${skinLine}${priceLine}Добавлено: ${item.added}\nДоступно на момент пополнения: ${item.available}\n\nОткрывай раздел «Магазин» в нашем боте.`;
       const replyMarkup = /^\d+$/.test(String(item.productId || "")) ? {
         inline_keyboard: [[{ text: "🛒 Открыть товар", style: "primary", url: `https://t.me/HonestiStore_bot/shop?startapp=p_${item.productId}&mode=fullscreen` }]]
       } : undefined;
