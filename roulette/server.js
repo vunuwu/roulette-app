@@ -707,7 +707,19 @@ function cardEmailVerification(card) {
   return null;
 }
 
+// Вкладка «Epic Games» на RoboGames: accountInfoItems.verify_email.
+async function readEpicEmailStatus(id) {
+  const url = ROBOGAMES_PRODUCT_API + "get_epicgames_main_info?productId=" + id;
+  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 1, timeout: 10000 }).catch(() => null);
+  if (!response?.ok) return null;
+  try { return emailVerificationFlag(JSON.parse(response.html)?.accountInfoItems?.verify_email); }
+  catch { return null; }
+}
+
 async function readProductEmailStatus(id, url) {
+  const epic = await readEpicEmailStatus(id);
+  if (epic !== null) return epic;
+  if (!url) return null;
   const options = { attempts: 1, timeout: 10000 };
   const page = await readSupplierPage(url, id, options).catch(() => null);
   if (page?.ok) {
@@ -1096,7 +1108,27 @@ async function warmPreparedProductDetails() {
   const snapshot = preparedSupplierCatalog;
   if (!snapshot) return;
   const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
-  for await (const item of readCatalogSnapshotItems(stream)) enqueueProductDetails(item.id);
+  for await (const item of readCatalogSnapshotItems(stream)) {
+    enqueueProductDetails(item.id);
+    if (typeof emailStatuses[item.id] !== "boolean" && !(nextEmailCheck.get(item.id) > Date.now())) {
+      pendingEmailChecks.set(item.id, item.supplierUrl);
+    }
+  }
+  void checkPendingEmailStatuses();
+}
+
+async function findCatalogItem(id) {
+  for (const cached of publicCatalogPages.values()) {
+    const item = cached.items.find(item => item.id === id);
+    if (item) return item;
+  }
+  const snapshot = preparedSupplierCatalog;
+  if (!snapshot) return null;
+  const stream = fs.createReadStream(supplierSnapshotFile(snapshot.fileId || snapshot.syncId, true), { encoding: "utf8" });
+  try {
+    for await (const item of readCatalogSnapshotItems(stream)) if (item.id === id) return item;
+  } finally { stream.destroy(); }
+  return null;
 }
 
 function normalizeCatalogImport(data) {
@@ -3698,13 +3730,98 @@ const server =
             }
             const metadata = { updatedAt: record.updated_at, stale: Date.now() - Date.parse(record.updated_at) >= DETAIL_TTL };
             if (section === "account") {
-              return send(res, 200, { ...metadata, rows: roboGamesAccountRows(data), emailVerified: emailStatuses[productId] ?? accountEmailVerification(data) });
+              let emailVerified = emailStatuses[productId] ?? accountEmailVerification(data);
+              if (emailVerified === null) {
+                emailVerified = await readEpicEmailStatus(productId);
+                rememberEmailStatus(productId, emailVerified);
+              }
+              return send(res, 200, { ...metadata, rows: roboGamesAccountRows(data), emailVerified });
             }
             if (section === "seasons") return send(res, 200, { ...metadata, current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
             return send(res, 200, { ...metadata, sections: roboGamesLockerSections(data) });
           } catch {
             return send(res, 502, { error: "Данные товара временно недоступны. Попробуйте ещё раз." });
           }
+        }
+
+        const previewEmail = /^\/api\/admin\/catalog-preview\/email\/(\d{1,12})$/.exec(url);
+        if (previewEmail && req.method === "GET") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION)) return send(res, 403, { error: "Нет доступа к тестовому каталогу." });
+          const productId = previewEmail[1];
+          let emailVerified = emailStatuses[productId] ?? null;
+          if (emailVerified === null) {
+            emailVerified = await readEpicEmailStatus(productId);
+            rememberEmailStatus(productId, emailVerified);
+          }
+          return send(res, 200, { emailVerified });
+        }
+
+        // Выкладывает выбранный аккаунт из тестового каталога в магазин (1 шт., со ссылкой на шкафчик).
+        if (url === "/api/admin/catalog-preview/publish" && req.method === "POST") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!canEditShop(u) || (!hasPermission(u, CATALOG_PREVIEW_PERMISSION) && !hasPermission(u, SUPPLIER_LINKS_PERMISSION))) {
+            return send(res, 403, { error: "Нет доступа к управлению магазином." });
+          }
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const b = await readBody(req);
+          const supplierId = String(b.id || "");
+          if (!/^\d{1,12}$/.test(supplierId)) return send(res, 400, { error: "Не указан аккаунт." });
+          if (!shopCategories().some(c => c.id === b.category)) return send(res, 400, { error: "Выберите существующий раздел." });
+          const price = String(b.price ?? "").trim().slice(0, 60);
+          if (priceKopecks(price) === null) return send(res, 400, { error: "Укажите цену в рублях, от 0,01 до 10 000 ₽." });
+          if (shopDb.products.some(p => p && p.active !== false && p.supplierId === supplierId)) {
+            return send(res, 409, { error: "Этот аккаунт уже выложен в магазин." });
+          }
+          const item = await findCatalogItem(supplierId);
+          if (!item) return send(res, 404, { error: "Аккаунт не найден в каталоге. Обновите каталог." });
+          let lockerSections;
+          try {
+            const record = await cachedProductSection("locker", supplierId);
+            if (record.gone || !record.payload) return send(res, 404, { error: "Аккаунт снят с продажи или продан." });
+            lockerSections = roboGamesLockerSections(record.payload);
+          } catch {
+            return send(res, 502, { error: "Шкафчик пока не загрузился. Попробуйте ещё раз." });
+          }
+          const itemIds = [...new Set(lockerSections.flatMap(s => s.items.map(i => i.id.toLowerCase())))]
+            .filter(id => /^[a-z0-9_-]{1,160}$/.test(id));
+          const skinCount = Math.min(itemIds.length, lockerSections.find(s => s.title === "Скины")?.items.length ?? item.skins);
+          let emailVerified = emailStatuses[supplierId] ?? null;
+          if (emailVerified === null) {
+            emailVerified = await readEpicEmailStatus(supplierId);
+            rememberEmailStatus(supplierId, emailVerified);
+          }
+
+          if (!shopDb.lockerLinks || typeof shopDb.lockerLinks !== "object") shopDb.lockerLinks = {};
+          const accountKey = crypto.createHash("sha256").update("robogames:" + supplierId).digest("hex");
+          const token = Object.keys(shopDb.lockerLinks).find(t => shopDb.lockerLinks[t]?.accountKey === accountKey) ||
+            crypto.randomBytes(10).toString("hex");
+          const previousLocker = shopDb.lockerLinks[token];
+          shopDb.lockerLinks[token] = { accountKey, ownerId: String(u.id), itemIds, skinCount };
+          const product = {
+            id: Date.now() + crypto.randomInt(1, 1000), image: "", createdAt: Date.now(),
+            name: String(item.name || "Аккаунт Fortnite").slice(0, 120),
+            description: [
+              "Скинов: " + skinCount,
+              Number.isFinite(item.days) ? "Отлёжка: " + item.days + " дн." : "",
+              emailVerified === true ? "Почта подтверждена" : emailVerified === false ? "Почта не подтверждена" : ""
+            ].filter(Boolean).join("\n"),
+            price, quantity: 1, category: b.category, skinCount, lockerToken: token,
+            supplierId, supplierUrl: item.supplierUrl, supplierPriceKopecks: item.supplierPriceKopecks, emailVerified,
+            active: true, updatedAt: Date.now()
+          };
+          shopDb.products.push(product);
+          try { saveShop(); } catch {
+            shopDb.products = shopDb.products.filter(p => p !== product);
+            if (previousLocker) shopDb.lockerLinks[token] = previousLocker;
+            else delete shopDb.lockerLinks[token];
+            return send(res, 500, { error: "Не удалось сохранить товар." });
+          }
+          try { enqueueRestock(product, 1, 1); }
+          catch (e) { console.error("Не удалось сохранить уведомление о пополнении:", e.message); }
+          return send(res, 200, { ok: true, productId: product.id });
         }
 
         if (url === "/api/admin/catalog-preview" && req.method === "GET") {
