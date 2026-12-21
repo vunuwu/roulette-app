@@ -738,6 +738,26 @@ window.addEventListener('message',async event=>{
   if(message?.type==='catalog-filter-ready'){
     previewRevision=typeof message.revision==='string'?message.revision:null;
     frame.contentWindow.postMessage({type:'catalog-filter-restore',...previewFilters,target:previewLinkedProduct},'*');
+    frame.contentWindow.postMessage({type:'catalog-publish-config',categories:window.__isAdmin&&(!shopOwner||!$('catalogPreviewSource').value)?categories.map(c=>({id:c.id,name:c.name})):[]},'*');
+    return;
+  }
+  if(message?.type==='catalog-email-request'&&typeof message.id==='string'&&/^\d{1,12}$/.test(message.id)){
+    let emailVerified=null;
+    try{const r=await api('/api/admin/catalog-preview/email/'+message.id,{cache:'no-store'});if(r.ok)emailVerified=(await r.json()).emailVerified??null}catch{}
+    if(canUseCatalogPreview())event.source.postMessage({type:'catalog-email-result',id:message.id,emailVerified},'*');
+    return;
+  }
+  if(message?.type==='catalog-publish-request'&&Number.isSafeInteger(message.requestId)&&typeof message.id==='string'&&/^\d{1,12}$/.test(message.id)){
+    let result;
+    try{
+      const r=await api('/api/admin/catalog-preview/publish',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:message.id,category:String(message.category||''),price:String(message.price||'')})});
+      const d=await r.json();
+      if(!r.ok)throw Error(d.error||'Не удалось выложить товар.');
+      result={ok:true};
+      load();
+    }catch(e){result={error:e.message}}
+    if(canUseCatalogPreview())event.source.postMessage({type:'catalog-publish-result',requestId:message.requestId,...result},'*');
     return;
   }
   if(message?.type==='catalog-filter-state'){
