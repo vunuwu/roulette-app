@@ -390,7 +390,6 @@
         emailActive++;
         emailWaiting.set(item.id, item);
         parent.postMessage({ type: "catalog-email-request", id: item.id }, "*");
-        setTimeout(() => { if (emailWaiting.delete(item.id)) { emailActive--; pumpEmailQueue(); } }, 15000);
       }
     }
     function applyEmailStatus(item, verified) {
@@ -405,7 +404,18 @@
       if (!item) return;
       emailWaiting.delete(event.data.id);
       emailActive--;
-      if (typeof event.data.emailVerified === "boolean") applyEmailStatus(item, event.data.emailVerified);
+      if (typeof event.data.emailVerified === "boolean") {
+        applyEmailStatus(item, event.data.emailVerified);
+        for (const current of items) {
+          if (current !== item && current.id === item.id) applyEmailStatus(current, event.data.emailVerified);
+        }
+      } else {
+        emailRequested.delete(item.id);
+        setTimeout(() => {
+          const current = items.find(candidate => candidate.id === item.id);
+          if (current) requestEmailStatus(current);
+        }, 60000);
+      }
       pumpEmailQueue();
     });
     function emailLabel(item) {
