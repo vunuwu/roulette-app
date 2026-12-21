@@ -124,7 +124,8 @@ let roboGamesIndexTask;
 let roboGamesRefreshFailed = false;
 let roboGamesCatalogState;
 let roboGamesSyncProgress;
-let roboGamesRequestQueue = Promise.resolve();
+const roboGamesRequestQueue = [];
+let roboGamesRequestActive = false;
 let roboGamesRetryAt = 0;
 let roboGamesUnavailableStatus;
 let preparedSupplierCatalog;
@@ -147,17 +148,27 @@ function supplierConnectionError(error) {
 }
 
 async function readSupplierPage(url, page, options) {
-  const previous = roboGamesRequestQueue;
-  let release;
-  roboGamesRequestQueue = new Promise(resolve => { release = resolve; });
-  await previous;
+  await new Promise(resolve => {
+    const entry = { resolve, priority: options?.priority === true };
+    if (entry.priority) {
+      const index = roboGamesRequestQueue.findIndex(queued => !queued.priority);
+      if (index < 0) roboGamesRequestQueue.push(entry);
+      else roboGamesRequestQueue.splice(index, 0, entry);
+    } else roboGamesRequestQueue.push(entry);
+    if (!roboGamesRequestActive) {
+      roboGamesRequestActive = true;
+      roboGamesRequestQueue.shift().resolve();
+    }
+  });
   try {
     if (Date.now() < roboGamesRetryAt) {
       throw new Error("RoboGames вернул HTTP " + roboGamesUnavailableStatus + ". Повторная проверка после паузы.");
     }
     return await requestSupplierPage(url, page, options);
   } finally {
-    release();
+    const next = roboGamesRequestQueue.shift();
+    if (next) next.resolve();
+    else roboGamesRequestActive = false;
   }
 }
 
@@ -710,7 +721,7 @@ function cardEmailVerification(card) {
 // Вкладка «Epic Games» на RoboGames: accountInfoItems.verify_email.
 async function readEpicEmailStatus(id) {
   const url = ROBOGAMES_PRODUCT_API + "get_epicgames_main_info?productId=" + id;
-  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 1, timeout: 10000 }).catch(() => null);
+  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 1, timeout: 10000, priority: true }).catch(() => null);
   if (!response?.ok) return null;
   try { return emailVerificationFlag(JSON.parse(response.html)?.accountInfoItems?.verify_email); }
   catch { return null; }
