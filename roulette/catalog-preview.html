@@ -865,7 +865,24 @@
       if (message.section === "locker" && Array.isArray(result.sections) && !result.partial) {
         openedLockerSkins.set(selectedProduct, result.sections.find(section => section.title === "Скины")?.items || []);
       }
-      if (!result.error && !result.stale) sectionResults.set(message.section, result);
+      if (result.error) {
+        if (message.section === "locker" && selectedProduct.lockerItemIds?.length) {
+          const items = selectedProduct.lockerItemIds.map(id => {
+            const cosmetic = cosmeticsById.get(id.toLowerCase());
+            return { id, name: cosmetic?.name || id, searchNames: cosmetic?.searchNames || [id],
+              image: cosmetic?.images?.icon || cosmetic?.images?.smallIcon || "" };
+          });
+          renderLocker([{ title: "Скины", items }], true);
+        } else renderProductSection(message.section, result);
+        lockerStatus.textContent = result.error + " ";
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "Попробовать снова";
+        retry.onclick = () => showProductSection(message.section);
+        lockerStatus.append(retry);
+        return;
+      }
+      if (!result.stale) sectionResults.set(message.section, result);
       renderProductSection(message.section, result);
     });
 
