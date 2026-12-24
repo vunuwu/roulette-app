@@ -73,7 +73,7 @@ function createRoboGamesCache({ directory, remote, now = Date.now, warn = consol
           const payload = await download();
           next = { updated_at: new Date(now()).toISOString(), payload: payload ?? row?.payload ?? null, gone: payload === null, synced: false };
         } catch (error) {
-          retryAfter.set(key, now() + 60000);
+          retryAfter.set(key, now() + (row ? 60000 : 5000));
           if (!row) throw error;
           warn("Обновление " + key + " отложено:", error.message);
         }
