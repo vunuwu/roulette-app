@@ -149,9 +149,9 @@ function supplierConnectionError(error) {
 
 async function readSupplierPage(url, page, options) {
   await new Promise(resolve => {
-    const entry = { resolve, priority: options?.priority === true };
+    const entry = { resolve, priority: options?.priority === "interactive" ? 2 : options?.priority === true ? 1 : 0 };
     if (entry.priority) {
-      const index = roboGamesRequestQueue.findIndex(queued => !queued.priority);
+      const index = roboGamesRequestQueue.findIndex(queued => queued.priority < entry.priority);
       if (index < 0) roboGamesRequestQueue.push(entry);
       else roboGamesRequestQueue.splice(index, 0, entry);
     } else roboGamesRequestQueue.push(entry);
@@ -995,9 +995,9 @@ function roboGamesCurrentSeason(data) {
   };
 }
 
-async function downloadProductSection(section, id) {
+async function downloadProductSection(section, id, interactive = false) {
   const url = ROBOGAMES_PRODUCT_API + ROBOGAMES_PRODUCT_ENDPOINTS[section] + "?productId=" + id;
-  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 1, timeout: 10000 });
+  const response = await readSupplierPage(url, id, { accept: "application/json", attempts: 2, timeout: 10000, priority: interactive ? "interactive" : false });
   if ([404, 410].includes(response.status)) return null;
   if (!response.ok) throw Error("RoboGames HTTP " + response.status);
   const data = JSON.parse(response.html);
@@ -1093,7 +1093,7 @@ const queueLockerIcon = backgroundQueue(async (key, url) => {
 
 async function cachedProductSection(section, id, background = false) {
   const load = background ? productCache.refresh : productCache.get;
-  const record = await load(section, id, DETAIL_TTL, () => downloadProductSection(section, id));
+  const record = await load(section, id, DETAIL_TTL, () => downloadProductSection(section, id, !background));
   if (section === "locker" && !record.gone && record.payload) {
     for (const category of Object.values(record.payload)) {
       if (!Array.isArray(category?.content)) continue;
@@ -3753,7 +3753,8 @@ const server =
             }
             if (section === "seasons") return send(res, 200, { ...metadata, current: roboGamesCurrentSeason(data), seasons: roboGamesSeasons(data) });
             return send(res, 200, { ...metadata, sections: roboGamesLockerSections(data) });
-          } catch {
+          } catch (error) {
+            console.warn("Не удалось загрузить раздел товара", section, productId, error.message);
             return send(res, 502, { error: "Данные товара временно недоступны. Попробуйте ещё раз." });
           }
         }
