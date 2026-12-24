@@ -161,7 +161,9 @@ async function readSupplierPage(url, page, options) {
     }
   });
   try {
-    if (Date.now() < roboGamesRetryAt) {
+    // Запрос пользователя (открытие шкафчика) не блокируется фоновой паузой: иначе после 429 от фоновой загрузки
+    // шкафчики не открываются целую минуту.
+    if (Date.now() < roboGamesRetryAt && options?.priority !== "interactive") {
       throw new Error("RoboGames вернул HTTP " + roboGamesUnavailableStatus + ". Повторная проверка после паузы.");
     }
     return await requestSupplierPage(url, page, options);
@@ -172,7 +174,7 @@ async function readSupplierPage(url, page, options) {
   }
 }
 
-async function requestSupplierPage(url, page, { accept = "text/html", attempts = 3, timeout = 30000 } = {}) {
+async function requestSupplierPage(url, page, { accept = "text/html", attempts = 3, timeout = 30000, priority } = {}) {
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const response = await fetch(url, {
@@ -180,7 +182,7 @@ async function requestSupplierPage(url, page, { accept = "text/html", attempts =
         redirect: "error",
         signal: AbortSignal.timeout(timeout)
       });
-      if ([500, 502, 504].includes(response.status) && attempt < attempts) {
+      if ((([500, 502, 504].includes(response.status)) || (response.status === 429 && priority === "interactive")) && attempt < attempts) {
         await response.body?.cancel();
       } else {
         if ([429, 503].includes(response.status)) {
@@ -1012,7 +1014,7 @@ async function downloadProductSection(section, id, interactive = false) {
 }
 
 // Only IDs/URLs are queued. Full lockers are read and released one at a time.
-function backgroundQueue(processItem, pauseUntil) {
+function backgroundQueue(processItem, pauseUntil, spacing = 300) {
   const pending = new Map(), due = new Map();
   let running = false;
   async function run() {
@@ -1039,7 +1041,7 @@ function backgroundQueue(processItem, pauseUntil) {
             enqueue(key, value, Math.min(1800000, 2 * retryDelay));
           }, retryDelay).unref?.();
         }
-        await new Promise(resolve => setTimeout(resolve, 300));
+        await new Promise(resolve => setTimeout(resolve, spacing));
       }
     } finally { running = false; }
   }
@@ -1108,11 +1110,13 @@ async function cachedProductSection(section, id, background = false) {
 const queueDetailSection = backgroundQueue(async (key, id) => {
   const section = key.split("/")[0];
   return nextDetailUpdate(await cachedProductSection(section, id, true), DETAIL_TTL);
-}, () => roboGamesRetryAt);
+}, () => roboGamesRetryAt, 1500);
 
+// В фоне греем только шкафчик (1 запрос на аккаунт, не чаще раза в 1,5 с), чтобы не упираться в лимит RoboGames (429).
+// Аккаунт и сезоны загружаются при открытии вкладки.
 function enqueueProductDetails(id) {
   if (!/^\d{1,12}$/.test(id)) return;
-  for (const section of ["locker", "account", "seasons"]) queueDetailSection(section + "/" + id, id);
+  queueDetailSection("locker/" + id, id);
 }
 
 async function warmPreparedProductDetails() {
