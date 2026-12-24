@@ -831,15 +831,16 @@ window.addEventListener('message',async event=>{
   previewDetailRequest?.abort();
   const request=new AbortController();
   previewDetailRequest=request;
-  let result;
+  let result, timedOut=false;
+  const timeout=setTimeout(()=>{timedOut=true;request.abort()},30000);
   try{
     const response=await api('/api/admin/catalog-preview/'+message.section+'/'+message.id,{cache:'no-store',signal:request.signal});
     result=await response.json();
     if(!response.ok)throw Error(result.error||'Данные товара недоступны.');
   }catch(error){
-    result={error:error.message};
-  }
-  if(!request.signal.aborted&&request===previewDetailRequest){
+    result={error:timedOut?'Загрузка занимает слишком много времени.':error.message};
+  }finally{clearTimeout(timeout)}
+  if((!request.signal.aborted||timedOut)&&request===previewDetailRequest&&previewProductOpen){
     event.source.postMessage({type:'catalog-detail-result',section:message.section,requestId:message.requestId,result},'*');
   }
 });
