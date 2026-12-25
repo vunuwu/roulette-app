@@ -54,6 +54,8 @@ const SHOP_CHANNEL_ID = String(process.env.SHOP_CHANNEL_ID || "@honestistore");
 const BACKUP_MS = Math.max(1, Number(process.env.BACKUP_MINUTES || 10)) * 60 * 1000;
 const STATS_TZ = Number(process.env.STATS_TZ === undefined ? 3 : process.env.STATS_TZ);
 const FREE_SPIN_COOLDOWN = 24 * 60 * 60 * 1000;
+const BONUS_MAX_PERCENT = 10;
+const BONUS_INVOICE_TTL = 15 * 60 * 1000;
 const MAX_PLATEGA_KOPECKS = 1000000;
 const SUPPLIER_CATALOG_URL = String(process.env.SUPPLIER_CATALOG_URL || "").trim();
 const SUPPLIER_CATALOG_TOKEN = String(process.env.SUPPLIER_CATALOG_TOKEN || "").trim();
@@ -1251,18 +1253,27 @@ const FREE_PRIZES = [
     desc: "+ доступ к почте",
     chance: 0,
     imageIndex: 6
+  },
+  {
+    name: "1–5 бонусных монет", desc: "Копите на скидку в магазине",
+    chance: 94.37, imageIndex: 7, rewardKind: "coins"
+  },
+  {
+    name: "25 бонусных монет", desc: "Крупный бонус на покупки",
+    chance: 1, imageIndex: 8, rewardKind: "coins", coins: 25
   }
 ];
 
 function validPrizeWeights(values) {
   return Array.isArray(values) && values.length === FREE_PRIZES.length &&
     values.every(value => Number.isFinite(value) && value >= 0 && value <= 100) &&
-    values.some((value, index) => index > 0 && Math.round(value * 100) > 0);
+    values.some((value, index) => index >= 7 && Math.round(value * 100) > 0);
 }
 
 function freePrizeOptions() {
   return FREE_PRIZES.slice(1).map(prize => {
     const index = prize.imageIndex;
+    if (prize.rewardKind === "coins") return { ...prize, image: null, weight: db.chances.free?.[index] ?? prize.chance };
     const settings = db.prizeConfig?.[index];
     return {
       name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
@@ -1277,6 +1288,8 @@ function freePrizeOptions() {
 
 function availableFreePrizes() {
   return freePrizeOptions().flatMap(prize => {
+    if (Math.round(prize.weight * 100) <= 0) return [];
+    if (prize.rewardKind === "coins") return [prize];
     const account = db.rouletteStock[String(prize.imageIndex)]?.find(item =>
       item.status === "available" && typeof item.credential === "string" && item.credential.trim()
     );
@@ -1405,6 +1418,7 @@ function normalizeDb(x) {
   if (!x.rouletteStock || typeof x.rouletteStock !== "object" || Array.isArray(x.rouletteStock)) x.rouletteStock = {};
   if (!x.promos || typeof x.promos !== "object") x.promos = {};
   if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
+  if (!x.bonusInvoices || typeof x.bonusInvoices !== "object" || Array.isArray(x.bonusInvoices)) x.bonusInvoices = {};
   if (!x.promoUses || typeof x.promoUses !== "object") x.promoUses = {};
   if (!Array.isArray(x.promoHistory)) {
     x.promoHistory = Object.entries(x.promoUses).map(([key, use]) => {
@@ -1413,6 +1427,15 @@ function normalizeDb(x) {
     });
   }
   if (!x.chances || typeof x.chances !== "object") x.chances = {};
+  // Переносим соотношение старых призов, ограничивая их суммарный вес 4,63:
+  // в старой гарантированной рулетке аккаунты могли занимать все 100%.
+  if (Array.isArray(x.chances.free) && x.chances.free.length === 7) {
+    const total = x.chances.free.slice(1).reduce((sum, weight) => sum + weight, 0);
+    if (total > 4.63) for (let index = 1; index <= 6; index++) {
+      x.chances.free[index] = Math.floor(x.chances.free[index] / total * 463) / 100;
+    }
+    x.chances.free.push(94.37, 1);
+  }
   if (!validPrizeWeights(x.chances.free)) delete x.chances.free;
   if (!x.bot || typeof x.bot !== "object") x.bot = {};
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
@@ -1503,6 +1526,59 @@ function user(id) {
   return u;
 }
 
+// Одна монета даёт скидку в одну Star. Резерв создаётся только при подтверждении
+// оплаты Telegram; неоткрытые счета не блокируют баланс. Подтверждённый резерв
+// не истекает по таймеру: уведомление об успешной оплате может прийти с задержкой.
+function bonusWallet(id) {
+  const balance = Number.isSafeInteger(db.users[String(id)]?.bonusCoins) ? Math.max(0, db.users[String(id)].bonusCoins) : 0;
+  const reserved = Object.values(db.bonusInvoices).reduce((sum, invoice) =>
+    sum + (invoice.userId === String(id) && invoice.status === "reserved" ? invoice.coins : 0), 0);
+  return { balance, available: Math.max(0, balance - reserved), reserved, maxPercent: BONUS_MAX_PERCENT, unit: "XTR" };
+}
+
+function bonusDiscount(id, stars) {
+  return Math.min(bonusWallet(id).available, Math.floor(stars * BONUS_MAX_PERCENT / 100));
+}
+
+function reserveBonusInvoice(payload, acc, queryId, stars) {
+  const invoice = db.bonusInvoices[payload];
+  if (!invoice) return { ok: Number(stars) === acc.price, acc };
+  if (!queryId || invoice.userId !== acc.userId || invoice.productId !== acc.productId || invoice.price !== acc.price ||
+      invoice.basePrice !== Number(stars) || acc.promo) return { ok: false, acc };
+  if (invoice.status === "reserved") return { ok: invoice.queryId === String(queryId), acc };
+  if (invoice.status !== "created" || invoice.expiresAt <= Date.now() ||
+      invoice.coins <= 0 || invoice.coins > bonusDiscount(acc.userId, Number(stars)) ||
+      invoice.price !== Number(stars) - invoice.coins) return { ok: false, acc };
+  const previous = { ...invoice };
+  Object.assign(invoice, { status: "reserved", queryId: String(queryId) });
+  if (!flushSave()) { Object.assign(invoice, previous); delete invoice.queryId; return { ok: false, acc }; }
+  dirty = true; backupSoon();
+  return { ok: true, acc };
+}
+
+function settleBonusInvoice(acc, chargeId, refund = false) {
+  const invoice = db.bonusInvoices[acc.payload];
+  if (!invoice) return;
+  if (invoice.userId !== acc.userId || invoice.productId !== acc.productId || invoice.price !== acc.price ||
+      (invoice.chargeId && invoice.chargeId !== chargeId)) throw Error("Invalid bonus payment");
+  if (invoice.status === "refunded" || (!refund && invoice.status === "paid")) return;
+  if (!refund && invoice.status !== "reserved") throw Error("Bonus payment without reservation");
+  if (refund && !["reserved", "paid"].includes(invoice.status)) throw Error("Invalid bonus refund");
+  const d = user(acc.userId), previousBalance = d.bonusCoins, previous = { ...invoice };
+  const balance = bonusWallet(acc.userId).balance;
+  if (!refund && balance < invoice.coins) throw Error("Insufficient bonus balance");
+  if (!refund) d.bonusCoins = balance - invoice.coins;
+  else if (invoice.status === "paid") d.bonusCoins = balance + invoice.coins;
+  Object.assign(invoice, { status: refund ? "refunded" : "paid", chargeId });
+  if (!flushSave()) {
+    d.bonusCoins = previousBalance;
+    for (const key of Object.keys(invoice)) delete invoice[key];
+    Object.assign(invoice, previous);
+    throw Error("Bonus payment save failed");
+  }
+  dirty = true; backupSoon();
+}
+
 // Проверка счёта перед оплатой (общая для своего вебхука и для основного бота)
 function promoAppliesTo(promo, productId) {
   return !!promo && (promo.allProducts === true || (Array.isArray(promo.productIds) ? promo.productIds.includes(String(productId)) : String(promo.productId) === String(productId)));
@@ -1529,6 +1605,7 @@ function isValidAccInvoice(userId, currency, amount, payload, queryId) {
   if (stockAvailable(acc.productId) <= 0) {
     return { ok: false, acc, reason: "sold_out" };
   }
+  if (!acc.promo) return reserveBonusInvoice(payload, acc, queryId, st.priceStars);
   if (acc.promo) {
     const invoice = db.promoInvoices[payload];
     const key = `${acc.userId}:${acc.productId}`;
@@ -1566,6 +1643,7 @@ async function deliverAccPurchase(acc, from, chargeId) {
 
 async function deliverAccPurchaseOnce(acc, from, chargeId) {
   const st = stockOf(acc.productId);
+  if (db.bonusInvoices[acc.payload]) settleBonusInvoice(acc, chargeId);
 
   if (acc.promo) {
     const entry = db.promoHistory.find(e => e.payload === acc.payload);
@@ -1586,6 +1664,9 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
   if (!item) item = st.items.find(it => it.status === "available");
 
   if (!item) {
+    // Аккаунт не будет выдан: монеты возвращаем независимо от результата
+    // возврата Stars (денежный возврат при ошибке завершает поддержка).
+    settleBonusInvoice(acc, chargeId, true);
     st.processedCharges.push(chargeId);
     saveShopStock();
     console.error(`Переплата за раскупленный товар ${acc.productId}, пытаемся вернуть Stars пользователю ${from.id}`);
@@ -2532,6 +2613,7 @@ const browserSessionKey = crypto.createHmac("sha256", BOT_TOKEN).update("honesti
 const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_SESSION_ROUTES = new Set([
+  "/api/bonus-wallet",
   "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement",
   "/api/quiz/status", "/api/quiz/start", "/api/quiz/answer",
   "/api/games/status", "/api/games/duel/start", "/api/games/duel/answer", "/api/games/hunt/guess"
@@ -3258,6 +3340,12 @@ const server =
           return send(res, 404, { error: "Раздел не найден." });
         }
 
+        if (req.method === "GET" && url === "/api/bonus-wallet") {
+          const u = authUser(req, res);
+          if (!u) return;
+          return send(res, 200, { wallet: bonusWallet(u.id) });
+        }
+
         if (req.method === "GET" && url === "/api/free-status") {
           const u = authUser(req, res);
           if (!u) return;
@@ -3275,6 +3363,7 @@ const server =
               ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 100 / prizes.length
             })),
             result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
+            wallet: bonusWallet(u.id),
             canManage: isAdmin(u) && !u.browserLogin
           });
         }
@@ -3296,27 +3385,31 @@ const server =
           let roll = crypto.randomInt(totalWeight || prizes.length);
           const prize = prizes.find(p => (roll -= totalWeight ? Math.round(p.weight * 100) : 1) < 0);
           const { account } = prize;
+          const coins = prize.rewardKind === "coins" ? (prize.coins || crypto.randomInt(1, 6)) : 0;
           const result = {
-            t: now, type: "free", prize: prize.name, desc: prize.desc,
+            t: now, type: "free", prize: coins ? `Бонусные монеты: ${coins}` : prize.name, desc: prize.desc,
             imageIndex: prize.imageIndex, image: prize.image, customName: prize.customName,
-            credential: account.credential
+            ...(coins ? { rewardKind: "coins", coins } : { credential: account.credential })
           };
-          Object.assign(account, { status: "issued", userId: id, issuedAt: now });
+          const previousAccount = account && { ...account };
+          if (account) Object.assign(account, { status: "issued", userId: id, issuedAt: now });
           rememberProfile(u);
           const d = user(id);
+          if (coins) d.bonusCoins = bonusWallet(id).balance + coins;
           d.lastFree = now;
           d.history.push(result);
           if (!flushSave()) {
             if (previous) db.users[id] = previous;
             else delete db.users[id];
-            account.status = "available";
-            delete account.userId;
-            delete account.issuedAt;
+            if (account) {
+              for (const key of Object.keys(account)) delete account[key];
+              Object.assign(account, previousAccount);
+            }
             return send(res, 500, { error: "Не удалось сохранить результат. Попробуйте ещё раз." });
           }
           dirty = true;
           backupSoon();
-          return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN });
+          return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN, wallet: bonusWallet(id) });
         }
 
         if (req.method === "POST" && url === "/api/admin/roulette-prizes") {
@@ -3326,7 +3419,7 @@ const server =
           if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
 
           const { index, name, imageData } = (await readBody(req)) || {};
-          if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) {
+          if (!Number.isInteger(index) || index < 1 || index > 6) {
             return send(res, 400, { error: "Выберите приз." });
           }
           const title = typeof name === "string" ? name.trim() : "";
@@ -3374,7 +3467,7 @@ const server =
               const { values } = await readBody(req);
               const weights = Array.isArray(values) ? [0, ...values] : null;
               if (!validPrizeWeights(weights)) {
-                return send(res, 400, { error: "Укажите вес от 0 до 100 для каждого приза и положительный вес хотя бы для одного." });
+                return send(res, 400, { error: "Укажите вес от 0 до 100 для каждого приза. Хотя бы один приз с монетами должен иметь положительный вес." });
               }
               const previous = db.chances.free;
               db.chances.free = weights;
@@ -3390,7 +3483,7 @@ const server =
 
           if (req.method === "POST") {
             const { index, lines, removeId } = await readBody(req);
-            if (!Number.isInteger(index) || index < 1 || index >= FREE_PRIZES.length) {
+            if (!Number.isInteger(index) || index < 1 || index > 6) {
               return send(res, 400, { error: "Выберите приз." });
             }
             const previous = db.rouletteStock[String(index)];
@@ -3409,7 +3502,7 @@ const server =
             dirty = true;
             backupSoon();
           }
-          const prizes = freePrizeOptions().map(prize => ({
+          const prizes = freePrizeOptions().filter(prize => prize.rewardKind !== "coins").map(prize => ({
             ...prize,
             items: (db.rouletteStock[String(prize.imageIndex)] || [])
               .filter(item => item.status === "available")
@@ -3460,6 +3553,8 @@ const server =
 
                 return {
                   t: item.t,
+                  rewardKind: item.rewardKind,
+                  coins: item.coins,
                   credential: item.credential || "",
 
                   type:
@@ -3937,6 +4032,7 @@ const server =
           return send(res, 200, {
             products,
             telegramContact: u?.username ? "@" + u.username : "",
+            wallet: u ? bonusWallet(u.id) : null,
             categories: shopCategories(),
             isAdmin: permissions.includes("products"),
             isOwner: Boolean(u && isAdmin(u)),
@@ -4117,18 +4213,33 @@ const server =
 
           let price = Number(st.priceStars);
           const code = String(b.promo || "").trim().toUpperCase();
+          if (b.useCoins !== undefined && typeof b.useCoins !== "boolean") return send(res, 400, { error: "Некорректный выбор бонусов." });
+          if (code && b.useCoins) return send(res, 400, { error: "Выберите монеты или промокод: скидки не суммируются." });
           if (code) {
             const promo = db.promos[code];
             if (!promoAppliesTo(promo, productId)) return send(res, 400, { error: "Промокод недействителен для этого товара." });
             if (db.promoUses[`${u.id}:${productId}`]) return send(res, 409, { error: "Вы уже использовали промокод для этого товара." });
             price = Math.max(1, Math.ceil(price * (100 - promo.percent) / 100));
           }
+          const coins = b.useCoins ? bonusDiscount(u.id, price) : 0;
+          if (b.useCoins && !coins) return send(res, 409, { error: "Монет недостаточно или цена слишком мала для скидки. Обновите баланс." });
+          if (b.useCoins && (b.bonusCoins !== coins || b.priceStars !== price)) {
+            return send(res, 409, { error: "Баланс или цена изменились. Откройте карточку товара заново." });
+          }
+          const basePrice = price;
+          price -= coins;
           const contact = checkoutContact(u, b.email);
           if (!contact) return send(res, 400, { error: "Укажите корректный email или добавьте имя пользователя в Telegram." });
           if (!saveCheckoutContact(product, u, contact, "Stars", price)) {
             return send(res, 503, { error: "Не удалось сохранить контакт. Попробуйте позже." });
           }
           const payload = `${code ? "buypromo" : "buyacc"}:${productId}:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
+          if (coins) {
+            db.bonusInvoices[payload] = { userId: String(u.id), productId, basePrice, price, coins,
+              status: "created", expiresAt: Date.now() + BONUS_INVOICE_TTL };
+            if (!flushSave()) { delete db.bonusInvoices[payload]; return send(res, 500, { error: "Не удалось сохранить бонусный счёт." }); }
+            dirty = true; backupSoon();
+          }
           if (code) {
             db.promoInvoices[payload] = { userId: String(u.id), productId, price, code };
             if (!flushSave()) { delete db.promoInvoices[payload]; return send(res, 500, { error: "Не удалось сохранить счёт." }); }
