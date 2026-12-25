@@ -1080,7 +1080,7 @@ let telegramContact = "", coinWallet = null;
 function showCoinWallet(wallet) {
   coinWallet = wallet;
   $("shopBonusWallet").hidden = !wallet;
-  $("shopBonusWallet").textContent = wallet ? "🪙 Монеты: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "") + " · Скидка до 10% при оплате Stars" : "";
+  $("shopBonusWallet").textContent = wallet ? "🪙 Монеты: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "") + " · Скидка до 10%" : "";
 }
 function filterPrice(p){
   if($('filterCurrency').value==='stars')return p.auto&&Number.isFinite(Number(p.priceStars))&&Number(p.priceStars)>0?Number(p.priceStars):null;
