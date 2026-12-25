@@ -347,6 +347,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
   </g>
   <g class="snowflake-sparkles" fill="#d9fff1"><circle cx="27" cy="52" r="2"/><circle cx="169" cy="47" r="2.5"/><circle cx="175" cy="144" r="1.8"/><circle cx="40" cy="154" r="1.5"/></g>
 </svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Играть бесплатно</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
+<p id="shopBonusWallet" class="muted" hidden></p>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
 <div class="shop-tabs" id="shopTabs" role="tablist"></div>
@@ -1075,7 +1076,12 @@ for(const id of ['navProduct','navPurchases','navReviews','navManagers','navSett
 const catOf=p=>categories.some(c=>c.id===p.category)?p.category:"stock";
 const rubles = new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0 });
 const rubPrice = p => p.priceKopecks ? rubles.format(p.priceKopecks / 100) : "";
-let telegramContact = "";
+let telegramContact = "", coinWallet = null;
+function showCoinWallet(wallet) {
+  coinWallet = wallet;
+  $("shopBonusWallet").hidden = !wallet;
+  $("shopBonusWallet").textContent = wallet ? "🪙 Монеты: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "") + " · Скидка до 10% при оплате Stars" : "";
+}
 function filterPrice(p){
   if($('filterCurrency').value==='stars')return p.auto&&Number.isFinite(Number(p.priceStars))&&Number(p.priceStars)>0?Number(p.priceStars):null;
   return p.priceKopecks ? p.priceKopecks / 100 : null;
@@ -1221,7 +1227,7 @@ async function changeCategory(body){
   finally{button.disabled=false}
 }
 $('addCategory').onclick=async()=>{if(await changeCategory({action:'add',name:$('newCategoryName').value,icon:$('newCategoryIcon').value.trim()||'🛍️',subtitle:$('newCategorySubtitle').value}))['newCategoryName','newCategoryIcon','newCategorySubtitle'].forEach(id=>$(id).value='')};
-async function load(){const host=$("products");try{const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];telegramContact=d.telegramContact||"";categories=d.categories||[];renderCategories();window.__isAdmin=!!d.isAdmin;window.__rights=d.permissions||[];window.__stock=window.__rights.includes("stock");window.__reviewOwner=window.__rights.includes("review_moderation");const invite=window.__rights.includes("review_invites");shopOwner=!!d.isOwner;$("productEditor").hidden=!d.isAdmin;$("reviewInviteControls").hidden=!invite;$("reviewModerationControls").hidden=!window.__reviewOwner;updateAdminMenu();if(d.isOwner&&!window.__managersLoaded){window.__managersLoaded=true;loadManagers()}if(emoteCatalog)indexEmotes();renderCatalog();openLinkedCatalogProduct()}catch(e){host.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
+async function load(){const host=$("products");try{const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];telegramContact=d.telegramContact||"";showCoinWallet(d.wallet||null);categories=d.categories||[];renderCategories();window.__isAdmin=!!d.isAdmin;window.__rights=d.permissions||[];window.__stock=window.__rights.includes("stock");window.__reviewOwner=window.__rights.includes("review_moderation");const invite=window.__rights.includes("review_invites");shopOwner=!!d.isOwner;$("productEditor").hidden=!d.isAdmin;$("reviewInviteControls").hidden=!invite;$("reviewModerationControls").hidden=!window.__reviewOwner;updateAdminMenu();if(d.isOwner&&!window.__managersLoaded){window.__managersLoaded=true;loadManagers()}if(emoteCatalog)indexEmotes();renderCatalog();openLinkedCatalogProduct()}catch(e){host.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
 function renderCatalog(){const host=$('products');if(!products.length&&!categories.length)return;const valid=updateFilterUI(),list=valid?visible():[];$('filterCount').textContent=valid?'Найдено товаров: '+list.length:'Исправьте значения фильтров';if(!list.length){host.innerHTML=`<div class="empty">${esc(valid?"Нет товаров по выбранным фильтрам или в этом разделе пока нет товаров.":"Проверьте значения фильтров.")}</div>`;openFromLink();return}
 host.innerHTML=list.map(p=>{const imgs=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));return `<article class="card clickable" data-id="${p.id}" tabindex="0" role="button">${imgs.length?`<div class="gallery"><img class="gallery-main" loading="lazy" decoding="async" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img loading="lazy" decoding="async" src="${esc(imageUrl(im))}" alt="Фото ${i+1}" onclick="this.closest('.gallery').querySelector('.gallery-main').src=this.src">`).join("")}</div>`:""}</div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}<div class="body">${p.quantity>0?"":`<div class="product-badge unavailable">Нет в наличии</div>`}<h2>${esc(p.name)}</h2>${p.description?`<p class="desc clamp">${esc(p.description)}</p>`:""}${Number.isInteger(p.skinCount)?`<p class="purchase-info skin-count">🎨 Скинов: ${p.skinCount}</p>`:""}<div class="more">Подробнее →</div><div class="meta"><span class="price">${esc(rubPrice(p)||"Цена уточняется")}${p.auto&&p.priceKopecks?` · ${p.priceStars} ⭐`:""}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><p class="purchase-info purchase-method">${p.priceKopecks?(p.auto?"СБП или Telegram Stars":"Оплата в рублях"):"Покупка недоступна"}</p>${p.quantity>0&&p.priceKopecks?`<button class="autobuy" onclick="openProduct(${Number(p.id)})">Купить · ${esc(rubPrice(p))}</button>`:""}${window.__isAdmin||window.__stock?`<div>ID товара: ${Number(p.id)}</div><div class="actions">${window.__isAdmin?`<button onclick="edit(${p.id})">Изменить</button><button class="delete" onclick="removeProduct(${p.id})">Удалить</button>`:""}${window.__stock&&catOf(p)!=="stock"?`<button onclick="edit(${p.id})">Склад</button>`:""}</div>`:""}</div></article>`}).join("");
 openFromLink()}
@@ -1354,7 +1360,7 @@ async function checkoutProduct(p,button,promo){
   const email = checkoutEmail();
   if (email === null) return;
   const original=button.textContent;button.disabled=true;button.textContent="Создаём счёт…";
-  try{const r=await api("/api/shop-invoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:p.id,promo,email})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось создать счёт");tg.openInvoice(d.invoiceUrl,status=>{if(status==="paid"){if(p.withEmail){openProduct(p.id);$("mContent").innerHTML=`<div class="body"><h2>✅ Оплата получена</h2><p>Данные аккаунта придут в личные сообщения бота.</p><p style="white-space:pre-wrap">${esc(p.emailNotice||defaultEmailNotice)}</p></div>`}else{toast("Оплата получена! Проверьте личные сообщения от бота.");if(openedId===p.id)closeProduct()}setTimeout(load,1500)}else{button.disabled=false;button.textContent=original;if(status==="failed")toast("Оплата не прошла.")}})}catch(err){button.disabled=false;button.textContent=original;toast(err.message)}
+  try{const r=await api("/api/shop-invoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:p.id,promo,email,useCoins:!!$("useCoins")?.checked,bonusCoins:Number($("useCoins")?.value||0),priceStars:p.priceStars})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось создать счёт");tg.openInvoice(d.invoiceUrl,status=>{if(status==="paid"){if(p.withEmail){openProduct(p.id);$("mContent").innerHTML=`<div class="body"><h2>✅ Оплата получена</h2><p>Данные аккаунта придут в личные сообщения бота.</p><p style="white-space:pre-wrap">${esc(p.emailNotice||defaultEmailNotice)}</p></div>`}else{toast("Оплата получена! Проверьте личные сообщения от бота.");if(openedId===p.id)closeProduct()}setTimeout(load,1500)}else{load();button.disabled=false;button.textContent=original;if(status==="failed")toast("Оплата не прошла.")}})}catch(err){button.disabled=false;button.textContent=original;toast(err.message)}
 }
 
 window.openProduct=function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id),isAuto=!!p.auto, canBuy=p.quantity>0&&!!p.priceKopecks;
@@ -1363,14 +1369,22 @@ ${canBuy?`<div class="checkout-form">
 ${telegramContact?`<p>Контакт для связи · ${esc(telegramContact)}</p>`:""}
 <label>${telegramContact?"Другой контакт (email, необязательно)":"Email для связи по покупке и возвратам"}<input id="buyerEmail" type="email" autocomplete="email" maxlength="254" ${telegramContact?"":"required"}></label>
 <button class="autobuy" type="button" id="rubBuyBtn">Оплатить через СБП · ${esc(rubPrice(p))}</button>
-${isAuto?`<input id="promoInput" placeholder="Промокод для Stars (необязательно)" autocomplete="off"><button class="autobuy" type="button" id="autoBuyBtn">Купить за ${p.priceStars} ⭐</button>`:""}
+${isAuto?`${coinWallet?`<p class="muted">🪙 Доступно: ${coinWallet.available} монет. 1 монета = скидка 1 ⭐, до 10% заказа. Монеты не выводятся в деньги.</p><label><input id="useCoins" type="checkbox" value="${Math.min(coinWallet.available,Math.floor(p.priceStars/10))}" style="width:auto" ${coinWallet.available>0&&Math.floor(p.priceStars/10)>0?"":"disabled"}> Списать монеты: ${Math.min(coinWallet.available,Math.floor(p.priceStars/10))}</label>`:""}<input id="promoInput" placeholder="Промокод для Stars (необязательно)" autocomplete="off"><button class="autobuy" type="button" id="autoBuyBtn">Купить за ${p.priceStars} ⭐</button>`:""}
 <p class="muted">При нажатии на кнопку оплаты контакт сохраняется для связи по покупке и возвратам.</p><p class="checkout-status" id="checkoutStatus" role="status"></p></div>`:""}
 ${p.lockerToken?`<button type="button" class="mgr locker-view" id="lockerOpen">🎒 Посмотреть шкафчик</button>`:""}<div class="mgr-row"><button class="mgr" id="mgrBtn">💬 Поддержка @${MANAGER_USERNAME}</button><button class="mgr-copy" id="mgrCopy" aria-label="Скопировать ссылку на менеджера" title="Скопировать ссылку на менеджера">📋</button></div><button class="copy" id="copyBtn">🔗 Скопировать ссылку на оффер</button><div class="linkbox">${esc(link)}</div></div>`;
 if(p.lockerToken)$("lockerOpen").onclick=()=>{if(!/^[a-f0-9]{20}$/.test(p.lockerToken))return;$("lockerFrame").src=API_BASE+"/l/"+p.lockerToken;$("lockerOverlay").hidden=false;$("lockerClose").focus()};
 $("copyBtn").onclick=async e=>{const b=e.currentTarget,ok=await copyText(link);b.textContent=ok?"✅ Ссылка скопирована":"Выделите и скопируйте ссылку ниже";b.classList.toggle("ok",ok);if(ok)toast("Ссылка скопирована");setTimeout(()=>{b.textContent="🔗 Скопировать ссылку на оффер";b.classList.remove("ok")},2200)};
 if(canBuy){
   $("rubBuyBtn").onclick=e=>checkoutRub(p,e.currentTarget);
-  if(isAuto)$("autoBuyBtn").onclick=e=>checkoutProduct(p,e.currentTarget,$("promoInput").value);
+  if(isAuto){
+    $("autoBuyBtn").onclick=e=>checkoutProduct(p,e.currentTarget,$("promoInput").value);
+    if($("useCoins"))$("useCoins").onchange=()=>{
+      const checked=$("useCoins").checked;
+      if(checked)$("promoInput").value="";
+      $("promoInput").disabled=checked;
+      $("autoBuyBtn").textContent="Купить за "+(p.priceStars-(checked?Number($("useCoins").value):0))+" ⭐";
+    };
+  }
 }
 $("mgrBtn").onclick=()=>openTgLink(MANAGER_LINK);
 $("mgrCopy").onclick=async e=>{const b=e.currentTarget,ok=await copyText(MANAGER_LINK);b.textContent=ok?"✅":"📋";b.classList.toggle("ok",ok);toast(ok?"Ссылка на менеджера скопирована":"Скопируйте вручную: "+MANAGER_LINK);setTimeout(()=>{b.textContent="📋";b.classList.remove("ok")},2200)};
