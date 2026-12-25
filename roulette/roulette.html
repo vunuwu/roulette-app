@@ -53,6 +53,8 @@ h1 span{color:#c0f2da}
 .reel-slide.with-caption img{position:absolute;inset:0;height:56%;object-position:top;mask-image:linear-gradient(black 56%,transparent)}
 .reel-slide.no-photo{justify-content:center}
 .reel-slide.no-photo .reel-caption{padding:12px}
+.reel-slide.coin-prize{background:radial-gradient(ellipse at top,rgba(170,125,43,.5),#152d3f 80%)}
+.coin-art{font-size:64px;line-height:1;filter:drop-shadow(0 8px 18px rgba(245,190,75,.25))}
 .reel-caption{position:relative;padding:8px 14px 12%;font-size:clamp(16px,5vw,27px);font-weight:800;line-height:1.14;text-shadow:0 2px 8px #08152b}
 .reel-caption small{display:block;margin-top:5px;font-size:clamp(10px,2.8vw,13px);font-weight:700;color:#d0e9f9}
 .reel-slide .reel-caption-overlay{position:absolute;inset:auto 0 0;padding:20px 12px 10px;background:linear-gradient(transparent,rgba(8,21,43,.96))}
@@ -103,7 +105,7 @@ footer{margin-top:18px}
 <main>
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <p class="sub">Гарантированный приз из наличия</p>
+  <p class="sub">Каждое вращение приносит монеты или аккаунт</p>
   <a class="shortcut" href="/reviews?from=roulette"><span class="shortcut-icon" aria-hidden="true">⭐</span><span class="shortcut-copy"><strong>Отзывы покупателей</strong><small>Оценки и впечатления о покупках</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <a class="shortcut" href="/shop.html"><span class="shortcut-icon" aria-hidden="true">🛍️</span><span class="shortcut-copy"><strong>Выбрать аккаунт</strong><small>Каталог аккаунтов Fortnite</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <div class="reel-wrap" aria-hidden="true">
@@ -113,6 +115,8 @@ footer{margin-top:18px}
   <section class="spin-actions">
     <h2>Бесплатная рулетка</h2>
     <p class="muted">Одна попытка в сутки. Покупка в магазине не нужна.</p>
+    <p class="muted">Призы: 1–5 монет, редкий бонус 25 монет или аккаунт. Одна монета = скидка 1 ⭐ при оплате Stars. Можно оплатить до 10% заказа, без совмещения с промокодом. Монеты не выводятся в деньги.</p>
+    <p id="bonusWallet" hidden></p>
     <button id="spin" type="button" disabled>🎁 Бесплатная прокрутка</button>
     <p id="status" class="muted" role="status"></p>
     <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
@@ -230,6 +234,13 @@ function makeSlide(prize) {
   } else {
     tile.classList.add("no-photo");
   }
+  if (prize.rewardKind === "coins") {
+    tile.classList.add("coin-prize");
+    const coin = document.createElement("span");
+    coin.className = "coin-art";
+    coin.textContent = "🪙";
+    tile.appendChild(coin);
+  }
   const plainArt = !src || (!custom && !artwork[prize.imageIndex]);
   if (plainArt || custom || prize.customName) {
     if (plainArt) tile.classList.add("with-caption");
@@ -276,12 +287,23 @@ function showResult(result) {
     const credentials = document.createElement("pre");
     credentials.textContent = result.credential;
     output.appendChild(credentials);
+  } else if (result.rewardKind === "coins") {
+    const shop = document.createElement("a");
+    shop.href = "/shop.html";
+    shop.textContent = "Монеты начислены · Перейти в магазин";
+    output.appendChild(shop);
   } else if (result.imageIndex) {
     const manager = document.createElement("a");
     manager.href = "https://t.me/honestitg";
     manager.textContent = "Написать менеджеру, чтобы получить приз";
     output.appendChild(manager);
   }
+}
+
+function showWallet(wallet) {
+  if (!wallet) return;
+  $("bonusWallet").hidden = false;
+  $("bonusWallet").textContent = "🪙 Доступно монет: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "");
 }
 
 function updateTimer() {
@@ -308,6 +330,7 @@ async function load() {
     showTiles(state.result);
     available = state.available;
     showResult(state.result);
+    showWallet(state.wallet);
     nextAt = Date.now() + state.leftMs;
     updateTimer();
   } catch (error) {
@@ -322,7 +345,7 @@ $("spin").onclick = async () => {
   updateTimer();
   $("status").textContent = "Определяем результат…";
   try {
-    const { result, leftMs } = await api("/api/free-spin", {});
+    const { result, leftMs, wallet } = await api("/api/free-spin", {});
     nextAt = Date.now() + leftMs;
     const strip = showTiles(result, true);
     const end = reelPosition(landingIndex);
@@ -339,6 +362,7 @@ $("spin").onclick = async () => {
       strip.style.transform = end;
     }
     showResult(result);
+    showWallet(wallet);
     spinning = false;
     updateTimer();
   } catch (error) {
@@ -462,8 +486,8 @@ function renderPrizeEditor() {
 
 function showPrizeSettings(values) {
   const previous = $("editPrize").value;
-  prizeSettings = values;
-  $("editPrize").replaceChildren(...values.map(prize => new Option(prize.name, prize.imageIndex)));
+  prizeSettings = values.filter(prize => prize.rewardKind !== "coins");
+  $("editPrize").replaceChildren(...prizeSettings.map(prize => new Option(prize.name, prize.imageIndex)));
   if (previous) $("editPrize").value = previous;
   renderPrizeEditor();
 }
