@@ -85,6 +85,26 @@
     .publish-box button { background: linear-gradient(135deg, rgba(120,255,200,.25), rgba(80,200,160,.12)); color: #e7f8ee; font: 700 13px var(--font); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; }
     .publish-box button:disabled { opacity: .6; cursor: default; }
     .publish-status { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--mint); }
+    .publish-editor { position: fixed; z-index: 30; inset: 0; display: grid; grid-template-rows: auto 1fr; gap: 14px; padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); overflow-y: auto; background: radial-gradient(ellipse at 12% 0, rgba(62,132,105,.32), transparent 40%), #091922; }
+    .publish-editor[hidden] { display: none; }
+    .publish-editor-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .publish-editor-header h3 { margin: 0; font-size: clamp(20px, 4vw, 28px); }
+    .publish-editor-header button,.publish-editor-actions button { color: #e7f8ee; font: 700 14px var(--font); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; background: rgba(222,255,243,.09); }
+    .publish-editor-body { width: min(720px, 100%); margin: 0 auto; display: grid; align-content: start; gap: 16px; }
+    .publish-editor-intro { line-height: 1.5; }
+    .publish-editor label { display: grid; gap: 7px; color: #c9e0d7; font-size: 13px; font-weight: 600; }
+    .publish-editor input[type=text],.publish-editor textarea,.publish-editor select { width: 100%; min-width: 0; min-height: 46px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2,17,25,.48); color: var(--text); font: 14px var(--font); }
+    .publish-editor textarea { min-height: 120px; resize: vertical; line-height: 1.5; }
+    .publish-editor input[type=file] { width: 100%; color: var(--muted); font: 13px var(--font); }
+    .publish-editor-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(130px,.55fr); gap: 12px; }
+    .publish-photo-note { font-size: 12px; line-height: 1.5; }
+    .publish-photo-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px,1fr)); gap: 9px; }
+    .publish-photo-previews img { width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line); border-radius: 12px; background: #122b36; }
+    .publish-editor-status { min-height: 20px; color: #baf3d8; font-size: 13px; }
+    .publish-editor-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .publish-editor-actions button[type=submit] { flex: 1 1 190px; min-height: 50px; border-color: rgba(167,255,211,.38); background: linear-gradient(135deg,#257c5a,#18513f); font-size: 15px; }
+    .publish-editor-actions button:disabled { opacity: .6; cursor: default; }
+    @media(max-width:520px) { .publish-editor-grid { grid-template-columns: 1fr; gap: 14px; } .publish-editor { padding-left: 13px; padding-right: 13px; } }
     .product-header button, .product-tabs button, .pagination button, .filters button, .locker-categories button, .locker-more, .card-copy, #product-copy { background: linear-gradient(135deg, rgba(215,255,240,.11), rgba(159,221,210,.045)); color: #e7f8ee; font: 700 13px var(--font); cursor: pointer; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; box-shadow: inset 0 1px rgba(255,255,255,.04); }
     .card-copy { color: #b7d4c7; font-size: 11px; background: rgba(220,255,245,.035); border-color: rgba(214,245,242,.1); box-shadow: none; }
     .card-copy:disabled, #product-copy:disabled { opacity: .6; cursor: default; }
@@ -270,11 +290,34 @@
       <div id="product-links" class="product-links" hidden><button id="product-copy" type="button" data-copy-label="Скопировать ссылку" aria-label="Скопировать ссылку на карточку">Скопировать ссылку</button><input id="product-copy-value" class="copy-value" type="url" readonly aria-label="Ссылка на карточку в тестовом каталоге" hidden></div>
       <a id="supplier-link" class="supplier-link" target="_blank" rel="noopener noreferrer" aria-label="Открыть товар на RoboGames" hidden>Товар на RoboGames ↗</a>
       <div id="publish-box" class="publish-box" hidden>
-        <select id="publish-category" aria-label="Раздел магазина"></select>
-        <input id="publish-price" type="text" inputmode="decimal" aria-label="Цена в магазине, ₽" placeholder="Цена, ₽">
-        <button id="publish-button" type="button">Выложить в наличие</button>
+        <button id="publish-button" type="button">Подготовить карточку и выложить</button>
         <p id="publish-status" class="publish-status" role="status"></p>
       </div>
+      <section id="publish-editor" class="publish-editor" aria-labelledby="publish-editor-title" hidden>
+        <header class="publish-editor-header">
+          <h3 id="publish-editor-title">Подготовка карточки</h3>
+          <button id="publish-editor-back" type="button">← К аккаунту</button>
+        </header>
+        <form id="publish-editor-form" class="publish-editor-body">
+          <p class="publish-editor-intro">Проверьте, как товар будет выглядеть в магазине. Перед выкладкой можно изменить название, описание, фото, раздел и цену.</p>
+          <label>Название <input id="publish-name" type="text" maxlength="120" required></label>
+          <label>Описание <textarea id="publish-description" maxlength="2000"></textarea></label>
+          <label>Фото товара (до 7 штук)
+            <input id="publish-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+            <span class="publish-photo-note">Добавьте свои фото. JPG, PNG или WEBP, до 3 МБ каждое. Если фото не выбрать, в карточке будет заглушка.</span>
+          </label>
+          <div id="publish-photo-previews" class="publish-photo-previews" aria-live="polite"></div>
+          <div class="publish-editor-grid">
+            <label>Раздел магазина <select id="publish-category" required></select></label>
+            <label>Цена, ₽ <input id="publish-price" type="text" inputmode="decimal" maxlength="60" required></label>
+          </div>
+          <p id="publish-editor-status" class="publish-editor-status" role="status" aria-live="polite"></p>
+          <div class="publish-editor-actions">
+            <button id="publish-editor-cancel" type="button">Отмена</button>
+            <button id="publish-editor-submit" type="submit">Выложить в магазин</button>
+          </div>
+        </form>
+      </section>
       <div id="product-tabs" class="product-tabs" role="group" aria-label="Разделы товара">
         <button type="button" data-section="account" aria-pressed="false">Учётная запись</button>
         <button type="button" data-section="locker" aria-pressed="false">Шкафчик</button>
@@ -745,8 +788,12 @@
       showProductSection("locker");
     }
 
-    let publishConfig = null, publishRequestId = 0;
+    let publishConfig = null, publishRequestId = 0, publishEditingItem = null, publishImagesData = [];
     const publishWaiting = new Map();
+    const publishEditor = document.querySelector("#publish-editor");
+    const publishForm = document.querySelector("#publish-editor-form");
+    const publishPhotoInput = document.querySelector("#publish-photos");
+    const publishPhotoPreviews = document.querySelector("#publish-photo-previews");
     window.addEventListener("message", event => {
       if (event.source !== parent) return;
       if (event.data?.type === "catalog-publish-config") {
@@ -754,15 +801,13 @@
         if (dialog.open && selectedProduct) setupPublish(selectedProduct);
       }
       if (event.data?.type === "catalog-publish-result") {
-        const done = publishWaiting.get(event.data.requestId);
-        if (done) done(event.data);
+        publishWaiting.get(event.data.requestId)?.(event.data);
       }
     });
     const publishedIds = new Set();
     function setupPublish(item) {
-      const box = document.querySelector("#publish-box");
-      box.hidden = !publishConfig || !liveData?.roboGames || !item.id || parent === window;
-      if (box.hidden) return;
+      document.querySelector("#publish-box").hidden = !publishConfig || !liveData?.roboGames || !item.id || parent === window;
+      if (document.querySelector("#publish-box").hidden) return;
       const select = document.querySelector("#publish-category");
       const previous = select.value;
       select.replaceChildren(...publishConfig.categories.map(category => {
@@ -776,28 +821,107 @@
       const button = document.querySelector("#publish-button");
       const status = document.querySelector("#publish-status");
       button.disabled = publishedIds.has(item.id);
-      status.textContent = publishedIds.has(item.id) ? "✓ Уже выложен в магазин" : "";
-      button.onclick = () => {
-        if (button.disabled) return;
-        button.disabled = true;
-        status.textContent = "Выкладываем…";
-        const requestId = ++publishRequestId;
-        const timer = setTimeout(() => publishWaiting.get(requestId)?.({ error: "Нет ответа. Проверьте магазин и попробуйте ещё раз." }), 30000);
-        publishWaiting.set(requestId, result => {
-          clearTimeout(timer);
-          publishWaiting.delete(requestId);
-          if (result.ok) publishedIds.add(item.id);
-          if (selectedProduct !== item) return;
-          button.disabled = Boolean(result.ok);
-          status.textContent = result.ok ? "✓ Выложен в магазин (1 шт.)" : result.error || "Не удалось выложить.";
-        });
-        parent.postMessage({
-          type: "catalog-publish-request", requestId, id: item.id,
-          category: select.value, price: document.querySelector("#publish-price").value
-        }, "*");
-      };
+      status.textContent = publishedIds.has(item.id) ? "\u2713 \u0423\u0436\u0435 \u0432\u044b\u043b\u043e\u0436\u0435\u043d \u0432 \u043c\u0430\u0433\u0430\u0437\u0438\u043d" : "";
+      if (button.disabled) publishEditor.hidden = true;
+      button.onclick = () => openPublishEditor(item);
     }
-
+    function openPublishEditor(item) {
+      if (publishedIds.has(item.id)) return;
+      publishEditingItem = item;
+      publishImagesData = [];
+      publishPhotoInput.value = "";
+      publishPhotoPreviews.replaceChildren();
+      document.querySelector("#publish-name").value = item.name || ("\u0410\u043a\u043a\u0430\u0443\u043d\u0442 Fortnite \u00b7 " + item.id);
+      document.querySelector("#publish-description").value = [
+        "\u0421\u043a\u0438\u043d\u043e\u0432: " + item.skins,
+        Number.isFinite(item.days) ? "\u041e\u0442\u043b\u0451\u0436\u043a\u0430: " + item.days + " \u0434\u043d." : "",
+        item.emailVerified === true ? "\u041f\u043e\u0447\u0442\u0430 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0430" : item.emailVerified === false ? "\u041f\u043e\u0447\u0442\u0430 \u043d\u0435 \u043f\u043e\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043d\u0430" : ""
+      ].filter(Boolean).join("\n");
+      document.querySelector("#publish-price").value = String(item.price).replace(".", ",");
+      document.querySelector("#publish-editor-status").textContent = "";
+      document.querySelector("#publish-editor-submit").disabled = false;
+      publishEditor.hidden = false;
+      document.querySelector("#publish-name").focus();
+    }
+    function closePublishEditor() {
+      publishEditor.hidden = true;
+      publishEditingItem = null;
+      publishImagesData = [];
+      publishPhotoInput.value = "";
+      publishPhotoPreviews.replaceChildren();
+    }
+    document.querySelector("#publish-editor-back").onclick = closePublishEditor;
+    document.querySelector("#publish-editor-cancel").onclick = closePublishEditor;
+    publishPhotoInput.onchange = async () => {
+      const files = Array.from(publishPhotoInput.files || []);
+      const status = document.querySelector("#publish-editor-status");
+      publishImagesData = [];
+      publishPhotoPreviews.replaceChildren();
+      if (files.length > 7) {
+        publishPhotoInput.value = "";
+        status.textContent = "\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u043d\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 7 \u0444\u043e\u0442\u043e.";
+        return;
+      }
+      if (files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3 * 1024 * 1024)) {
+        publishPhotoInput.value = "";
+        status.textContent = "\u041a\u0430\u0436\u0434\u043e\u0435 \u0444\u043e\u0442\u043e \u2014 JPG, PNG \u0438\u043b\u0438 WEBP \u0434\u043e 3 \u041c\u0411.";
+        return;
+      }
+      try {
+        publishImagesData = await Promise.all(files.map(file => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u043f\u0440\u043e\u0447\u0438\u0442\u0430\u0442\u044c \u0444\u043e\u0442\u043e."));
+          reader.readAsDataURL(file);
+        })));
+        publishPhotoPreviews.replaceChildren(...publishImagesData.map((src, index) => {
+          const image = document.createElement("img");
+          image.src = src;
+          image.alt = "\u0424\u043e\u0442\u043e " + (index + 1);
+          return image;
+        }));
+        status.textContent = publishImagesData.length ? "\u0424\u043e\u0442\u043e \u0433\u043e\u0442\u043e\u0432\u044b \u043a \u0432\u044b\u043a\u043b\u0430\u0434\u043a\u0435." : "";
+      } catch (error) {
+        publishImagesData = [];
+        publishPhotoInput.value = "";
+        status.textContent = error.message;
+      }
+    };
+    publishForm.onsubmit = event => {
+      event.preventDefault();
+      const item = publishEditingItem;
+      const name = document.querySelector("#publish-name").value.trim();
+      if (!item || !name) {
+        document.querySelector("#publish-editor-status").textContent = "\u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0442\u043e\u0432\u0430\u0440\u0430.";
+        return;
+      }
+      const submit = document.querySelector("#publish-editor-submit");
+      const status = document.querySelector("#publish-editor-status");
+      submit.disabled = true;
+      status.textContent = "\u0412\u044b\u043a\u043b\u0430\u0434\u044b\u0432\u0430\u0435\u043c \u0432 \u043c\u0430\u0433\u0430\u0437\u0438\u043d\u2026";
+      const requestId = ++publishRequestId;
+      const timer = setTimeout(() => publishWaiting.get(requestId)?.({ error: "\u041d\u0435\u0442 \u043e\u0442\u0432\u0435\u0442\u0430. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u043c\u0430\u0433\u0430\u0437\u0438\u043d \u0438 \u043f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u0435\u0449\u0451 \u0440\u0430\u0437." }), 60000);
+      publishWaiting.set(requestId, result => {
+        clearTimeout(timer);
+        publishWaiting.delete(requestId);
+        if (result.ok) publishedIds.add(item.id);
+        submit.disabled = Boolean(result.ok);
+        if (result.ok) {
+          document.querySelector("#publish-status").textContent = "\u2713 \u0412\u044b\u043b\u043e\u0436\u0435\u043d \u0432 \u043c\u0430\u0433\u0430\u0437\u0438\u043d (1 \u0448\u0442.)";
+          closePublishEditor();
+        } else {
+          status.textContent = result.error || "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0432\u044b\u043b\u043e\u0436\u0438\u0442\u044c.";
+        }
+      });
+      parent.postMessage({
+        type: "catalog-publish-request", requestId, id: item.id,
+        category: document.querySelector("#publish-category").value,
+        price: document.querySelector("#publish-price").value,
+        name,
+        description: document.querySelector("#publish-description").value,
+        imagesData: publishImagesData
+      }, "*");
+    };
     async function showProductSection(section) {
       const item = selectedProduct;
       const requestId = ++lockerRequestId;
