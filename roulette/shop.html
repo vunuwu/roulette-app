@@ -754,7 +754,7 @@ window.addEventListener('message',async event=>{
     let result;
     try{
       const r=await api('/api/admin/catalog-preview/publish',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:message.id,category:String(message.category||''),price:String(message.price||'')})});
+        body:JSON.stringify({id:message.id,category:String(message.category||''),price:String(message.price||''),name:String(message.name||''),description:String(message.description||''),imagesData:Array.isArray(message.imagesData)?message.imagesData:[]})});
       const d=await r.json();
       if(!r.ok)throw Error(d.error||'Не удалось выложить товар.');
       result={ok:true};
