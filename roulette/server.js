@@ -3891,6 +3891,24 @@ const server =
           }
           const item = await findCatalogItem(supplierId);
           if (!item) return send(res, 404, { error: "Аккаунт не найден в каталоге. Обновите каталог." });
+          const name = String(b.name ?? item.name ?? "Аккаунт Fortnite").trim().slice(0, 120);
+          if (!name) return send(res, 400, { error: "Укажите название товара." });
+          const description = typeof b.description === "string" ? b.description.trim().slice(0, 2000) : "";
+          const incomingImages = b.imagesData === undefined ? [] : b.imagesData;
+          if (!Array.isArray(incomingImages) || incomingImages.length > 7) {
+            return send(res, 400, { error: "Можно загрузить не более 7 фотографий." });
+          }
+          const decodedImages = [];
+          for (const imageData of incomingImages) {
+            if (typeof imageData !== "string") return send(res, 400, { error: "Некорректное фото." });
+            const match = imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+            if (!match) return send(res, 400, { error: "Фото должно быть JPG, PNG или WEBP." });
+            const bytes = Buffer.from(match[2], "base64");
+            if (!bytes.length || bytes.length > 3 * 1024 * 1024) {
+              return send(res, 400, { error: "Каждое фото — максимум 3 МБ." });
+            }
+            decodedImages.push({ bytes, mime: "image/" + match[1] });
+          }
           let lockerSections;
           try {
             const record = await cachedProductSection("locker", supplierId);
@@ -3914,14 +3932,19 @@ const server =
             crypto.randomBytes(10).toString("hex");
           const previousLocker = shopDb.lockerLinks[token];
           shopDb.lockerLinks[token] = { accountKey, ownerId: String(u.id), itemIds, skinCount };
+          const uploadedImages = [];
+          try {
+            for (const image of decodedImages) uploadedImages.push(await uploadShopImage(image.bytes, image.mime));
+          } catch (error) {
+            if (previousLocker) shopDb.lockerLinks[token] = previousLocker;
+            else delete shopDb.lockerLinks[token];
+            console.error("Catalog publish image upload failed:", error.message);
+            return send(res, 502, { error: "Не удалось загрузить фотографии. Проверьте настройки Cloudinary и попробуйте ещё раз." });
+          }
           const product = {
-            id: Date.now() + crypto.randomInt(1, 1000), image: "", createdAt: Date.now(),
-            name: String(item.name || "Аккаунт Fortnite").slice(0, 120),
-            description: [
-              "Скинов: " + skinCount,
-              Number.isFinite(item.days) ? "Отлёжка: " + item.days + " дн." : "",
-              emailVerified === true ? "Почта подтверждена" : emailVerified === false ? "Почта не подтверждена" : ""
-            ].filter(Boolean).join("\n"),
+            id: Date.now() + crypto.randomInt(1, 1000), image: uploadedImages[0] || "", images: uploadedImages, createdAt: Date.now(),
+            name,
+            description,
             price, quantity: 1, category: b.category, skinCount, lockerToken: token,
             supplierId, supplierUrl: item.supplierUrl, supplierPriceKopecks: item.supplierPriceKopecks, emailVerified,
             active: true, updatedAt: Date.now()
