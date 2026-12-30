@@ -1341,15 +1341,10 @@ function freePrizeOptions() {
   });
 }
 
-function availableFreePrizes() {
-  return freePrizeOptions().flatMap(prize => {
-    if (Math.round(prize.weight * 100) <= 0) return [];
-    if (prize.rewardKind === "coins") return [prize];
-    const account = db.rouletteStock[String(prize.imageIndex)]?.find(item =>
-      item.status === "available" && typeof item.credential === "string" && item.credential.trim()
-    );
-    return account ? [{ ...prize, account }] : [];
-  });
+function availableFreeAccount(index) {
+  return db.rouletteStock[String(index)]?.find(item =>
+    item.status === "available" && typeof item.credential === "string" && item.credential.trim()
+  );
 }
 
 function priceKopecks(value) {
@@ -3424,7 +3419,7 @@ const server =
           if (!u) return;
           const d = db.users[String(u.id)];
           const lastFree = Number(d?.lastFree) || 0;
-          const prizes = availableFreePrizes();
+          const prizes = freePrizeOptions();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
           const result = Array.isArray(d?.history)
             ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree)
@@ -3433,8 +3428,8 @@ const server =
           return send(res, 200, {
             leftMs: Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
             available: prizes.length > 0 && !backupBlocked,
-            prizes: prizes.map(({ account, weight, ...prize }) => ({
-              ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 100 / prizes.length
+            prizes: prizes.map(({ weight, ...prize }) => ({
+              ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 0
             })),
             result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
             wallet: bonusWallet(u.id),
@@ -3521,17 +3516,16 @@ const server =
           const leftMs = (Number(previous?.lastFree) || 0) + FREE_SPIN_COOLDOWN - now;
           if (leftMs > 0) return send(res, 409, { error: "Бесплатная попытка уже использована.", leftMs });
 
-          const prizes = availableFreePrizes();
-          if (!prizes.length) return send(res, 409, { error: "Призы закончились. Попробуйте после пополнения склада.", available: false });
+          const prizes = freePrizeOptions();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
-          let roll = crypto.randomInt(totalWeight || prizes.length);
-          const prize = prizes.find(p => (roll -= totalWeight ? Math.round(p.weight * 100) : 1) < 0);
-          const { account } = prize;
+          let roll = crypto.randomInt(totalWeight);
+          const prize = prizes.find(p => (roll -= Math.round(p.weight * 100)) < 0);
+          const account = prize.rewardKind === "coins" ? null : availableFreeAccount(prize.imageIndex);
           const coins = prize.rewardKind === "coins" ? (prize.coins || crypto.randomInt(1, 6)) : 0;
           const result = {
             t: now, type: "free", prize: coins ? `Бонусные монеты: ${coins}` : prize.name, desc: prize.desc,
             imageIndex: prize.imageIndex, image: prize.image, customName: prize.customName,
-            ...(coins ? { rewardKind: "coins", coins } : { credential: account.credential })
+            ...(coins ? { rewardKind: "coins", coins } : account ? { credential: account.credential } : { delivery: "manual" })
           };
           const previousAccount = account && { ...account };
           if (account) Object.assign(account, { status: "issued", userId: id, issuedAt: now });
