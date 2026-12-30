@@ -6,7 +6,7 @@ const fail = (status, message) => { throw Object.assign(Error(message), { status
 const normalized = value => value.normalize("NFKC").toLocaleLowerCase("ru-RU").replace(/ё/g, "е")
   .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
-function createDailyGames({ getState, commitState, questionsFor, now = Date.now, timezoneHours = 3 }) {
+function createDailyGames({ getState, commitState, questionsFor, onDuelWin = () => {}, now = Date.now, timezoneHours = 3 }) {
   const dayAt = timestamp => new Date(timestamp + timezoneHours * 3600000).toISOString().slice(0, 10);
   const dayStart = day => Date.parse(day + "T00:00:00Z") - timezoneHours * 3600000;
   const today = () => dayAt(now());
@@ -78,11 +78,19 @@ function createDailyGames({ getState, commitState, questionsFor, now = Date.now,
     if (index < 0) return null;
     const ended = index >= 7;
     const attempts = hunt.entries?.[String(id)]?.attempts || {};
+    const pointsFor = entry => {
+      const rows = Object.entries(entry?.attempts || {});
+      const hit = rows.find(([day, attempt]) => hunt.answers.includes(normalized(attempt.text)));
+      return { points: rows.length * 10 + (ended && hit ? 100 + (6 - Number(hit[0])) * 10 : 0), solved: Boolean(hit) };
+    };
+    const ownResult = pointsFor(hunt.entries?.[String(id)] || {});
+    const winningPoints = Math.max(0, ...Object.values(hunt.entries || {}).map(entry => pointsFor(entry).points));
     return {
       id: hunt.id, title: hunt.title, prize: hunt.prize, start: hunt.start,
       endAt: dayStart(hunt.start) + 7 * DAY, day: Math.min(index + 1, 7), ended,
       clues: hunt.clues.slice(0, Math.min(index + 1, 7)),
       attempts: Object.entries(attempts).map(([day, attempt]) => ({ day: Number(day) + 1, text: attempt.text })),
+      won: ended && ownResult.solved && ownResult.points === winningPoints,
       canGuess: !ended && !attempts[index], leaderboard: huntRank(hunt),
       ...(ended ? { answer: hunt.answers[0] } : {})
     };
@@ -123,10 +131,12 @@ function createDailyGames({ getState, commitState, questionsFor, now = Date.now,
         !Number.isInteger(body.choiceId) || body.choiceId < 0 || body.choiceId > 3) fail(400, "Выберите вариант ответа.");
     if (body.index < run.answers.length) {
       if (run.answers[body.index].choiceId !== body.choiceId) fail(409, "Ответ уже сохранён.");
+      if (run.match?.outcome === "win") onDuelWin(id, day + ":" + run.id);
       return { ...status(id), feedback: run.answers[body.index] };
     }
     if (body.index !== run.answers.length || run.completedAt) fail(409, "Ответьте на текущее задание.");
     let feedback;
+    const winners = [];
     mutate(state => {
       const date = state.days[day], attempt = date.runs[id], question = date.questions[body.index];
       const correctChoice = question.options.findIndex(option => option.id === question.answerId);
@@ -142,9 +152,12 @@ function createDailyGames({ getState, commitState, questionsFor, now = Date.now,
             score: mine.score, opponentScore: theirs.score, opponent: alias(theirs), points: diff > 0 ? 30 : diff < 0 ? 10 : 20 });
           attempt.match = result(attempt, other, delta);
           other.match = result(other, attempt, -delta);
+          if (delta > 0) winners.push({ id, runId: attempt.id });
+          if (delta < 0) winners.push({ id: opponent[0], runId: other.id });
         }
       }
     });
+    for (const winner of winners) onDuelWin(winner.id, day + ":" + winner.runId);
     return { ...status(id), feedback };
   }
   function guess(id, body) {
