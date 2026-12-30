@@ -26,10 +26,9 @@ body{
 #snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.38}
 main{position:relative;max-width:460px;margin:auto;padding:calc(28px + var(--safe-top)) calc(18px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(18px + var(--safe-left))}
 .in-telegram main{padding-top:calc(14px + max(64px,var(--safe-top)))}
-a{color:#c5f6df}p{margin:8px 0}.muted,.sub{color:var(--mute)}
+a{color:#c5f6df}p{margin:8px 0}.muted{color:var(--mute)}
 h1{text-align:center;margin:0 0 8px;font-size:clamp(30px,8vw,42px);line-height:1.12;font-weight:800;letter-spacing:-.06em}
 h1 span{color:#c0f2da}
-.sub{text-align:center;color:#b5cbd0;font-size:13px;margin:0 auto 20px}
 .holiday-lights{position:relative;display:flex;justify-content:space-around;gap:8px;max-width:340px;min-height:17px;margin:0 auto 17px;padding:0 14px 8px;opacity:.7;pointer-events:none}
 .holiday-lights:before{content:"";position:absolute;inset:0 0 auto;height:10px;border-top:1px solid rgba(195,234,228,.5);border-radius:50%;opacity:.5}
 .holiday-lights span{position:relative;flex:0 0 6px;height:9px;margin-top:2px;border-radius:45% 45% 50% 50%;background:radial-gradient(circle at 35% 25%,#fff9dc,#f3c778 52%,#b66d43);box-shadow:0 0 7px rgba(255,219,145,.7),0 0 17px rgba(255,204,115,.25);animation:holiday-glow 3.8s ease-in-out infinite alternate}
@@ -37,11 +36,10 @@ h1 span{color:#c0f2da}
 .holiday-lights span:nth-child(3n+2){background:radial-gradient(circle at 35% 25%,#f0ffff,#93e5e4 55%,#3d9ea9);box-shadow:0 0 8px rgba(151,243,234,.65);animation-delay:-1.3s}
 .holiday-lights span:nth-child(3n){background:radial-gradient(circle at 35% 25%,#fff7ef,#efb3a7 55%,#b96f75);box-shadow:0 0 8px rgba(255,187,174,.6);animation-delay:-2.6s}
 @keyframes holiday-glow{from{opacity:.55;filter:brightness(.8)}to{opacity:1;filter:brightness(1.2)}}
-.primary-links,.game-links{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
-.primary-links a,.game-links a{display:grid;place-items:center;min-height:45px;padding:8px;text-align:center;text-decoration:none;font-weight:700}
-.primary-links .review-link{grid-column:1/-1}
-.game-links a{min-height:42px;font-size:13px}
-.reel-wrap{position:relative;max-width:340px;margin:22px auto 25px;padding:7px;border:1px solid rgba(223,255,246,.2);border-radius:24px;background:linear-gradient(135deg,rgba(214,255,240,.17),rgba(135,205,200,.05));box-shadow:0 20px 55px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px)}
+.game-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-top:12px}
+.review-link,.game-links a{display:grid;place-items:center;padding:8px;text-align:center;font-weight:700;font-size:13px}
+.review-link{margin-bottom:12px}
+.reel-wrap{position:relative;max-width:340px;margin:12px auto 14px;padding:7px;border:1px solid rgba(223,255,246,.2);border-radius:24px;background:linear-gradient(135deg,rgba(214,255,240,.17),rgba(135,205,200,.05));box-shadow:0 20px 55px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px)}
 .reel-frame{position:relative;aspect-ratio:1.38/1;overflow:hidden;border:2px solid rgba(227,255,248,.2);border-radius:16px;background:#142b37}
 .reel-strip{position:absolute;inset:0;display:flex;flex-direction:column;will-change:transform}
 .reel-slide{position:relative;flex:0 0 100%;overflow:hidden;text-align:center;border-bottom:1px solid rgba(255,255,255,.14)}
@@ -58,32 +56,43 @@ h1 span{color:#c0f2da}
 .shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(6,20,25,.12),transparent 25%,transparent 75%,rgba(6,20,25,.3))}
 .pointer{position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:0;height:0;border-block:12px solid transparent;border-right:18px solid #f0d9a4;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
 .spin-actions,details,#result{border:1px solid rgba(224,255,247,.16);border-radius:23px;background:linear-gradient(145deg,rgba(203,255,238,.1),rgba(172,222,228,.04));box-shadow:0 16px 40px rgba(0,0,0,.13),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px)}
-.spin-actions{padding:19px}
-.spin-actions h2{font-size:17px;letter-spacing:-.03em;margin:0 0 4px}
-.spin-actions p{margin:0 0 12px;font-size:13px}
-.spin-kicker{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;padding:5px 9px;border-radius:999px;background:rgba(190,245,224,.1);color:#c4f2d4;font-size:11px;font-weight:700}
+.spin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
+.spin-grid.paid-only{grid-template-columns:1fr}
+.spin-actions{min-width:0;padding:14px 9px 12px;text-align:center;border-radius:18px;overflow-wrap:anywhere}
+.spin-actions h2{font-size:clamp(15px,4vw,18px);letter-spacing:-.03em;margin:0;line-height:1.3}
+.spin-actions p{margin:0;font-size:12px;line-height:1.4}
+.spin-actions .spin-kicker{margin:5px 0 12px;color:#c4f2d4;font-size:12px;font-weight:600}
 .spin-actions.paid{border-color:rgba(255,229,173,.25);background:linear-gradient(145deg,rgba(255,224,160,.12),rgba(172,222,228,.04))}
-.spin-actions.paid .spin-kicker{background:rgba(255,224,160,.14);color:#ffe7b1}
+.spin-actions.paid .spin-kicker{color:#ffe7b1}
 .how-it-works{margin:13px 0 0;padding:13px 15px;border:1px solid rgba(224,255,247,.12);border-radius:18px;background:rgba(190,245,224,.05)}
 .how-it-works h2{margin:0 0 8px;font-size:15px}
 .how-it-works ol{margin:0;padding-left:21px;color:#b8ced0;font-size:12px;line-height:1.55}
 .how-it-works li+li{margin-top:4px}
 button,input,select,textarea{font:inherit}
-button,.navigation a,.primary-links a,.game-links a{min-height:48px;border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);text-decoration:none}
+button,.navigation a,.review-link,.game-links a{min-height:48px;border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);text-decoration:none}
 button{padding:9px 14px;font-weight:700;cursor:pointer;transition:transform .2s ease,filter .2s ease}
 button:not(:disabled):hover{filter:brightness(1.12)}
 button:not(:disabled):active{transform:scale(.98)}
 button:disabled{opacity:.55;cursor:default}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
-#spin{width:100%;min-height:52px;font-size:15px;background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border-color:rgba(209,255,234,.32)}
-#paidActions{margin-top:13px}
-#paidSpin{width:100%;min-height:52px;color:#fff4d4;background:linear-gradient(135deg,rgba(255,224,160,.32),rgba(212,174,104,.16));border-color:rgba(255,229,173,.32)}
-#paidInvoice{display:inline-block;margin-top:10px}
-#paidStatus:not(:empty){margin:10px 0 0}
-#status{display:table;margin:12px auto 0;padding:6px 12px;text-align:center;font-size:12px;border:1px solid rgba(225,255,246,.15);border-radius:30px;background:rgba(190,245,224,.07)}
+#spin,#paidSpin{width:100%;min-height:50px;padding:6px 4px;font-size:clamp(13px,3.7vw,15px);line-height:1.25;border-radius:13px}
+#spin{background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border-color:rgba(209,255,234,.32)}
+#paidSpin{color:#fff4d4;background:linear-gradient(135deg,rgba(255,224,160,.32),rgba(212,174,104,.16));border-color:rgba(255,229,173,.32)}
+#paidInvoice{display:inline-block;margin-top:10px;font-size:13px}
+#status:not(:empty),#paidStatus:not(:empty){margin-top:9px}
+#status{font-variant-numeric:tabular-nums}
+#bonusWallet{text-align:center;font-size:13px;margin:10px 0 0}
 #status:empty,#result:empty{display:none}
-#refreshStock{display:block;margin:8px auto 0}
-#result,#login,details{margin-top:13px;padding:14px 16px}
+#refreshStock{display:block;margin:8px auto 0;padding:6px;font-size:12px}
+#result,details{margin-top:13px;padding:14px 16px}
+#login{text-align:center;margin:12px 0}
+#loginStart{width:100%;background:#a9e5ff;color:#0b3042;border-color:#b9ebff;font-size:16px}
+#loginForm{padding:8px 12px 12px;margin-top:8px;border:1px solid var(--line);border-radius:16px}
+#loginForm input{width:100%;text-align:center;margin-top:5px}
+#loginForm button{width:100%}
+#loginStatus{font-size:13px}
+#loginStatus:empty{display:none}
+#telegramLink{display:inline-block;margin-top:8px;font-size:13px}
 #result h2{font-size:19px;margin:0 0 4px}
 #result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 .manager-claim{display:inline-block;padding:10px 14px;border-radius:12px;background:#c0f2da;color:#17372e;font-weight:700;text-decoration:none}
@@ -113,57 +122,51 @@ footer{margin-top:18px}
 <main>
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <p class="sub" id="freeIntro">Выберите бесплатную или платную прокрутку</p>
-  <nav class="primary-links" aria-label="Основные действия">
-    <a class="review-link" href="/reviews?from=roulette">⭐ Отзывы покупателей</a>
-    <a id="freeActionLink" href="#freeActions">🎁 Бесплатная прокрутка</a>
-    <a href="#paidActions">⭐ Платная прокрутка</a>
-  </nav>
-  <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
-    <a id="dailyGamesLink" href="/games.html">🎮 Дуэли и охота</a>
-    <a id="skinQuizLink" href="/quiz.html">🧩 Угадай скин</a>
-  </nav>
-  <div class="reel-wrap" aria-hidden="true">
-    <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
-    <div class="pointer"></div>
-  </div>
-  <section class="spin-actions" id="freeActions">
-    <p class="spin-kicker">🎁 1 попытка раз в сутки</p>
-    <h2>Бесплатная рулетка</h2>
-    <p class="muted">Покупка не нужна. Можно выиграть монеты или аккаунт Fortnite.</p>
-    <p class="muted">Если аккаунта нет на складе, после выигрыша появится кнопка для связи с менеджером.</p>
-    <p id="bonusWallet" hidden></p>
-    <button id="spin" type="button" disabled>🎁 Бесплатная прокрутка</button>
-    <p id="status" class="muted" role="status"></p>
-    <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
-  </section>
-  <section class="spin-actions paid" id="paidActions">
-    <p class="spin-kicker">⭐ Telegram Stars</p>
-    <h2>Платная рулетка</h2>
-    <p class="muted">Оплатите одну прокрутку Stars и получите случайный результат.</p>
-    <p class="muted">Выигранные данные аккаунта появятся сразу. При выигрыше без автоматической выдачи напишите менеджеру.</p>
-    <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
-    <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
-    <p id="paidStatus" class="muted" role="status"></p>
-  </section>
-  <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
-    <h2 id="howTitle">Как это работает</h2>
-    <ol id="howSteps">
-      <li>Выберите бесплатную или платную прокрутку.</li>
-      <li>Дождитесь остановки ленты и откройте результат ниже.</li>
-      <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
-    </ol>
-  </section>
-  <div id="result" aria-live="polite"></div>
   <div id="login" hidden>
-    <p><a id="telegramLink" href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a></p>
-    <button id="loginStart" type="button">Получить код для входа в браузере</button>
+    <button id="loginStart" type="button">Войти через Telegram</button>
+    <p id="loginStatus" class="muted" role="status"></p>
     <form id="loginForm" hidden>
       <p><a id="loginLink" target="_blank" rel="noopener">Открыть бота и получить код</a></p>
       <label>Код из Telegram <input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"></label>
       <button type="submit">Войти</button>
     </form>
+    <a id="telegramLink" href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a>
   </div>
+  <a class="review-link" href="/reviews?from=roulette">⭐ Отзывы покупателей</a>
+  <div class="reel-wrap" aria-hidden="true">
+    <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
+    <div class="pointer"></div>
+  </div>
+  <div class="spin-grid" id="spinGrid">
+    <section class="spin-actions" id="freeActions">
+      <h2>Бесплатная</h2>
+      <p class="spin-kicker">1 раз в сутки</p>
+      <button id="spin" type="button" disabled>🎁 Крутить</button>
+      <p id="status" class="muted" role="status"></p>
+      <button id="refreshStock" type="button" hidden>Обновить</button>
+    </section>
+    <section class="spin-actions paid" id="paidActions">
+      <h2>Платная</h2>
+      <p class="spin-kicker">Telegram Stars</p>
+      <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
+      <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
+      <p id="paidStatus" class="muted" role="status"></p>
+    </section>
+  </div>
+  <p id="bonusWallet" hidden></p>
+  <div id="result" aria-live="polite"></div>
+  <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
+    <a id="dailyGamesLink" href="/games.html">🎮 Дуэли и охота</a>
+    <a id="skinQuizLink" href="/quiz.html">🧩 Угадай скин</a>
+  </nav>
+  <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
+    <h2 id="howTitle">Как это работает</h2>
+    <ol id="howSteps">
+      <li>В бесплатной рулетке можно выиграть монеты или аккаунт Fortnite. Платная прокрутка оплачивается в Stars.</li>
+      <li>Дождитесь остановки ленты и откройте результат ниже.</li>
+      <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
+    </ol>
+  </section>
 <nav class="navigation" aria-label="Разделы рулетки">
   <a href="/shop.html#purchaseArchive">🎒 Инвентарь</a>
   <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">📜 История прокруток</button>
@@ -236,11 +239,13 @@ footer{margin-top:18px}
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
+const inTelegram = Boolean(tg?.initData);
+$("loginStart").hidden = inTelegram;
+$("login").hidden = inTelegram;
 const paidOnly = location.pathname.endsWith("/paid-roulette.html");
 if (paidOnly) {
   $("freeActions").hidden = true;
-  $("freeActionLink").hidden = true;
-  $("freeIntro").textContent = "Оплатите прокрутку через Telegram Stars";
+  $("spinGrid").classList.add("paid-only");
   $("howTitle").textContent = "Как работает платная рулетка";
   $("howSteps").innerHTML = "<li>Нажмите кнопку с ценой в Stars и завершите оплату.</li><li>Вернитесь в рулетку и дождитесь результата.</li><li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>";
   $("oddsForm").hidden = true;
@@ -252,7 +257,7 @@ let paidPrizes = [], paidCredits = 0, paidPrice = 0, awaitingPayment = false;
 let prizeSettings = [];
 const landingIndex = 20;
 const artwork = { 1: 2, 2: 3, 3: 4, 4: 7, 5: 6 };
-const reelPreview = { imageIndex: 2, name: "10–20 скинов", desc: "без доступа к почте" };
+const reelPreview = { image: null, name: "Рулетка HonestiStore" };
 
 function updateGameModeOptions(availability) {
   for (const option of $("gameMode").options) {
@@ -288,10 +293,9 @@ function prizeArtwork(prize) {
   const builtIn = "/assets/fortnite-" + (prize.imageIndex + 1) + ".jpg";
   const custom = typeof prize.image === "string" && prize.image !== builtIn &&
     (/^\/(?!\/)/.test(prize.image) || /^https:\/\//i.test(prize.image));
-  return {
-    src: custom ? prize.image : "/assets/fortnite-" + (artwork[prize.imageIndex] || 7) + ".jpg",
-    custom
-  };
+  if (custom) return { src: prize.image, custom: true };
+  const index = artwork[prize.imageIndex];
+  return { src: index && !prize.customName ? "/assets/fortnite-" + index + ".jpg" : null, custom: false };
 }
 
 function makeSlide(prize) {
@@ -314,8 +318,8 @@ function makeSlide(prize) {
     coin.textContent = "🪙";
     tile.appendChild(coin);
   }
-  const plainArt = !src || (!custom && !artwork[prize.imageIndex]);
-  if (plainArt || custom || prize.customName) {
+  const plainArt = !src;
+  if (plainArt || custom) {
     if (plainArt) tile.classList.add("with-caption");
     const caption = document.createElement("div");
     caption.className = "reel-caption";
@@ -403,26 +407,26 @@ function showResult(result) {
 }
 
 function showWallet(wallet) {
-  if (!wallet) return;
+  if (!wallet || paidOnly) return;
   $("bonusWallet").hidden = false;
   $("bonusWallet").textContent = "🪙 Доступно монет: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "");
 }
 
 function updateTimer() {
-  $("spin").disabled = spinning || (!bonusFreeSpins && (!available || nextAt === null || Date.now() < nextAt));
-  $("spin").textContent = bonusFreeSpins ? "🎁 Дополнительная прокрутка (" + bonusFreeSpins + ")" : "🎁 Бесплатная прокрутка";
+  $("spin").disabled = spinning || !available || nextAt === null || Date.now() < nextAt;
+  $("spin").textContent = bonusFreeSpins ? "🎁 Бонусная (" + bonusFreeSpins + ")" : "🎁 Крутить";
   $("paidSpin").disabled = spinning || !paidPrice;
-  $("paidSpin").textContent = paidCredits > 0 ? "Крутить оплаченную (" + paidCredits + ")" :
-    awaitingPayment ? "Проверить оплату" : paidPrice ? "🎰 Крутить за " + paidPrice + " ⭐" : "Крутить за Telegram Stars";
+  $("paidSpin").textContent = paidCredits > 0 ? "Крутить (" + paidCredits + ")" :
+    awaitingPayment ? "Проверить оплату" : paidPrice ? "Крутить · " + paidPrice + " ⭐" : "Загружаем цену…";
   if (nextAt === null || spinning) return;
   const left = Math.ceil((nextAt - Date.now()) / 1000);
   $("refreshStock").hidden = available || left > 0;
-  if (left <= 0) $("status").textContent = available
-    ? "Бесплатная попытка доступна"
-    : "Призов сейчас нет. Попробуйте после пополнения склада.";
+  if (left <= 0) $("status").textContent = bonusFreeSpins ? "Бонус за игру" : available
+    ? "Доступна сейчас"
+    : "Временно недоступна";
   else {
     const parts = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60];
-    $("status").textContent = "Следующая попытка через " + parts.map(part => String(part).padStart(2, "0")).join(":");
+    $("status").textContent = "Через " + parts.map(part => String(part).padStart(2, "0")).join(":");
   }
 }
 
@@ -430,6 +434,9 @@ async function load() {
   try {
     const state = await api("/api/free-status");
     $("login").hidden = true;
+    $("loginForm").hidden = true;
+    $("loginStart").textContent = "Войти через Telegram";
+    $("loginStatus").textContent = "";
     $("adminButton").hidden = !state.canManage;
     if (!state.canManage) $("admin").hidden = true;
     bonusFreeSpins = Number(state.bonusFreeSpins) || 0;
@@ -448,8 +455,14 @@ async function load() {
     nextAt = Date.now() + state.leftMs;
     updateTimer();
   } catch (error) {
-    $(paidOnly ? "paidStatus" : "status").textContent = error.status === 401 ? "Войдите через Telegram, чтобы прокрутить рулетку." : error.message;
-    $("login").hidden = error.status !== 401;
+    if (error.status === 401) {
+      $("login").hidden = false;
+      $("loginStatus").textContent = inTelegram ? "Откройте рулетку заново через бота." : "";
+      const preview = paidOnly ? error.data.paidPreview : error.data.freePreview;
+      if (preview) showTiles(null, false, [preview]);
+    } else {
+      $(paidOnly ? "paidStatus" : "status").textContent = error.message;
+    }
   }
 }
 
@@ -614,9 +627,11 @@ $("loginStart").onclick = async event => {
     const { botUrl } = await api("/api/browser-login/start", {});
     $("loginLink").href = botUrl;
     $("loginForm").hidden = false;
-    $("status").textContent = "Откройте бота по ссылке, затем введите полученный код.";
+    $("loginStatus").textContent = "Откройте бота по ссылке, нажмите «Старт» и введите код здесь.";
+    event.currentTarget.textContent = "Получить новый код";
+    $("loginLink").focus();
   } catch (error) {
-    $("status").textContent = error.message;
+    $("loginStatus").textContent = error.message;
   } finally {
     $("loginStart").disabled = false;
   }
@@ -627,9 +642,10 @@ $("loginForm").onsubmit = async event => {
   button.disabled = true;
   try {
     await api("/api/browser-login/verify", { code: event.currentTarget.elements.code.value });
+    event.currentTarget.reset();
     await load();
   } catch (error) {
-    $("status").textContent = error.message;
+    $("loginStatus").textContent = error.message;
   } finally {
     button.disabled = false;
   }
