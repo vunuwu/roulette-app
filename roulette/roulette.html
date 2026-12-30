@@ -193,9 +193,16 @@ footer{margin-top:18px}
   </form>
   <form id="prizeForm">
     <fieldset id="prizeFields" disabled>
-      <legend>Названия и фото призов</legend>
+      <legend>Настройки наград</legend>
       <label>Приз <select id="editPrize" required></select></label>
       <label>Название <input id="prizeName" maxlength="100" required></label>
+      <label id="emailAccessRow">Доступ к почте
+        <select id="emailAccess" required>
+          <option value="true">Есть</option>
+          <option value="false">Нет</option>
+        </select>
+      </label>
+      <label>Описание <textarea id="prizeDesc" maxlength="200" rows="2"></textarea></label>
       <img id="prizePreview" alt="Текущее фото приза">
       <label>Новое фото <input id="prizePhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
       <label><input id="removePrizePhoto" type="checkbox"> Удалить фото приза</label>
@@ -617,6 +624,12 @@ function renderPrizeEditor() {
   const prize = prizeSettings.find(item => item.imageIndex === Number($("editPrize").value));
   if (!prize) return;
   $("prizeName").value = prize.name;
+  $("prizeDesc").value = prize.desc || "";
+  const emailRow = $("emailAccessRow");
+  const emailField = $("emailAccess");
+  emailRow.hidden = prize.rewardKind === "coins";
+  emailField.required = prize.rewardKind !== "coins";
+  emailField.value = prize.emailAccess === false ? "false" : "true";
   const preview = $("prizePreview");
   const { src } = prizeArtwork(prize);
   preview.hidden = !src;
@@ -657,7 +670,13 @@ $("prizeForm").onsubmit = async event => {
   const fields = $("prizeFields");
   const file = $("prizePhoto").files[0];
   const removePhoto = $("removePrizePhoto").checked;
-  const body = { index: Number($("editPrize").value), name: $("prizeName").value };
+  const prize = prizeSettings.find(item => item.imageIndex === Number($("editPrize").value));
+  const body = {
+    index: Number($("editPrize").value),
+    name: $("prizeName").value,
+    desc: $("prizeDesc").value
+  };
+  if (prize?.rewardKind !== "coins") body.emailAccess = $("emailAccess").value === "true";
   fields.disabled = true;
   status.textContent = "Сохраняем приз…";
   try {
