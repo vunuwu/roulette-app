@@ -1314,6 +1314,23 @@ window.removeProduct=async id=>{if(!confirm("Удалить товар?"))return
 // ===== Детали товара + копирование ссылки =====
 const imgsOf=p=>Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]);
 let openedId=null,toastT;
+let browserVisitor;
+function productActivity(productId, event) {
+  if (shopOwner || window.__rights?.length) return;
+  if (!tg?.initData && !browserVisitor) {
+    try {
+      browserVisitor = localStorage.getItem("shopVisitor");
+    } catch {}
+    if (!/^[a-f0-9]{32}$/.test(browserVisitor)) {
+      browserVisitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+      try { localStorage.setItem("shopVisitor", browserVisitor); } catch {}
+    }
+  }
+  api("/api/product-activity", {
+    method: "POST", keepalive: true, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productId, event, visitorId: browserVisitor })
+  }).catch(() => {});
+}
 function toast(t){const el=$("toast");el.textContent=t;el.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("show"),2000)}
 async function copyText(t){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch{}
 try{const a=document.createElement("textarea");a.value=t;a.style.cssText="position:fixed;opacity:0;top:0";document.body.appendChild(a);a.focus();a.select();const ok=document.execCommand("copy");a.remove();return ok}catch{return false}}
@@ -1341,19 +1358,21 @@ async function checkoutProduct(p,button,promo){
   try{const r=await api("/api/shop-invoice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId:p.id,promo,email,useCoins:!!$("useCoins")?.checked,bonusCoins:Number($("useCoins")?.value||0),priceStars:p.priceStars})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось создать счёт");tg.openInvoice(d.invoiceUrl,status=>{if(status==="paid"){if(p.withEmail){openProduct(p.id);$("mContent").innerHTML=`<div class="body"><h2>✅ Оплата получена</h2><p>Данные аккаунта придут в личные сообщения бота.</p><p style="white-space:pre-wrap">${esc(p.emailNotice||defaultEmailNotice)}</p></div>`}else{toast("Оплата получена! Проверьте личные сообщения от бота.");if(openedId===p.id)closeProduct()}setTimeout(load,1500)}else{load();button.disabled=false;button.textContent=original;if(status==="failed")toast("Оплата не прошла.")}})}catch(err){button.disabled=false;button.textContent=original;toast(err.message)}
 }
 
-window.openProduct=function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id),isAuto=!!p.auto, canBuy=p.quantity>0&&!!p.priceKopecks;
+window.openProduct=function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;
+if (openedId !== p.id) productActivity(p.id, "view");
+openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id),isAuto=!!p.auto, canBuy=p.quantity>0&&!!p.priceKopecks;
 $("mContent").innerHTML=`${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img class="${i?"":"active"}" src="${esc(imageUrl(im))}" alt="Фото ${i+1}">`).join("")}</div>`:""}</div>`:'<div style="height:140px;display:grid;place-items:center;font-size:56px">🛍️</div>'}<div class="body"><div class="detail-kicker"><span>✦ Товар магазина</span><span class="detail-availability ${p.quantity>0?"available":"unavailable"}">${p.quantity>0?"В наличии":"Нет в наличии"}</span></div><h2>${esc(p.name)}</h2>${p.lockerToken?`<button type="button" class="mgr locker-view" id="lockerOpen">🎒 Посмотреть шкафчик</button>`:""}${p.description?`<p class="desc">${esc(p.description)}</p>`:""}${Number.isInteger(p.skinCount)?`<div class="detail-stat"><span>Скинов</span><strong>${p.skinCount}</strong></div>`:""}<div class="meta"><span class="price">${esc(rubPrice(p)||"Цена уточняется")}${isAuto&&p.priceKopecks?` · ${p.priceStars} ⭐`:""}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><p class="purchase-info">После оплаты вы получите данные для входа в игровой аккаунт Fortnite с условиями из этой карточки.</p>
 ${canBuy?`<div class="checkout-form">
 <button class="autobuy" type="button" id="managerBuyBtn">Купить у менеджера · ${esc(rubPrice(p))}</button>
 ${isAuto?`${coinWallet?`<p class="muted">🪙 Доступно: ${coinWallet.available} монет. 1 монета = скидка 1 ⭐, до 10% заказа. Монеты не выводятся в деньги.</p><label><input id="useCoins" type="checkbox" value="${Math.min(coinWallet.available,Math.floor(p.priceStars/10))}" style="width:auto" ${coinWallet.available>0&&Math.floor(p.priceStars/10)>0?"":"disabled"}> Списать монеты: ${Math.min(coinWallet.available,Math.floor(p.priceStars/10))}</label>`:""}<input id="promoInput" placeholder="Промокод для Stars (необязательно)" autocomplete="off"><button class="autobuy" type="button" id="autoBuyBtn">Купить за ${p.priceStars} ⭐</button>`:""}
 <p class="muted">Напишите менеджеру, чтобы оформить покупку.</p></div>`:""}
 <div class="mgr-row"><button class="mgr" id="mgrBtn">💬 Поддержка @${MANAGER_USERNAME}</button><button class="mgr-copy" id="mgrCopy" aria-label="Скопировать ссылку на менеджера" title="Скопировать ссылку на менеджера">📋</button></div><button class="copy" id="copyBtn">🔗 Скопировать ссылку на оффер</button><div class="linkbox">${esc(link)}</div></div>`;
-if(p.lockerToken)$("lockerOpen").onclick=()=>{if(!/^[a-f0-9]{20}$/.test(p.lockerToken))return;$("lockerFrame").src=API_BASE+"/l/"+p.lockerToken;$("lockerOverlay").hidden=false;$("lockerClose").focus()};
+if(p.lockerToken)$("lockerOpen").onclick=()=>{if(!/^[a-f0-9]{20}$/.test(p.lockerToken))return;productActivity(p.id,"locker");$("lockerFrame").src=API_BASE+"/l/"+p.lockerToken;$("lockerOverlay").hidden=false;$("lockerClose").focus()};
 $("copyBtn").onclick=async e=>{const b=e.currentTarget,ok=await copyText(link);b.textContent=ok?"✅ Ссылка скопирована":"Выделите и скопируйте ссылку ниже";b.classList.toggle("ok",ok);if(ok)toast("Ссылка скопирована");setTimeout(()=>{b.textContent="🔗 Скопировать ссылку на оффер";b.classList.remove("ok")},2200)};
 if(canBuy){
-  $("managerBuyBtn").onclick=()=>openTgLink(MANAGER_LINK);
+  $("managerBuyBtn").onclick=()=>{productActivity(p.id,"buy");openTgLink(MANAGER_LINK)};
   if(isAuto){
-    $("autoBuyBtn").onclick=e=>checkoutProduct(p,e.currentTarget,$("promoInput").value);
+    $("autoBuyBtn").onclick=e=>{productActivity(p.id,"buy");checkoutProduct(p,e.currentTarget,$("promoInput").value)};
     if($("useCoins"))$("useCoins").onchange=()=>{
       const checked=$("useCoins").checked;
       if(checked)$("promoInput").value="";
