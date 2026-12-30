@@ -97,7 +97,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 summary{cursor:pointer;font-weight:700}
 .prizes{list-style:none;padding:0;margin:12px 0 0}
 .prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:13px}
-.prizes strong{flex:none;font-variant-numeric:tabular-nums}
 label{display:block;margin:8px 0}
 input,select,textarea{max-width:100%;border:1px solid rgba(211,245,236,.16);border-radius:12px;padding:7px 9px;color:var(--ink);background:#0d222b}
 textarea{display:block;width:100%;min-height:90px}
@@ -137,7 +136,7 @@ footer{margin-top:18px}
   <section class="spin-actions paid" id="paidActions">
     <p class="spin-kicker">⭐ Telegram Stars</p>
     <h2>Платная рулетка</h2>
-    <p class="muted">Оплатите одну прокрутку Stars и получите случайный результат по указанным шансам.</p>
+    <p class="muted">Оплатите одну прокрутку Stars и получите случайный результат.</p>
     <p class="muted">Выигранные данные аккаунта появятся сразу. При выигрыше без автоматической выдачи напишите менеджеру.</p>
     <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
     <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
@@ -171,8 +170,8 @@ footer{margin-top:18px}
   <p id="historyStatus" class="muted" role="status"></p>
   <ul class="prizes" id="historyItems"></ul>
 </section>
-<details id="odds" hidden><summary>Призы и вероятности</summary><ul class="prizes" id="prizes"></ul></details>
-<details id="paidOdds" hidden><summary>Призы и шансы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
+<details id="odds" hidden><summary>Призы бесплатной рулетки</summary><ul class="prizes" id="prizes"></ul></details>
+<details id="paidOdds" hidden><summary>Призы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
 <details id="admin" hidden>
   <summary>Настройки рулетки</summary>
   <a href="/games.html">Управление дуэлями и охотой ↗</a><form id="gameModeForm">
@@ -231,7 +230,6 @@ if (paidOnly) {
 let prizes = [], stock = [], nextAt = null, spinning = false, available = false;
 let paidPrizes = [], paidCredits = 0, paidPrice = 0, awaitingPayment = false;
 let prizeSettings = [];
-const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const landingIndex = 20;
 const artwork = { 1: 2, 2: 3, 3: 4, 4: 7, 5: 6 };
 const reelPreview = { imageIndex: 2, name: "10–20 скинов", desc: "без доступа к почте" };
@@ -247,16 +245,12 @@ async function api(path, body) {
   return data;
 }
 
-function showPrizeOdds(values, details, list) {
+function showPrizeList(values, details, list) {
   const winningOptions = values.filter(prize => prize.chance > 0);
   $(details).hidden = winningOptions.length === 0;
   $(list).replaceChildren(...winningOptions.map(prize => {
     const item = document.createElement("li");
-    const label = document.createElement("span");
-    label.textContent = prize.name + (prize.imageIndex && prize.desc ? " · " + prize.desc : "");
-    const chance = document.createElement("strong");
-    chance.textContent = percent.format(prize.chance) + "%";
-    item.append(label, chance);
+    item.textContent = prize.name + (prize.imageIndex && prize.desc ? " · " + prize.desc : "");
     return item;
   }));
 }
@@ -410,7 +404,7 @@ async function load() {
     $("adminButton").hidden = !state.canManage;
     if (!state.canManage) $("admin").hidden = true;
     prizes = state.prizes;
-    if (!paidOnly) showPrizeOdds(prizes, "odds", "prizes");
+    if (!paidOnly) showPrizeList(prizes, "odds", "prizes");
     refreshPaidState(state);
     const result = paidOnly ? state.paidResult : state.paidResult?.t > (state.result?.t || 0) ? state.paidResult : state.result;
     showTiles(result, false, paidOnly || result?.type === "paid" ? paidPrizes : prizes);
@@ -429,7 +423,7 @@ function refreshPaidState(state) {
   paidPrice = state.spinPrice;
   paidCredits = state.paidCredits;
   paidPrizes = state.paidPrizes.filter(prize => prize.chance > 0);
-  showPrizeOdds(paidPrizes, "paidOdds", "paidPrizes");
+  showPrizeList(paidPrizes, "paidOdds", "paidPrizes");
 }
 
 $("paidInvoice").onclick = () => {
