@@ -1341,7 +1341,7 @@ let db = {
 let shopDb = { products: [] };
 const SHOP_CATEGORIES = [
   { id: "stock", name: "Без отдельного раздела", icon: "", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
-  { id: "random", name: "Без отдельного раздела (автовыдача)", icon: "", description: "Характеристики и условия указаны в карточке товара." },
+  { id: "random", name: "Рандом-аккаунты", icon: "🎰", subtitle: "случайный приз", description: "Выберите предложение, оплатите Stars и получите случайный аккаунт из наличия." },
   { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
   { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
 ];
@@ -1661,7 +1661,13 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
   if (st.processedCharges.includes(chargeId) && !item) return;
 
   const product = shopDb.products.find(p => String(p.id) === acc.productId);
-  if (!item) item = st.items.find(it => it.status === "available");
+  if (!item) {
+    const available = st.items.filter(it => it.status === "available");
+    const index = product?.category === "random" && available.length > 1
+      ? crypto.randomInt(available.length)
+      : 0;
+    item = available[index];
+  }
 
   if (!item) {
     // Аккаунт не будет выдан: монеты возвращаем независимо от результата
