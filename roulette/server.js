@@ -1478,6 +1478,7 @@ function normalizeDb(x) {
   if (!x.managers || typeof x.managers !== "object" || Array.isArray(x.managers)) x.managers = {};
   if (!x.reviewInvites || typeof x.reviewInvites !== "object" || Array.isArray(x.reviewInvites)) x.reviewInvites = {};
   if (!Array.isArray(x.reviews)) x.reviews = [];
+  if (!x.productActivity || typeof x.productActivity !== "object" || Array.isArray(x.productActivity)) x.productActivity = {};
   if (!x.rouletteStock || typeof x.rouletteStock !== "object" || Array.isArray(x.rouletteStock)) x.rouletteStock = {};
   if (!x.promos || typeof x.promos !== "object") x.promos = {};
   if (!x.promoInvoices || typeof x.promoInvoices !== "object") x.promoInvoices = {};
@@ -2073,6 +2074,42 @@ const BOT_EVENTS = new Set([
 
 function dayKey(t) {
   return new Date(t + STATS_TZ * 3600e3).toISOString().slice(0, 10);
+}
+
+function moscowDay(t) {
+  return new Date(t + 3 * 3600e3).toISOString().slice(0, 10);
+}
+
+function recordProductActivity(product, event, visitor) {
+  const now = Date.now();
+  const day = moscowDay(now);
+  const days = db.productActivity;
+  if (!days[day]) {
+    const cutoff = moscowDay(now - 30 * 86400e3);
+    for (const key of Object.keys(days)) if (key < cutoff) delete days[key];
+    days[day] = {};
+  }
+  const item = days[day][product.id] ||= { views: 0, visitors: {}, buy: 0, locker: 0 };
+  item.name = String(product.name || "").slice(0, 100);
+  if (event === "view") {
+    item.views++;
+    const key = crypto.createHash("sha256").update(day + ":" + visitor).digest("hex").slice(0, 24);
+    item.visitors[key] = true;
+  } else {
+    item[event]++;
+  }
+  save();
+}
+
+function dailyShopStats(day) {
+  const start = Date.parse(day + "T00:00:00+03:00");
+  const end = start + 86400e3;
+  const newUsers = Object.values(db.bot.users).filter(user => user.first >= start && user.first < end).length;
+  const products = Object.entries(db.productActivity[day] || {}).map(([id, item]) => ({
+    id, name: item.name, views: item.views, visitors: Object.keys(item.visitors).length,
+    buy: item.buy, locker: item.locker
+  })).sort((a, b) => b.views - a.views || b.visitors - a.visitors || b.buy - a.buy);
+  return { day, newUsers, products: products.slice(0, 10) };
 }
 
 function trackBotEvent(b) {
@@ -3323,6 +3360,15 @@ const server =
             return send(res, 200, computeStats());
           }
 
+          if (req.method === "GET" && url === "/internal/daily-stats") {
+            const day = new URL(req.url, "http://localhost").searchParams.get("day");
+            const stamp = Date.parse(day + "T00:00:00Z");
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0, 10) !== day) {
+              return send(res, 400, { error: "Укажите дату в формате ГГГГ-ММ-ДД." });
+            }
+            return send(res, 200, dailyShopStats(day));
+          }
+
           // Получатели рассылки: пользователи бота и рулетки, без повторов.
           if (req.method === "GET" && url === "/internal/broadcast-users") {
             const ids = [...new Set([...Object.keys(db.bot.users), ...Object.keys(db.users)])]
@@ -4293,6 +4339,27 @@ const server =
             "X-Content-Type-Options": "nosniff"
           });
           return res.end(html);
+        }
+
+        if (url === "/api/product-activity" && req.method === "POST") {
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const u = verifyInitData(req.headers["x-telegram-init-data"]);
+          if (u && permissionsFor(u).length) return send(res, 200, { ok: true });
+          if (!u && !sameBrowserOrigin(req)) return send(res, 403, { error: "Неверный источник запроса." });
+          const body = await readBody(req);
+          const product = shopDb.products.find(p => p && p.active !== false && String(p.id) === String(body?.productId));
+          if (!product || !["view", "buy", "locker"].includes(body?.event)) {
+            return send(res, 400, { error: "Неверный товар или действие." });
+          }
+          if (!u && (typeof body.visitorId !== "string" || !/^[a-f0-9]{32}$/.test(body.visitorId))) {
+            return send(res, 400, { error: "Не указан посетитель." });
+          }
+          const visitor = u ? "tg:" + u.id : "browser:" + body.visitorId;
+          if (rateLimited("product-activity:" + (u?.id || req.socket.remoteAddress), 120, 60000)) {
+            return send(res, 429, { error: "Слишком много запросов." });
+          }
+          recordProductActivity(product, body.event, visitor);
+          return send(res, 200, { ok: true });
         }
 
         if (url === "/api/shop-products" && req.method === "GET") {
