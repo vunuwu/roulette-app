@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Бесплатная рулетка · HonestiStore</title>
+<title>Рулетка · HonestiStore</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
 <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
 <style>
@@ -72,6 +72,10 @@ button:not(:disabled):active{transform:scale(.98)}
 button:disabled{opacity:.55;cursor:default}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
 #spin{width:100%;min-height:52px;font-size:15px;background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border-color:rgba(209,255,234,.32)}
+#paidActions{margin-top:13px}
+#paidSpin{width:100%;min-height:52px;color:#fff4d4;background:linear-gradient(135deg,rgba(255,224,160,.32),rgba(212,174,104,.16));border-color:rgba(255,229,173,.32)}
+#paidInvoice{display:inline-block;margin-top:10px}
+#paidStatus:not(:empty){margin:10px 0 0}
 #status{display:table;margin:12px auto 0;padding:6px 12px;text-align:center;font-size:12px;border:1px solid rgba(225,255,246,.15);border-radius:30px;background:rgba(190,245,224,.07)}
 #status:empty,#result:empty{display:none}
 #refreshStock{display:block;margin:8px auto 0}
@@ -105,14 +109,14 @@ footer{margin-top:18px}
 <main>
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <p class="sub">Каждое вращение приносит монеты или аккаунт</p>
+  <p class="sub" id="freeIntro">Бесплатная прокрутка приносит монеты или аккаунт</p>
   <a class="shortcut" href="/reviews?from=roulette"><span class="shortcut-icon" aria-hidden="true">⭐</span><span class="shortcut-copy"><strong>Отзывы покупателей</strong><small>Оценки и впечатления о покупках</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <a class="shortcut" href="/shop.html"><span class="shortcut-icon" aria-hidden="true">🛍️</span><span class="shortcut-copy"><strong>Выбрать аккаунт</strong><small>Каталог аккаунтов Fortnite</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <div class="reel-wrap" aria-hidden="true">
     <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
     <div class="pointer"></div>
   </div>
-  <section class="spin-actions">
+  <section class="spin-actions" id="freeActions">
     <h2>Бесплатная рулетка</h2>
     <p class="muted">Одна попытка в сутки. Покупка в магазине не нужна.</p>
     <p class="muted">Призы: 1–5 монет, редкий бонус 25 монет или аккаунт. Одна монета = скидка 1 ⭐. Можно оплатить до 10% заказа, без совмещения с промокодом. Монеты не выводятся в деньги.</p>
@@ -121,9 +125,16 @@ footer{margin-top:18px}
     <p id="status" class="muted" role="status"></p>
     <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
   </section>
+  <section class="spin-actions" id="paidActions">
+    <h2>Платная рулетка</h2>
+    <p class="muted">Оплата через Telegram Stars. Может выпасть аккаунт Fortnite или «Пусто».</p>
+    <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
+    <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
+    <p id="paidStatus" class="muted" role="status"></p>
+  </section>
   <div id="result" aria-live="polite"></div>
   <div id="login" hidden>
-    <p><a href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a></p>
+    <p><a id="telegramLink" href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a></p>
     <button id="loginStart" type="button">Получить код для входа в браузере</button>
     <form id="loginForm" hidden>
       <p><a id="loginLink" target="_blank" rel="noopener">Открыть бота и получить код</a></p>
@@ -137,20 +148,31 @@ footer{margin-top:18px}
   <button id="adminButton" type="button" aria-controls="admin" aria-expanded="false" hidden>🛠 Управление игрой и рулеткой</button>
 </nav>
 <section id="history" hidden aria-labelledby="historyHeading">
-  <h2 id="historyHeading">Мои бесплатные прокрутки</h2>
+  <h2 id="historyHeading">Моя история рулетки</h2>
   <p id="historyStatus" class="muted" role="status"></p>
   <ul class="prizes" id="historyItems"></ul>
 </section>
 <details id="odds" hidden><summary>Призы и вероятности</summary><ul class="prizes" id="prizes"></ul></details>
+<details id="paidOdds" hidden><summary>Призы и шансы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
 <details id="admin" hidden>
-  <summary>Настройки бесплатной рулетки</summary>
+  <summary>Настройки рулетки</summary>
   <a href="/games.html">Управление дуэлями и охотой ↗</a><form id="gameModeForm">
     <label>Что открывается по кнопке игры <select id="gameMode"><option value="games">Дуэли и охота</option><option value="roulette">Бесплатная рулетка</option><option value="quiz">Угадай скин</option></select></label>
     <button id="gameModeSave" type="submit" disabled>Сохранить режим</button>
     <p id="gameModeStatus" class="muted" role="status"></p>
     <p><a href="/quiz.html#admin">Скидки и статистика игры «Угадай скин» →</a></p>
   </form>
-  <form id="oddsForm"><p class="muted">Вес влияет на вероятность среди призов, которые есть на складе.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
+  <form id="oddsForm"><p class="muted">Вес влияет на вероятность среди призов бесплатной рулетки, которые есть на складе.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
+  <form id="paidSettings" hidden>
+    <fieldset>
+      <legend>Платная рулетка</legend>
+      <label>Цена прокрутки в Stars <input id="paidPrice" type="number" min="1" max="100000" step="1" required></label>
+      <p class="muted">Сумма шансов должна быть 100%.</p>
+      <div id="paidChances"></div>
+      <button type="submit">Сохранить цену и шансы</button>
+    </fieldset>
+    <p id="paidSettingsStatus" role="status"></p>
+  </form>
   <form id="prizeForm">
     <fieldset id="prizeFields" disabled>
       <legend>Названия и фото призов</legend>
@@ -177,8 +199,16 @@ footer{margin-top:18px}
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
+const paidOnly = location.pathname.endsWith("/paid-roulette.html");
+if (paidOnly) {
+  $("freeActions").hidden = true;
+  $("freeIntro").hidden = true;
+  $("oddsForm").hidden = true;
+  $("telegramLink").href = "https://t.me/HonestiStore_bot?start=paid";
+}
 
 let prizes = [], stock = [], nextAt = null, spinning = false, available = false;
+let paidPrizes = [], paidCredits = 0, paidPrice = 0, awaitingPayment = false;
 let prizeSettings = [];
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 const landingIndex = 20;
@@ -196,10 +226,10 @@ async function api(path, body) {
   return data;
 }
 
-function showPrizes(values) {
-  prizes = values.filter(prize => prize.chance > 0);
-  $("odds").hidden = prizes.length === 0;
-  $("prizes").replaceChildren(...prizes.map(prize => {
+function showPrizeOdds(values, details, list) {
+  const winningOptions = values.filter(prize => prize.chance > 0);
+  $(details).hidden = winningOptions.length === 0;
+  $(list).replaceChildren(...winningOptions.map(prize => {
     const item = document.createElement("li");
     const label = document.createElement("span");
     label.textContent = prize.name + (prize.imageIndex && prize.desc ? " · " + prize.desc : "");
@@ -260,10 +290,10 @@ function reelPosition(index) {
   return "translateY(-" + index * 100 + "%)";
 }
 
-function showTiles(result, animate = false) {
-  const winner = result && { ...prizes.find(prize => prize.imageIndex === result.imageIndex), ...result, name: result.prize };
-  const first = prizes[0] || reelPreview;
-  const options = prizes.length ? prizes : [winner || first];
+function showTiles(result, animate = false, prizeOptions = prizes) {
+  const winner = result && { ...prizeOptions.find(prize => prize.imageIndex === result.imageIndex), ...result, name: result.prize };
+  const first = prizeOptions[0] || reelPreview;
+  const options = prizeOptions.length ? prizeOptions : [winner || first];
   const slides = animate
     ? Array.from({ length: landingIndex }, (_, index) => options[index % options.length])
     : [];
@@ -272,6 +302,23 @@ function showTiles(result, animate = false) {
   strip.replaceChildren(...slides.map(makeSlide));
   strip.style.transform = reelPosition(0);
   return strip;
+}
+
+async function animateResult(result, options) {
+  const strip = showTiles(result, true, options);
+  const end = reelPosition(landingIndex);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && strip.animate) {
+    const animation = strip.animate(
+      [{ transform: reelPosition(0) }, { transform: end }],
+      { duration: 3200, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
+    );
+    await animation.finished;
+    strip.style.transform = end;
+    animation.cancel();
+  } else {
+    strip.style.transform = end;
+  }
+  showResult(result);
 }
 
 function showResult(result) {
@@ -308,6 +355,9 @@ function showWallet(wallet) {
 
 function updateTimer() {
   $("spin").disabled = !available || nextAt === null || spinning || Date.now() < nextAt;
+  $("paidSpin").disabled = spinning || !paidPrice;
+  $("paidSpin").textContent = paidCredits > 0 ? "Крутить оплаченную (" + paidCredits + ")" :
+    awaitingPayment ? "Проверить оплату" : paidPrice ? "🎰 Крутить за " + paidPrice + " ⭐" : "Крутить за Telegram Stars";
   if (nextAt === null || spinning) return;
   const left = Math.ceil((nextAt - Date.now()) / 1000);
   $("refreshStock").hidden = available || left > 0;
@@ -326,18 +376,88 @@ async function load() {
     $("login").hidden = true;
     $("adminButton").hidden = !state.canManage;
     if (!state.canManage) $("admin").hidden = true;
-    showPrizes(state.prizes);
-    showTiles(state.result);
+    prizes = state.prizes.filter(prize => prize.chance > 0);
+    if (!paidOnly) showPrizeOdds(prizes, "odds", "prizes");
+    refreshPaidState(state);
+    const result = paidOnly ? state.paidResult : state.paidResult?.t > (state.result?.t || 0) ? state.paidResult : state.result;
+    showTiles(result, false, paidOnly || result?.type === "paid" ? paidPrizes : prizes);
     available = state.available;
-    showResult(state.result);
+    showResult(result);
     showWallet(state.wallet);
     nextAt = Date.now() + state.leftMs;
     updateTimer();
   } catch (error) {
-    $("status").textContent = error.status === 401 ? "Войдите через Telegram, чтобы прокрутить рулетку." : error.message;
+    $(paidOnly ? "paidStatus" : "status").textContent = error.status === 401 ? "Войдите через Telegram, чтобы прокрутить рулетку." : error.message;
     $("login").hidden = error.status !== 401;
   }
 }
+
+function refreshPaidState(state) {
+  paidPrice = state.spinPrice;
+  paidCredits = state.paidCredits;
+  paidPrizes = state.paidPrizes.filter(prize => prize.chance > 0);
+  showPrizeOdds(paidPrizes, "paidOdds", "paidPrizes");
+}
+
+$("paidInvoice").onclick = () => {
+  awaitingPayment = true;
+  $("paidStatus").textContent = "После оплаты вернитесь сюда и нажмите «Проверить оплату».";
+  updateTimer();
+};
+
+$("paidSpin").onclick = async () => {
+  if (spinning) return;
+  spinning = true;
+  updateTimer();
+  $("paidStatus").textContent = "Проверяем оплату…";
+  try {
+    refreshPaidState(await api("/api/free-status"));
+    if (!paidCredits && !awaitingPayment) {
+      if (!$("paidInvoice").hidden) {
+        $("paidStatus").textContent = "";
+        $("paidInvoice").focus();
+        return;
+      }
+      const { invoiceUrl } = await api("/api/create-invoice", {});
+      if (typeof tg?.openInvoice !== "function" || !tg.initData) {
+        const url = new URL(invoiceUrl);
+        if (url.origin !== "https://t.me") throw Error("Telegram вернул неверную ссылку на оплату.");
+        $("paidInvoice").href = url.href;
+        $("paidInvoice").hidden = false;
+        $("paidStatus").textContent = "";
+        $("paidInvoice").focus();
+        return;
+      }
+      const payment = await new Promise(resolve => tg.openInvoice(invoiceUrl, resolve));
+      if (payment !== "paid" && payment !== "pending") {
+        $("paidStatus").textContent = payment === "cancelled" ? "Оплата отменена." : "Оплата не завершена.";
+        return;
+      }
+      awaitingPayment = true;
+    }
+
+    const deadline = Date.now() + 90000;
+    while (!paidCredits && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      refreshPaidState(await api("/api/free-status"));
+    }
+    if (!paidCredits) throw Error("Оплата ещё подтверждается. Подождите и нажмите «Проверить оплату».");
+
+    const spin = await api("/api/spin", {});
+    paidCredits = spin.paidCredits;
+    awaitingPayment = false;
+    $("paidInvoice").hidden = true;
+    $("paidInvoice").removeAttribute("href");
+    $("paidStatus").textContent = "Крутим…";
+    await animateResult(spin.result, paidPrizes);
+    $("paidStatus").textContent = "Прокрутка завершена.";
+  } catch (error) {
+    $("paidStatus").textContent = error.message;
+  } finally {
+    spinning = false;
+    updateTimer();
+  }
+};
 
 $("refreshStock").onclick = load;
 $("spin").onclick = async () => {
@@ -347,21 +467,7 @@ $("spin").onclick = async () => {
   try {
     const { result, leftMs, wallet } = await api("/api/free-spin", {});
     nextAt = Date.now() + leftMs;
-    const strip = showTiles(result, true);
-    const end = reelPosition(landingIndex);
-    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reducedMotion && strip.animate) {
-      const animation = strip.animate(
-        [{ transform: reelPosition(0) }, { transform: end }],
-        { duration: 3200, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
-      );
-      await animation.finished;
-      strip.style.transform = end;
-      animation.cancel();
-    } else {
-      strip.style.transform = end;
-    }
-    showResult(result);
+    await animateResult(result, prizes);
     showWallet(wallet);
     spinning = false;
     updateTimer();
@@ -386,12 +492,19 @@ $("historyButton").onclick = async () => {
   list.replaceChildren();
   try {
     const { items } = await api("/api/inventory");
-    const entries = items.filter(item => item.type === "free");
-    status.textContent = entries.length ? "" : "Бесплатных прокруток пока нет.";
+    const entries = paidOnly ? items.filter(item => item.type === "paid") : items;
+    status.textContent = entries.length ? "" : "Прокруток пока нет.";
     for (const entry of entries) {
       const row = document.createElement("li");
       const name = document.createElement("span");
       name.textContent = entry.prize;
+      if (entry.type === "paid" && entry.credential) {
+        const credentials = document.createElement("pre");
+        credentials.textContent = entry.credential;
+        credentials.style.whiteSpace = "pre-wrap";
+        credentials.style.overflowWrap = "anywhere";
+        name.append(credentials);
+      }
       const date = document.createElement("time");
       date.textContent = new Date(entry.t).toLocaleString("ru-RU");
       row.append(name, date);
@@ -534,8 +647,9 @@ $("prizeForm").onsubmit = async event => {
     const { prizes: values } = await api("/api/admin/roulette-prizes", body);
     showPrizeSettings(values);
     const names = new Map(values.map(prize => [prize.imageIndex, prize.name]));
-    for (const label of $("chances").querySelectorAll("[data-prize]")) {
-      label.textContent = names.get(Number(label.dataset.prize));
+    for (const label of document.querySelectorAll("#chances [data-prize], #paidChances [data-prize]")) {
+      const name = names.get(Number(label.dataset.prize));
+      if (name) label.textContent = label.closest("#paidChances") ? name + " (%)" : name;
     }
     showStock(stock.map(prize => ({ ...prize, name: names.get(prize.imageIndex) })));
     await load();
@@ -551,6 +665,20 @@ $("admin").addEventListener("toggle", async () => {
   $("adminButton").setAttribute("aria-expanded", String($("admin").open));
   if (!$("admin").open) return;
   try {
+    const paid = await api("/api/free-status");
+    $("paidPrice").value = paid.spinPrice;
+    $("paidChances").replaceChildren(...paid.paidPrizes.map(prize => {
+      const label = document.createElement("label");
+      const name = document.createElement("span");
+      name.dataset.prize = prize.imageIndex;
+      name.textContent = prize.name + " (%)";
+      const field = document.createElement("input");
+      Object.assign(field, { type: "number", min: 0, max: 100, step: .01, required: true, value: prize.chance });
+      label.append(name, field);
+      return label;
+    }));
+    $("paidSettings").hidden = false;
+
     const { prizes: values } = await api("/api/admin/chances");
     $("chances").replaceChildren(...values.map(prize => {
       const label = document.createElement("label");
@@ -592,6 +720,22 @@ $("oddsForm").onsubmit = async event => {
     $("adminStatus").textContent = "Веса сохранены.";
   } catch (error) {
     $("adminStatus").textContent = error.message;
+  }
+};
+$("paidSettings").onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  try {
+    const chances = [...$("paidChances").querySelectorAll("input")].map(input => input.valueAsNumber);
+    await api("/api/admin/paid-roulette", { price: $("paidPrice").valueAsNumber, chances });
+    refreshPaidState(await api("/api/free-status"));
+    updateTimer();
+    $("paidSettingsStatus").textContent = "Настройки сохранены.";
+  } catch (error) {
+    $("paidSettingsStatus").textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 };
 $("stockPrize").onchange = renderStock;
