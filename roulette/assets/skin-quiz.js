@@ -98,8 +98,8 @@
     $("start").disabled = false;
     $("challengeNotice").hidden = state.challengeScore === null;
     if (state.challengeScore !== null) $("challengeNotice").textContent = "Тебе бросили вызов: " + state.challengeScore + " из 10. Сможешь больше?";
-    if (state.mode === "roulette") {
-      $("lobbyTitle").textContent = "Основная игра сейчас — бесплатная рулетка";
+    if (state.mode !== "quiz") {
+      $("lobbyTitle").textContent = "Открыть основную игру";
       $("start").textContent = "Перейти к игре →";
       return;
     }
@@ -173,7 +173,8 @@
     $("lobby").hidden = true; $("game").hidden = true; $("result").hidden = false;
     $("score").textContent = result.score;
     $("resultTitle").textContent = result.score === 10 ? "Все скины узнаны!" : result.score >= 7 ? "Ты знаешь Fortnite" : "Продолжим завтра?";
-    $("resultPoints").textContent = "+" + result.points + " игровых очков · серия " + state.streak + " дн.";
+    $("resultPoints").textContent = "+" + result.points + " игровых очков · серия " + state.streak + " дн." +
+      (result.score === result.total ? " · Дополнительная бесплатная прокрутка начислена" : "");
     $("resultDots").replaceChildren(...result.skins.map(skin => { const dot = document.createElement("span"); if (skin.correct) dot.className = "correct"; return dot; }));
     $("answerList").replaceChildren();
     for (const skin of result.skins) {
@@ -207,7 +208,7 @@
 
   $("start").onclick = async () => {
     if (!state) return load();
-    if (state.mode === "roulette") { location.assign("/roulette.html"); return; }
+    if (state.mode !== "quiz") { location.assign("/roulette.html"); return; }
     $("start").disabled = true; message("Готовим сегодняшние скины…");
     try { applyState(await api("/api/quiz/start", { ref })); message(); }
     catch (error) { message(error.message); $("start").disabled = false; }
