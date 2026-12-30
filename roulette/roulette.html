@@ -82,6 +82,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 #result,#login,details{margin-top:13px;padding:14px 16px}
 #result h2{font-size:19px;margin:0 0 4px}
 #result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.manager-claim{display:inline-block;padding:10px 14px;border-radius:12px;background:#c0f2da;color:#17372e;font-weight:700;text-decoration:none}
 .navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
 .navigation a{display:grid;place-items:center;padding:8px;font-size:13px;font-weight:700;text-align:center}
 .navigation button{padding:8px;font-size:13px}
@@ -162,7 +163,7 @@ footer{margin-top:18px}
     <p id="gameModeStatus" class="muted" role="status"></p>
     <p><a href="/quiz.html#admin">Скидки и статистика игры «Угадай скин» →</a></p>
   </form>
-  <form id="oddsForm"><p class="muted">Вес влияет на вероятность среди призов бесплатной рулетки, которые есть на складе.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
+  <form id="oddsForm"><p class="muted">В бесплатной рулетке участвуют все призы с положительным весом. Если аккаунтов на складе нет, выигрыш выдаёт менеджер.</p><div id="chances"></div><button type="submit">Сохранить веса</button></form>
   <form id="paidSettings" hidden>
     <fieldset>
       <legend>Платная рулетка</legend>
@@ -321,6 +322,18 @@ async function animateResult(result, options) {
   showResult(result);
 }
 
+function managerClaim(result) {
+  const link = document.createElement("a");
+  const date = new Date(result.t).toISOString().slice(0, 16).replace("T", " ");
+  const message = "Здравствуйте! Выиграл в бесплатной рулетке HonestiStore: " +
+    result.prize + (result.desc ? " (" + result.desc + ")" : "") +
+    ". Прокрутка: " + date + " UTC. Помогите получить приз.";
+  link.href = "https://t.me/honestitg?text=" + encodeURIComponent(message);
+  link.className = "manager-claim";
+  link.textContent = "Написать менеджеру";
+  return link;
+}
+
 function showResult(result) {
   const output = $("result");
   output.replaceChildren();
@@ -339,6 +352,8 @@ function showResult(result) {
     shop.href = "/shop.html";
     shop.textContent = "Монеты начислены · Перейти в магазин";
     output.appendChild(shop);
+  } else if (result.type === "free" && result.imageIndex) {
+    output.appendChild(managerClaim(result));
   } else if (result.imageIndex) {
     const manager = document.createElement("a");
     manager.href = "https://t.me/honestitg";
@@ -376,7 +391,7 @@ async function load() {
     $("login").hidden = true;
     $("adminButton").hidden = !state.canManage;
     if (!state.canManage) $("admin").hidden = true;
-    prizes = state.prizes.filter(prize => prize.chance > 0);
+    prizes = state.prizes;
     if (!paidOnly) showPrizeOdds(prizes, "odds", "prizes");
     refreshPaidState(state);
     const result = paidOnly ? state.paidResult : state.paidResult?.t > (state.result?.t || 0) ? state.paidResult : state.result;
@@ -498,6 +513,9 @@ $("historyButton").onclick = async () => {
       const row = document.createElement("li");
       const name = document.createElement("span");
       name.textContent = entry.prize;
+      if (entry.type === "free" && entry.imageIndex && !entry.credential && !entry.rewardKind) {
+        name.append(document.createElement("br"), managerClaim(entry));
+      }
       if (entry.type === "paid" && entry.credential) {
         const credentials = document.createElement("pre");
         credentials.textContent = entry.credential;
