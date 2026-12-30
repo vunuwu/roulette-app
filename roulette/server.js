@@ -2828,8 +2828,13 @@ function authUser(req, res) {
 }
 
 function quizMode() {
-  if (["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)) return process.env.DAILY_GAME_MODE;
-  return ["quiz", "roulette", "games"].includes(db.quizMode) ? db.quizMode : "games";
+  const selected = ["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)
+    ? process.env.DAILY_GAME_MODE
+    : ["quiz", "roulette", "games"].includes(db.quizMode) ? db.quizMode : "games";
+  const availability = gameAvailability();
+  if (selected === "games" && !availability.dailyGames) return "roulette";
+  if (selected === "quiz" && !availability.skinQuiz) return "roulette";
+  return selected;
 }
 
 const skinQuiz = createSkinQuiz({
@@ -2848,8 +2853,39 @@ const skinQuiz = createSkinQuiz({
   }
 });
 
+function gameAvailability() {
+  const saved = db.gameAvailability || {};
+  return { dailyGames: saved.dailyGames !== false, skinQuiz: saved.skinQuiz !== false };
+}
+
+function awardGameSpin(userId, source) {
+  if (backupBlocked) return false;
+  const id = String(userId);
+  const sourceKey = String(source).slice(0, 100);
+  const previousAwards = db.gameSpinAwards && typeof db.gameSpinAwards === "object"
+    ? structuredClone(db.gameSpinAwards) : undefined;
+  const previousUser = db.users[id] && structuredClone(db.users[id]);
+  db.gameSpinAwards = previousAwards || {};
+  if (db.gameSpinAwards[sourceKey]) return false;
+  const player = user(id);
+  const previousCredits = Number.isSafeInteger(player.bonusFreeSpins) ? player.bonusFreeSpins : 0;
+  player.bonusFreeSpins = previousCredits + 1;
+  db.gameSpinAwards[sourceKey] = { userId: id, at: Date.now() };
+  if (!flushSave()) {
+    if (previousAwards === undefined) delete db.gameSpinAwards;
+    else db.gameSpinAwards = previousAwards;
+    if (previousUser) db.users[id] = previousUser;
+    else delete db.users[id];
+    return false;
+  }
+  dirty = true;
+  backupSoon();
+  return true;
+}
+
 const dailyGames = createDailyGames({
   getState: () => db.dailyGames, questionsFor: skinQuiz.questionsFor, timezoneHours: STATS_TZ,
+  onDuelWin: (userId, matchId) => awardGameSpin(userId, "duel:" + matchId),
   commitState: next => {
     if (backupBlocked) throw Object.assign(Error("Хранилище временно недоступно."), { status: 503 });
     const previous = db.dailyGames;
@@ -3349,6 +3385,7 @@ const server =
           const u = authUser(req, res); if (!u) return;
           const admin = url.startsWith("/api/admin/games/");
           const canManage = isAdmin(u) && !u.browserLogin;
+          if (!gameAvailability().dailyGames) return send(res, 410, { error: "Ежедневные игры временно скрыты." });
           if (admin && !canManage) return send(res, 403, { error: "Нет доступа к управлению играми." });
           try {
             let data;
@@ -3364,6 +3401,7 @@ const server =
               else if (url === "/api/admin/games/hunt") data = dailyGames.saveHunt(body);
             }
             if (!data) return send(res, 404, { error: "Раздел не найден." });
+            if (data.hunt?.won) awardGameSpin(u.id, "hunt:" + data.hunt.id);
             return send(res, 200, { ...data, canManage });
           } catch (error) {
             if (!error.status) console.error("Ежедневные игры:", error.message);
@@ -3373,6 +3411,7 @@ const server =
 
         if (url === "/api/quiz/status" && req.method === "GET") {
           const u = authUser(req, res); if (!u) return;
+          if (!gameAvailability().skinQuiz) return send(res, 410, { error: "Игра «Угадай скин» временно скрыта." });
           const params = new URL(req.url, "http://localhost").searchParams;
           return send(res, 200, {
             ...skinQuiz.status(u.id, params.get("ref")), mode: quizMode(),
@@ -3383,12 +3422,16 @@ const server =
 
         if (["/api/quiz/start", "/api/quiz/answer"].includes(url) && req.method === "POST") {
           const u = authUser(req, res); if (!u) return;
+          if (!gameAvailability().skinQuiz) return send(res, 410, { error: "Игра «Угадай скин» временно скрыта." });
           if (quizMode() !== "quiz") return send(res, 410, { error: "Сейчас открыта другая игра. Вернитесь на главную страницу игры." });
           if (rateLimited("skin-quiz:" + u.id, 60, 60000)) return send(res, 429, { error: "Слишком много запросов. Попробуйте через минуту." });
           const body = await readBody(req);
           try {
             if (url === "/api/quiz/start") rememberProfile(u);
             const data = url === "/api/quiz/start" ? await skinQuiz.start(u.id, body.ref) : skinQuiz.answer(u.id, body);
+            if (data.run?.result?.score === data.run?.result?.total) {
+              awardGameSpin(u.id, "quiz:" + data.run.id);
+            }
             return send(res, 200, { ...data, mode: quizMode(), canManage: isAdmin(u) && !u.browserLogin,
               modeLocked: ["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE) });
           } catch (error) {
@@ -3405,6 +3448,10 @@ const server =
             if (["quiz", "roulette", "games"].includes(process.env.DAILY_GAME_MODE)) return send(res, 409, { error: "Режим задан через DAILY_GAME_MODE на сервере." });
             const body = await readBody(req);
             if (!["quiz", "roulette", "games"].includes(body.mode)) return send(res, 400, { error: "Выберите игру." });
+            if ((body.mode === "games" && !gameAvailability().dailyGames) ||
+                (body.mode === "quiz" && !gameAvailability().skinQuiz)) {
+              return send(res, 409, { error: "Сначала включите этот игровой режим." });
+            }
             const previous = db.quizMode; db.quizMode = body.mode;
             if (!flushSave()) {
               if (previous === undefined) delete db.quizMode; else db.quizMode = previous;
@@ -3432,6 +3479,7 @@ const server =
           if (!u) return;
           const d = db.users[String(u.id)];
           const lastFree = Number(d?.lastFree) || 0;
+          const bonusFreeSpins = Number.isSafeInteger(d?.bonusFreeSpins) ? Math.max(0, d.bonusFreeSpins) : 0;
           const prizes = freePrizeOptions();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
           const result = Array.isArray(d?.history)
@@ -3439,20 +3487,44 @@ const server =
             : null;
           const paidResult = Array.isArray(d?.history) ? d.history.findLast(entry => entry?.type === "paid") : null;
           return send(res, 200, {
-            leftMs: Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
-            available: prizes.length > 0 && !backupBlocked,
+            leftMs: bonusFreeSpins ? 0 : Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
+            available: prizes.length > 0 && !backupBlocked && (bonusFreeSpins > 0 || Date.now() >= lastFree + FREE_SPIN_COOLDOWN),
             prizes: prizes.map(({ weight, ...prize }) => ({
               ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 0
             })),
             result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
             wallet: bonusWallet(u.id),
             paidCredits: Number(db.users[String(u.id)]?.paidCredits) || 0,
+            bonusFreeSpins,
+            gameAvailability: gameAvailability(),
             spinPrice: db.spinPrice,
             paidPrizes: paidPrizeOptions().map(({ weight, ...prize }) => ({ ...prize, chance: weight })),
             paidResult: paidResult && db.prizeConfig?.[paidResult.imageIndex]?.image === null
               ? { ...paidResult, image: null } : paidResult || null,
             canManage: isAdmin(u) && !u.browserLogin
           });
+        }
+
+        if (url === "/api/admin/game-availability" && ["GET", "POST"].includes(req.method)) {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
+          if (req.method === "POST") {
+            const body = await readBody(req);
+            if (typeof body.dailyGames !== "boolean" || typeof body.skinQuiz !== "boolean") {
+              return send(res, 400, { error: "Укажите доступность игровых режимов." });
+            }
+            const previous = db.gameAvailability;
+            db.gameAvailability = { dailyGames: body.dailyGames, skinQuiz: body.skinQuiz };
+            if (!flushSave()) {
+              if (previous === undefined) delete db.gameAvailability;
+              else db.gameAvailability = previous;
+              return send(res, 503, { error: "Не удалось сохранить игровые режимы." });
+            }
+            dirty = true;
+            backupSoon();
+          }
+          return send(res, 200, gameAvailability());
         }
 
         if (req.method === "POST" && url === "/api/create-invoice") {
@@ -3522,13 +3594,13 @@ const server =
         if (req.method === "POST" && url === "/api/free-spin") {
           const u = authUser(req, res);
           if (!u) return;
-          if (quizMode() !== "roulette") return send(res, 410, { error: "Вместо рулетки теперь доступна игра «Угадай скин»." });
           if (backupBlocked) return send(res, 503, { error: "Рулетка временно недоступна. Попробуйте позже." });
           const id = String(u.id);
           const previous = db.users[id] && structuredClone(db.users[id]);
           const now = Date.now();
+          const bonusFreeSpins = Number.isSafeInteger(previous?.bonusFreeSpins) ? previous.bonusFreeSpins : 0;
           const leftMs = (Number(previous?.lastFree) || 0) + FREE_SPIN_COOLDOWN - now;
-          if (leftMs > 0) return send(res, 409, { error: "Бесплатная попытка уже использована.", leftMs });
+          if (bonusFreeSpins <= 0 && leftMs > 0) return send(res, 409, { error: "Бесплатная попытка уже использована.", leftMs });
 
           const prizes = freePrizeOptions();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
@@ -3546,7 +3618,10 @@ const server =
           rememberProfile(u);
           const d = user(id);
           if (coins) d.bonusCoins = bonusWallet(id).balance + coins;
-          d.lastFree = now;
+          if (bonusFreeSpins > 0) {
+            d.bonusFreeSpins = bonusFreeSpins - 1;
+            result.bonusSpin = true;
+          } else d.lastFree = now;
           d.history.push(result);
           if (!flushSave()) {
             if (previous) db.users[id] = previous;
@@ -3559,7 +3634,7 @@ const server =
           }
           dirty = true;
           backupSoon();
-          return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN, wallet: bonusWallet(id) });
+          return send(res, 200, { result, leftMs: d.bonusFreeSpins ? 0 : FREE_SPIN_COOLDOWN, bonusFreeSpins: d.bonusFreeSpins || 0, wallet: bonusWallet(id) });
         }
 
         if (req.method === "POST" && url === "/api/admin/paid-roulette") {
