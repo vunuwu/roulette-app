@@ -88,7 +88,8 @@
       $("duelScore").textContent = run.score;
       $("duelOutcome").textContent = run.match ? outcomes[run.match.outcome] : "Ждём результат соперника";
       $("opponentResult").textContent = run.match
-        ? run.match.opponent + " ответил верно на " + run.match.opponentScore + " из 5. Тебе начислено " + run.match.points + " очков."
+        ? run.match.opponent + " ответил верно на " + run.match.opponentScore + " из 5. Тебе начислено " + run.match.points + " очков." +
+          (run.match.outcome === "win" ? " Ты получил дополнительную бесплатную прокрутку." : "")
         : "Твой результат сохранён. Сравним его с участником, который завершит эту же подборку.";
       $("refreshDuel").hidden = Boolean(run.match);
       $("nextDay").textContent = "Новая дуэль " + instant(state.nextAt);
@@ -117,7 +118,9 @@
       hunt.canGuess ? "Одна попытка на сегодня. Верный ответ откроется в конце охоты." : "Сегодняшняя попытка сохранена. Новая подсказка и попытка появятся завтра.";
     $("huntAttempts").replaceChildren();
     for (const attempt of hunt.attempts) node("p", "День " + attempt.day + " · " + attempt.text, $("huntAttempts"), "small");
-    $("huntAnswer").textContent = hunt.ended ? "Верный ответ — " + hunt.answer : "";
+    $("huntAnswer").textContent = hunt.ended
+      ? "Верный ответ — " + hunt.answer + (hunt.won ? " · Ты в числе победителей и получил дополнительную бесплатную прокрутку." : "")
+      : "";
     ranking($("huntRanking"), hunt.leaderboard);
   }
   async function load(silent = false) {
