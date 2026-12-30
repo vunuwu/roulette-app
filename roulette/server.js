@@ -1277,11 +1277,14 @@ function validPaidSpinChances(values) {
 function paidPrizeOptions() {
   return FREE_PRIZES.slice(0, 7).map((prize, index) => {
     const settings = db.prizeConfig?.[index];
+    const emailAccess = settings?.emailAccess === true || settings?.emailAccess === false
+      ? settings.emailAccess : /\+\s*доступ к почте/i.test(prize.desc);
     return {
       ...prize,
       name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
       customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
+      emailAccess,
       image: settings?.image === null ? null : settings?.image || (index ? `/assets/fortnite-${index + 1}.jpg` : null),
       weight: db.chances?.paid?.[index] ?? PAID_SPIN_CHANCES[index]
     };
@@ -1328,12 +1331,22 @@ function validPrizeWeights(values) {
 function freePrizeOptions() {
   return FREE_PRIZES.slice(1).map(prize => {
     const index = prize.imageIndex;
-    if (prize.rewardKind === "coins") return { ...prize, image: null, weight: db.chances.free?.[index] ?? prize.chance };
     const settings = db.prizeConfig?.[index];
+    if (prize.rewardKind === "coins") return {
+      ...prize,
+      name: settings?.name || prize.name,
+      customName: Boolean(settings?.name && settings.name !== prize.name),
+      desc: settings?.desc ?? prize.desc,
+      image: null,
+      weight: db.chances.free?.[index] ?? prize.chance
+    };
+    const emailAccess = settings?.emailAccess === true || settings?.emailAccess === false
+      ? settings.emailAccess : /\+\s*доступ к почте/i.test(prize.desc);
     return {
       name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
       customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
+      emailAccess,
       image: settings?.image === null ? null : settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
       imageIndex: index,
       weight: db.chances.free?.[index] ?? prize.chance
@@ -3461,7 +3474,8 @@ const server =
             return send(res, 200, { invoiceUrl });
           } catch (error) {
             console.error("paid spin invoice:", error.message);
-            return send(res, 500, { error: "Не удалось создать счёт на прокрутку." });
+            const details = error && typeof error.message === "string" ? error.message.slice(0, 300) : "неизвестная ошибка Telegram";
+            return send(res, 500, { error: `Не удалось создать счёт на прокрутку: ${details}` });
           }
         }
 
@@ -3577,13 +3591,30 @@ const server =
           if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
           if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
 
-          const { index, name, imageData } = (await readBody(req)) || {};
+          const { index, name, desc, emailAccess, imageData } = (await readBody(req)) || {};
           if (!Number.isInteger(index) || index < 1 || index > 6) {
             return send(res, 400, { error: "Выберите приз." });
           }
           const title = typeof name === "string" ? name.trim() : "";
           if (!title || title.length > 100 || title === "Пусто") {
             return send(res, 400, { error: "Введите название до 100 символов. Название «Пусто» зарезервировано." });
+          }
+          const previous = db.prizeConfig;
+          const oldSettings = previous?.[index] || {};
+          const defaultPrize = FREE_PRIZES[index];
+          const selectedEmailAccess = emailAccess === true || emailAccess === false
+            ? emailAccess
+            : oldSettings.emailAccess === true || oldSettings.emailAccess === false
+              ? oldSettings.emailAccess
+              : /\+\s*доступ к почте/i.test(defaultPrize.desc);
+          let description = desc === undefined
+            ? (oldSettings.desc ?? defaultPrize.desc)
+            : typeof desc === "string" ? desc.trim() : "";
+          if (description.length > 200) {
+            return send(res, 400, { error: "Описание должно быть не длиннее 200 символов." });
+          }
+          if (!description || /доступ к почте/i.test(description)) {
+            description = selectedEmailAccess ? "+ доступ к почте" : "без доступа к почте";
           }
 
           let image = imageData === null ? null : undefined;
@@ -3603,8 +3634,8 @@ const server =
             }
           }
 
-          const previous = db.prizeConfig;
-          const settings = { ...previous?.[index], name: title };
+          const settings = { ...previous?.[index], name: title, desc: description };
+          settings.emailAccess = selectedEmailAccess;
           if (image !== undefined) settings.image = image;
           db.prizeConfig = { ...previous, [index]: settings };
           if (!flushSave()) {
