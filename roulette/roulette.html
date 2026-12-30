@@ -64,6 +64,13 @@ h1 span{color:#c0f2da}
 .spin-actions{padding:19px}
 .spin-actions h2{font-size:17px;letter-spacing:-.03em;margin:0 0 4px}
 .spin-actions p{margin:0 0 12px;font-size:13px}
+.spin-kicker{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;padding:5px 9px;border-radius:999px;background:rgba(190,245,224,.1);color:#c4f2d4;font-size:11px;font-weight:700}
+.spin-actions.paid{border-color:rgba(255,229,173,.25);background:linear-gradient(145deg,rgba(255,224,160,.12),rgba(172,222,228,.04))}
+.spin-actions.paid .spin-kicker{background:rgba(255,224,160,.14);color:#ffe7b1}
+.how-it-works{margin:13px 0 0;padding:13px 15px;border:1px solid rgba(224,255,247,.12);border-radius:18px;background:rgba(190,245,224,.05)}
+.how-it-works h2{margin:0 0 8px;font-size:15px}
+.how-it-works ol{margin:0;padding-left:21px;color:#b8ced0;font-size:12px;line-height:1.55}
+.how-it-works li+li{margin-top:4px}
 button,input,select,textarea{font:inherit}
 button,.navigation a{min-height:48px;border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);text-decoration:none}
 button{padding:9px 14px;font-weight:700;cursor:pointer;transition:transform .2s ease,filter .2s ease}
@@ -110,7 +117,7 @@ footer{margin-top:18px}
 <main>
   <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
   <h1>Рулетка <span>honestiTG</span></h1>
-  <p class="sub" id="freeIntro">Бесплатная прокрутка приносит монеты или аккаунт</p>
+  <p class="sub" id="freeIntro">Выберите бесплатную или платную прокрутку</p>
   <a class="shortcut" href="/reviews?from=roulette"><span class="shortcut-icon" aria-hidden="true">⭐</span><span class="shortcut-copy"><strong>Отзывы покупателей</strong><small>Оценки и впечатления о покупках</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <a class="shortcut" href="/shop.html"><span class="shortcut-icon" aria-hidden="true">🛍️</span><span class="shortcut-copy"><strong>Выбрать аккаунт</strong><small>Каталог аккаунтов Fortnite</small></span><span class="shortcut-arrow" aria-hidden="true">→</span></a>
   <div class="reel-wrap" aria-hidden="true">
@@ -118,20 +125,31 @@ footer{margin-top:18px}
     <div class="pointer"></div>
   </div>
   <section class="spin-actions" id="freeActions">
+    <p class="spin-kicker">🎁 1 попытка раз в сутки</p>
     <h2>Бесплатная рулетка</h2>
-    <p class="muted">Одна попытка в сутки. Покупка в магазине не нужна.</p>
-    <p class="muted">Призы: 1–5 монет, редкий бонус 25 монет или аккаунт. Одна монета = скидка 1 ⭐. Можно оплатить до 10% заказа, без совмещения с промокодом. Монеты не выводятся в деньги.</p>
+    <p class="muted">Покупка не нужна. Можно выиграть монеты или аккаунт Fortnite.</p>
+    <p class="muted">Если аккаунта нет на складе, после выигрыша появится кнопка для связи с менеджером.</p>
     <p id="bonusWallet" hidden></p>
     <button id="spin" type="button" disabled>🎁 Бесплатная прокрутка</button>
     <p id="status" class="muted" role="status"></p>
     <button id="refreshStock" type="button" hidden>Обновить наличие призов</button>
   </section>
-  <section class="spin-actions" id="paidActions">
+  <section class="spin-actions paid" id="paidActions">
+    <p class="spin-kicker">⭐ Telegram Stars</p>
     <h2>Платная рулетка</h2>
-    <p class="muted">Оплата через Telegram Stars. Может выпасть аккаунт Fortnite или «Пусто».</p>
+    <p class="muted">Оплатите одну прокрутку Stars и получите случайный результат по указанным шансам.</p>
+    <p class="muted">Выигранные данные аккаунта появятся сразу. При выигрыше без автоматической выдачи напишите менеджеру.</p>
     <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
     <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
     <p id="paidStatus" class="muted" role="status"></p>
+  </section>
+  <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
+    <h2 id="howTitle">Как это работает</h2>
+    <ol id="howSteps">
+      <li>Выберите бесплатную или платную прокрутку.</li>
+      <li>Дождитесь остановки ленты и откройте результат ниже.</li>
+      <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
+    </ol>
   </section>
   <div id="result" aria-live="polite"></div>
   <div id="login" hidden>
@@ -203,7 +221,9 @@ const $ = id => document.getElementById(id);
 const paidOnly = location.pathname.endsWith("/paid-roulette.html");
 if (paidOnly) {
   $("freeActions").hidden = true;
-  $("freeIntro").hidden = true;
+  $("freeIntro").textContent = "Оплатите прокрутку через Telegram Stars";
+  $("howTitle").textContent = "Как работает платная рулетка";
+  $("howSteps").innerHTML = "<li>Нажмите кнопку с ценой в Stars и завершите оплату.</li><li>Вернитесь в рулетку и дождитесь результата.</li><li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>";
   $("oddsForm").hidden = true;
   $("telegramLink").href = "https://t.me/HonestiStore_bot?start=paid";
 }
@@ -325,7 +345,8 @@ async function animateResult(result, options) {
 function managerClaim(result) {
   const link = document.createElement("a");
   const date = new Date(result.t).toISOString().slice(0, 16).replace("T", " ");
-  const message = "Здравствуйте! Выиграл в бесплатной рулетке HonestiStore: " +
+  const mode = result.type === "paid" ? "платной рулетке" : "бесплатной рулетке";
+  const message = "Здравствуйте! Выиграл в " + mode + " HonestiStore: " +
     result.prize + (result.desc ? " (" + result.desc + ")" : "") +
     ". Прокрутка: " + date + " UTC. Помогите получить приз.";
   link.href = "https://t.me/honestitg?text=" + encodeURIComponent(message);
@@ -355,10 +376,7 @@ function showResult(result) {
   } else if (result.type === "free" && result.imageIndex) {
     output.appendChild(managerClaim(result));
   } else if (result.imageIndex) {
-    const manager = document.createElement("a");
-    manager.href = "https://t.me/honestitg";
-    manager.textContent = "Написать менеджеру, чтобы получить приз";
-    output.appendChild(manager);
+    output.appendChild(managerClaim(result));
   }
 }
 
