@@ -1274,6 +1274,14 @@ function validPaidSpinChances(values) {
     values.reduce((sum, value) => sum + Math.round(value * 100), 0) === 10000;
 }
 
+function accountPrizeImage(prize, settings) {
+  if (settings?.image !== undefined) return settings.image;
+  if (!prize.imageIndex || prize.imageIndex === 6 ||
+      (settings?.name && settings.name !== prize.name) ||
+      (settings?.desc !== undefined && settings.desc !== prize.desc)) return null;
+  return "/assets/fortnite-" + (prize.imageIndex + 1) + ".jpg";
+}
+
 function paidPrizeOptions() {
   return FREE_PRIZES.slice(0, 7).map((prize, index) => {
     const settings = db.prizeConfig?.[index];
@@ -1285,7 +1293,7 @@ function paidPrizeOptions() {
       customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
       emailAccess,
-      image: settings?.image === null ? null : settings?.image || (index ? `/assets/fortnite-${index + 1}.jpg` : null),
+      image: accountPrizeImage(prize, settings),
       weight: db.chances?.paid?.[index] ?? PAID_SPIN_CHANCES[index]
     };
   });
@@ -1347,7 +1355,7 @@ function freePrizeOptions() {
       customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
       desc: settings?.desc ?? prize.desc,
       emailAccess,
-      image: settings?.image === null ? null : settings?.image || "/assets/fortnite-" + (index + 1) + ".jpg",
+      image: accountPrizeImage(prize, settings),
       imageIndex: index,
       weight: db.chances.free?.[index] ?? prize.chance
     };
@@ -2839,7 +2847,7 @@ async function handleBrowserLogin(req, res, url) {
   return send(res, 200, { ok: true });
 }
 
-function authUser(req, res) {
+function requestUser(req) {
 
   let u = verifyInitData(
     req.headers["x-telegram-init-data"]
@@ -2847,6 +2855,11 @@ function authUser(req, res) {
   if (!u && BROWSER_SESSION_ROUTES.has(req.url.split("?")[0]) &&
       (req.method === "GET" || sameBrowserOrigin(req))) u = browserUser(req);
 
+  return u;
+}
+
+function authUser(req, res) {
+  const u = requestUser(req);
   if (!u) {
 
     send(
@@ -3058,8 +3071,11 @@ function serveStatic(req, res) {
   // Публичные страницы, assets/ и фото товаров.
   if (["", "/", "/index.html"].includes(p)) p = "/shop.html";
   if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
-  if (p === "/roulette.html" && quizMode() === "quiz") p = "/quiz.html";
-  if (p === "/roulette.html" && quizMode() === "games") p = "/games.html";
+  if (p === "/roulette.html" && new URL(req.url, "http://localhost").searchParams.get("view") !== "roulette") {
+    const mode = quizMode();
+    if (mode === "quiz") p = "/quiz.html";
+    if (mode === "games") p = "/games.html";
+  }
   if (p === "/paid-roulette.html") p = "/roulette.html";
 
   let root, rel;
@@ -3099,7 +3115,8 @@ function serveStatic(req, res) {
 
     res.writeHead(200, {
       "Content-Type": contentType,
-      ...(ext === ".html" ? { "Cache-Control": "no-store" } : {}),
+      ...(ext === ".html" || p === "/assets/skin-quiz.js" || p === "/assets/daily-games.js"
+        ? { "Cache-Control": "no-store, must-revalidate" } : {}),
       "X-Content-Type-Options": "nosniff"
     });
 
@@ -3469,7 +3486,6 @@ const server =
         if (["/api/quiz/start", "/api/quiz/answer"].includes(url) && req.method === "POST") {
           const u = authUser(req, res); if (!u) return;
           if (!gameAvailability().skinQuiz) return send(res, 410, { error: "Игра «Угадай скин» временно скрыта." });
-          if (quizMode() !== "quiz") return send(res, 410, { error: "Сейчас открыта другая игра. Вернитесь на главную страницу игры." });
           if (rateLimited("skin-quiz:" + u.id, 60, 60000)) return send(res, 429, { error: "Слишком много запросов. Попробуйте через минуту." });
           const body = await readBody(req);
           try {
@@ -3521,32 +3537,49 @@ const server =
         }
 
         if (req.method === "GET" && url === "/api/free-status") {
-          const u = authUser(req, res);
-          if (!u) return;
+          const u = requestUser(req);
+          const prizes = freePrizeOptions();
+          const paidPrizes = paidPrizeOptions();
+          if (!u) {
+            const preview = options => {
+              const prize = options.find(item => item.weight > 0 && item.imageIndex > 0)
+                || options.find(item => item.weight > 0);
+              if (!prize) return null;
+              const { name, desc, image, imageIndex, rewardKind, customName } = prize;
+              return { name, desc, image, imageIndex, rewardKind, customName };
+            };
+            return send(res, 401, {
+              error: "Войдите через Telegram, чтобы прокрутить рулетку.",
+              freePreview: preview(prizes), paidPreview: preview(paidPrizes)
+            });
+          }
           const d = db.users[String(u.id)];
           const lastFree = Number(d?.lastFree) || 0;
           const bonusFreeSpins = Number.isSafeInteger(d?.bonusFreeSpins) ? Math.max(0, d.bonusFreeSpins) : 0;
-          const prizes = freePrizeOptions();
           const totalWeight = prizes.reduce((sum, prize) => sum + Math.round(prize.weight * 100), 0);
           const result = Array.isArray(d?.history)
             ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree)
             : null;
           const paidResult = Array.isArray(d?.history) ? d.history.findLast(entry => entry?.type === "paid") : null;
+          const withCurrentPhoto = (entry, options) => {
+            if (!entry) return null;
+            const prize = options.find(item => item.imageIndex === entry.imageIndex);
+            return prize ? { ...entry, image: prize.image } : entry;
+          };
           return send(res, 200, {
             leftMs: bonusFreeSpins ? 0 : Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
-            available: prizes.length > 0 && !backupBlocked && (bonusFreeSpins > 0 || Date.now() >= lastFree + FREE_SPIN_COOLDOWN),
+            available: prizes.length > 0 && !backupBlocked,
             prizes: prizes.map(({ weight, ...prize }) => ({
               ...prize, chance: totalWeight ? Math.round(weight * 100) / totalWeight * 100 : 0
             })),
-            result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
+            result: withCurrentPhoto(result, prizes),
             wallet: bonusWallet(u.id),
             paidCredits: Number(db.users[String(u.id)]?.paidCredits) || 0,
             bonusFreeSpins,
             gameAvailability: gameAvailability(),
             spinPrice: db.spinPrice,
-            paidPrizes: paidPrizeOptions().map(({ weight, ...prize }) => ({ ...prize, chance: weight })),
-            paidResult: paidResult && db.prizeConfig?.[paidResult.imageIndex]?.image === null
-              ? { ...paidResult, image: null } : paidResult || null,
+            paidPrizes: paidPrizes.map(({ weight, ...prize }) => ({ ...prize, chance: weight })),
+            paidResult: withCurrentPhoto(paidResult, paidPrizes),
             canManage: isAdmin(u) && !u.browserLogin
           });
         }
@@ -3680,7 +3713,8 @@ const server =
           }
           dirty = true;
           backupSoon();
-          return send(res, 200, { result, leftMs: d.bonusFreeSpins ? 0 : FREE_SPIN_COOLDOWN, bonusFreeSpins: d.bonusFreeSpins || 0, wallet: bonusWallet(id) });
+          const remainingMs = Math.max(0, (Number(d.lastFree) || 0) + FREE_SPIN_COOLDOWN - now);
+          return send(res, 200, { result, leftMs: d.bonusFreeSpins ? 0 : remainingMs, bonusFreeSpins: d.bonusFreeSpins || 0, wallet: bonusWallet(id) });
         }
 
         if (req.method === "POST" && url === "/api/admin/paid-roulette") {
