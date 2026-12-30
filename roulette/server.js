@@ -1264,6 +1264,61 @@ const FREE_PRIZES = [
   }
 ];
 
+const PAID_SPIN_PRICE_DEFAULT = 100;
+const PAID_SPIN_CHANCES = [87.38, 0, 10, 2.22, 0.4, 0, 0];
+
+function validPaidSpinChances(values) {
+  return Array.isArray(values) && values.length === PAID_SPIN_CHANCES.length &&
+    values.every(value => Number.isFinite(value) && value >= 0 && value <= 100 &&
+      Math.abs(value * 100 - Math.round(value * 100)) < 1e-7) &&
+    values.reduce((sum, value) => sum + Math.round(value * 100), 0) === 10000;
+}
+
+function paidPrizeOptions() {
+  return FREE_PRIZES.slice(0, 7).map((prize, index) => {
+    const settings = db.prizeConfig?.[index];
+    return {
+      ...prize,
+      name: settings?.name && settings.name !== "Пусто" ? settings.name : prize.name,
+      customName: Boolean(settings?.name && settings.name !== "Пусто" && settings.name !== prize.name),
+      desc: settings?.desc ?? prize.desc,
+      image: settings?.image === null ? null : settings?.image || (index ? `/assets/fortnite-${index + 1}.jpg` : null),
+      weight: db.chances?.paid?.[index] ?? PAID_SPIN_CHANCES[index]
+    };
+  });
+}
+
+function paidSpinPayload(payload) {
+  const match = /^spin:(\d+):(\d+):([0-9a-f]{12})$/.exec(String(payload || ""));
+  const price = Number(match?.[2]);
+  return match && Number.isSafeInteger(price) && price >= 1 && price <= 100000
+    ? { userId: match[1], price }
+    : null;
+}
+
+function validPaidSpinInvoice(userId, currency, amount, payload) {
+  const invoice = paidSpinPayload(payload);
+  return Boolean(invoice && invoice.userId === String(userId) && currency === "XTR" &&
+    Number(amount) === invoice.price);
+}
+
+function creditPaidSpin(id, chargeId) {
+  if (backupBlocked) throw Error("Paid spin storage not ready");
+  if (typeof chargeId !== "string" || !chargeId || chargeId.length > 512) throw Error("Invalid payment charge");
+  const previous = db.users[id] && structuredClone(db.users[id]);
+  const player = user(id);
+  if (player.payments.includes(chargeId)) return;
+  player.payments.push(chargeId);
+  player.paidCredits++;
+  if (!flushSave()) {
+    if (previous) db.users[id] = previous;
+    else delete db.users[id];
+    throw Error("Could not save paid spin credit");
+  }
+  dirty = true;
+  backupSoon();
+}
+
 function validPrizeWeights(values) {
   return Array.isArray(values) && values.length === FREE_PRIZES.length &&
     values.every(value => Number.isFinite(value) && value >= 0 && value <= 100) &&
@@ -1341,7 +1396,7 @@ let db = {
 let shopDb = { products: [] };
 const SHOP_CATEGORIES = [
   { id: "stock", name: "Без отдельного раздела", icon: "", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
-  { id: "random", name: "Рандом-аккаунты", icon: "🎰", subtitle: "случайный приз", description: "Выберите предложение, оплатите Stars и получите случайный аккаунт из наличия." },
+  { id: "random", name: "Без отдельного раздела (автовыдача)", icon: "", description: "Характеристики и условия указаны в карточке товара." },
   { id: "full", name: "Полный доступ", icon: "🔑", description: "Аккаунты с полным доступом. Подробности и условия указаны в карточке товара." },
   { id: "accounts", name: "Аккаунты", icon: "👤", subtitle: "без почты", description: "Аккаунты без доступа к почте. Подробности и условия указаны в карточке товара." }
 ];
@@ -1437,6 +1492,10 @@ function normalizeDb(x) {
     x.chances.free.push(94.37, 1);
   }
   if (!validPrizeWeights(x.chances.free)) delete x.chances.free;
+  if (!validPaidSpinChances(x.chances.paid)) delete x.chances.paid;
+  x.spinPrice = Number.isSafeInteger(x.spinPrice) && x.spinPrice >= 1 && x.spinPrice <= 100000
+    ? x.spinPrice
+    : PAID_SPIN_PRICE_DEFAULT;
   if (!x.bot || typeof x.bot !== "object") x.bot = {};
   if (!x.bot.users || typeof x.bot.users !== "object") x.bot.users = {};
   if (!x.bot.daily || typeof x.bot.daily !== "object") x.bot.daily = {};
@@ -1517,12 +1576,16 @@ function user(id) {
     db.users[id] = {
       firstSeen: Date.now(),
       lastFree: 0,
+      paidCredits: 0,
+      payments: [],
       history: []
     };
   }
 
   const u = db.users[id];
   if (!Array.isArray(u.history)) u.history = [];
+  if (!Number.isSafeInteger(u.paidCredits) || u.paidCredits < 0) u.paidCredits = 0;
+  if (!Array.isArray(u.payments)) u.payments = [];
   return u;
 }
 
@@ -1661,13 +1724,7 @@ async function deliverAccPurchaseOnce(acc, from, chargeId) {
   if (st.processedCharges.includes(chargeId) && !item) return;
 
   const product = shopDb.products.find(p => String(p.id) === acc.productId);
-  if (!item) {
-    const available = st.items.filter(it => it.status === "available");
-    const index = product?.category === "random" && available.length > 1
-      ? crypto.randomInt(available.length)
-      : 0;
-    item = available[index];
-  }
+  if (!item) item = st.items.find(it => it.status === "available");
 
   if (!item) {
     // Аккаунт не будет выдан: монеты возвращаем независимо от результата
@@ -2620,6 +2677,7 @@ const BROWSER_LOGIN_COOKIE = "__Host-roulette_login";
 const BROWSER_SESSION_COOKIE = "__Host-roulette_session";
 const BROWSER_SESSION_ROUTES = new Set([
   "/api/bonus-wallet",
+  "/api/create-invoice", "/api/spin",
   "/api/free-status", "/api/free-spin", "/api/inventory", "/api/reviews", "/api/announcement",
   "/api/quiz/status", "/api/quiz/start", "/api/quiz/answer",
   "/api/games/status", "/api/games/duel/start", "/api/games/duel/answer", "/api/games/hunt/guess"
@@ -2921,6 +2979,7 @@ function serveStatic(req, res) {
   if (p === "/reviews" || p === "/assets/reviews.html") p = "/reviews.html";
   if (p === "/roulette.html" && quizMode() === "quiz") p = "/quiz.html";
   if (p === "/roulette.html" && quizMode() === "games") p = "/games.html";
+  if (p === "/paid-roulette.html") p = "/roulette.html";
 
   let root, rel;
 
@@ -3077,7 +3136,9 @@ const server =
           const b = await readBody(req);
 
           return send(res, 200, {
-            ok: isValidAccInvoice(b.userId, b.currency, b.totalAmount, b.payload, b.queryId).ok
+            ok: parseAccPayload(b.payload)
+              ? isValidAccInvoice(b.userId, b.currency, b.totalAmount, b.payload, b.queryId).ok
+              : !backupBlocked && validPaidSpinInvoice(b.userId, b.currency, b.totalAmount, b.payload)
           });
         }
 
@@ -3102,6 +3163,12 @@ const server =
           }
           if (typeof b.chargeId !== "string" || !b.chargeId || b.chargeId.length > 512) {
             return send(res, 400, { error: "chargeId required" });
+          }
+
+          const spin = paidSpinPayload(b.payload);
+          if (spin && spin.userId === String(b.userId)) {
+            creditPaidSpin(spin.userId, b.chargeId);
+            return send(res, 200, { ok: true });
           }
 
           const acc = parseAccPayload(b.payload);
@@ -3362,6 +3429,7 @@ const server =
           const result = Array.isArray(d?.history)
             ? d.history.find(entry => entry?.type === "free" && entry.imageIndex > 0 && entry.t === lastFree)
             : null;
+          const paidResult = Array.isArray(d?.history) ? d.history.findLast(entry => entry?.type === "paid") : null;
           return send(res, 200, {
             leftMs: Math.max(0, lastFree + FREE_SPIN_COOLDOWN - Date.now()),
             available: prizes.length > 0 && !backupBlocked,
@@ -3370,8 +3438,76 @@ const server =
             })),
             result: result && db.prizeConfig?.[result.imageIndex]?.image === null ? { ...result, image: null } : result || null,
             wallet: bonusWallet(u.id),
+            paidCredits: Number(db.users[String(u.id)]?.paidCredits) || 0,
+            spinPrice: db.spinPrice,
+            paidPrizes: paidPrizeOptions().map(({ weight, ...prize }) => ({ ...prize, chance: weight })),
+            paidResult: paidResult && db.prizeConfig?.[paidResult.imageIndex]?.image === null
+              ? { ...paidResult, image: null } : paidResult || null,
             canManage: isAdmin(u) && !u.browserLogin
           });
+        }
+
+        if (req.method === "POST" && url === "/api/create-invoice") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Оплата временно недоступна." });
+          if (rateLimited("paid-spin-invoice:" + u.id, 5, 60000)) return send(res, 429, { error: "Слишком часто. Подождите минуту." });
+          const price = db.spinPrice;
+          const payload = `spin:${u.id}:${price}:${crypto.randomBytes(6).toString("hex")}`;
+          try {
+            const invoiceUrl = await tgApi("createInvoiceLink", {
+              title: "Прокрутка рулетки",
+              description: "Одна платная прокрутка рулетки HonestiStore",
+              payload,
+              provider_token: "",
+              currency: "XTR",
+              prices: [{ label: "Прокрутка", amount: price }]
+            });
+            return send(res, 200, { invoiceUrl });
+          } catch (error) {
+            console.error("paid spin invoice:", error.message);
+            return send(res, 500, { error: "Не удалось создать счёт на прокрутку." });
+          }
+        }
+
+        if (req.method === "POST" && url === "/api/spin") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (backupBlocked) return send(res, 503, { error: "Прокрутка временно недоступна." });
+          const id = String(u.id);
+          const d = user(id);
+          if (d.paidCredits <= 0) return send(res, 409, { error: "Оплата ещё подтверждается. Проверьте снова через пару секунд." });
+
+          const previousUser = structuredClone(d);
+          const now = Date.now();
+          d.paidCredits--;
+          const prizes = paidPrizeOptions();
+          const roll = crypto.randomInt(10000);
+          let cumulative = 0;
+          const prize = prizes.find(item => (cumulative += Math.round(item.weight * 100)) > roll) || prizes[0];
+          const account = prize.imageIndex > 0
+            ? db.rouletteStock[String(prize.imageIndex)]?.find(item => item.status === "available" && item.credential?.trim())
+            : null;
+          const previousAccount = account && { ...account };
+          const result = {
+            t: now, type: "paid", prize: prize.name, desc: prize.desc,
+            imageIndex: prize.imageIndex, image: prize.image, customName: prize.customName,
+            ...(account ? { credential: account.credential } : {})
+          };
+          if (account) Object.assign(account, { status: "issued", userId: id, issuedAt: now });
+          rememberProfile(u);
+          d.history.push(result);
+          if (!flushSave()) {
+            db.users[id] = previousUser;
+            if (account) {
+              for (const key of Object.keys(account)) delete account[key];
+              Object.assign(account, previousAccount);
+            }
+            return send(res, 500, { error: "Не удалось сохранить результат. Попробуйте ещё раз." });
+          }
+          dirty = true;
+          backupSoon();
+          return send(res, 200, { result, paidCredits: d.paidCredits, spinPrice: db.spinPrice });
         }
 
         if (req.method === "POST" && url === "/api/free-spin") {
@@ -3416,6 +3552,29 @@ const server =
           dirty = true;
           backupSoon();
           return send(res, 200, { result, leftMs: FREE_SPIN_COOLDOWN, wallet: bonusWallet(id) });
+        }
+
+        if (req.method === "POST" && url === "/api/admin/paid-roulette") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const { price, chances } = (await readBody(req)) || {};
+          if (!Number.isSafeInteger(price) || price < 1 || price > 100000 || !validPaidSpinChances(chances)) {
+            return send(res, 400, { error: "Укажите цену от 1 до 100000 Stars и шансы с суммой 100%." });
+          }
+          const previousPrice = db.spinPrice;
+          const previousChances = db.chances.paid;
+          db.spinPrice = price;
+          db.chances.paid = chances;
+          if (!flushSave()) {
+            db.spinPrice = previousPrice;
+            db.chances.paid = previousChances;
+            return send(res, 500, { error: "Не удалось сохранить настройки." });
+          }
+          dirty = true;
+          backupSoon();
+          return send(res, 200, { ok: true });
         }
 
         if (req.method === "POST" && url === "/api/admin/roulette-prizes") {
@@ -3541,10 +3700,8 @@ const server =
             )
               .filter(
                 item =>
-                  item?.type === "free" &&
-                  item.prize &&
-                  item.prize !==
-                    "Пусто"
+                  item?.prize && (item.type === "paid" ||
+                    (item.type === "free" && item.prize !== "Пусто"))
               )
               .slice()
               .reverse()
@@ -4463,8 +4620,8 @@ async function handleUpdate(update) {
         ? "Этот товар уже раскупили, оплата отменена."
         : "Неверный счёт";
     } else {
-      ok = false;
-      errorMessage = "Счёт закрыт. Выберите товар в магазине HonestiStore.";
+      ok = !backupBlocked && validPaidSpinInvoice(q.from.id, q.currency, q.total_amount, q.invoice_payload);
+      errorMessage = "Не удалось подтвердить счёт на прокрутку.";
     }
 
     await tgApi(
@@ -4500,6 +4657,11 @@ async function handleUpdate(update) {
 
     if (acc) {
       await deliverAccPurchase(acc, update.message.from, sp.telegram_payment_charge_id);
+      return;
+    }
+
+    if (validPaidSpinInvoice(update.message.from.id, sp.currency, sp.total_amount, payload)) {
+      creditPaidSpin(String(update.message.from.id), sp.telegram_payment_charge_id);
       return;
     }
 
