@@ -5,11 +5,373 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a161c">
 <title>Рулетка · HonestiStore</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/assets/store-theme.css?v=2">
-<link rel="stylesheet" href="/assets/roulette.css?v=3">
-<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
-<script src="/assets/telegram-fullscreen.js?v=3"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a161c;
+  --panel: #12282e;
+  --ink: #f3fbf7;
+  --mute: #afc5c6;
+  --mint: #c5f8dd;
+  --gold: #f8d59b;
+  --line: rgba(210, 243, 232, .17);
+}
+
+.in-telegram {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+:root {
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--telegram-inset-top, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--telegram-inset-right, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--telegram-inset-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--telegram-inset-left, 0px));
+}
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 38% 0%, #163333 0%, transparent 58%), var(--bg);
+  font: 15px/1.5 Onest, system-ui, sans-serif;
+}
+
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: .25 }
+main {
+  position: relative;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right))
+    calc(28px + var(--safe-bottom)) calc(20px + var(--safe-left));
+}
+a { color: var(--mint); text-underline-offset: .2em }
+p { margin: 8px 0 }
+.muted { color: var(--mute) }
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: clamp(20px, 4vw, 36px);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; font-weight: 800; text-decoration: none }
+.brand img { width: 32px; height: 32px; object-fit: contain }
+.review-link { color: var(--mute); font-size: 13px }
+
+.roulette-layout {
+  display: grid;
+  grid-template-areas: "intro" "stage" "controls";
+  gap: 16px;
+}
+.intro { grid-area: intro }
+.intro h1 { margin: 0; font-size: clamp(34px, 6vw, 64px); line-height: 1.05; letter-spacing: -.055em; font-weight: 800; text-wrap: balance }
+.intro p { max-width: 35ch; margin: 9px 0 0; color: var(--mute); font-size: clamp(14px, 2vw, 16px) }
+.controls { grid-area: controls; min-width: 0 }
+.reel-display { grid-area: stage; display: grid; align-content: start; gap: 12px; min-width: 0 }
+
+.reel-stage {
+  --indicator: var(--mint);
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: clamp(245px, 70vw, 455px);
+  padding: clamp(22px, 7vw, 58px) clamp(22px, 6vw, 52px);
+  overflow: hidden;
+  isolation: isolate;
+  perspective: 950px;
+  border: 1px solid #335654;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 50% 24%, #315c56 0%, #1a3639 45%, #101e26 79%);
+}
+.reel-stage::before, .reel-stage::after { position: absolute; content: ""; pointer-events: none; z-index: -1 }
+.reel-stage::before {
+  inset: auto -65% -65% -65%;
+  height: 104%;
+  transform: rotateX(58deg);
+  transform-origin: center top;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 56px, rgba(184, 232, 210, .16) 57px 58px),
+    repeating-linear-gradient(transparent 0 45px, rgba(184, 232, 210, .16) 46px 47px);
+  mask-image: linear-gradient(transparent, black 44%, black);
+}
+.reel-stage::after {
+  inset: auto 8% 5% 8%;
+  height: 27%;
+  background: radial-gradient(ellipse, rgba(0, 0, 0, .74), transparent 68%);
+}
+.cabinet {
+  position: relative;
+  width: min(100%, 400px);
+  transform-style: preserve-3d;
+  transform: rotateX(var(--tilt-x, 5deg)) rotateY(var(--tilt-y, -7deg));
+  transition: transform .33s ease-out;
+}
+.reel-stage[data-phase="spinning"] { --indicator: #e2ffed }
+.reel-stage[data-phase="landed"] { --indicator: var(--gold) }
+.cabinet-motion { position: relative; transform-style: preserve-3d; animation: cabinet-arrive .7s cubic-bezier(.2, .75, .3, 1) both }
+.cabinet-motion::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  transform: translate3d(7px, 15px, -24px);
+  border: 1px solid #5b8078;
+  border-radius: 29px;
+  background: linear-gradient(155deg, #58766e, #182f35 48%, #080f15);
+  box-shadow: 0 9px 0 #0b151c, 0 25px 34px rgba(0, 0, 0, .48);
+}
+.cabinet-face {
+  position: relative;
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid #6f9c91;
+  border-radius: 27px;
+  background: linear-gradient(154deg, #466e65 0%, #1e3c3e 25%, #13282d 72%, #33514d 100%);
+  box-shadow: inset 0 1px 2px #a3c4b8, inset 0 -3px 4px #0e2024, 0 3px 6px #101e23;
+}
+.cabinet-lights {
+  display: flex;
+  width: 54px;
+  margin: 0 auto clamp(9px, 2vw, 14px);
+  gap: 5px;
+}
+.cabinet-lights i {
+  flex: 1;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--indicator);
+  box-shadow: 0 0 9px var(--indicator);
+  opacity: .77;
+}
+.reel-stage[data-phase="spinning"] .cabinet-lights i { animation: cabinet-light .9s ease-in-out infinite alternate }
+.reel-stage[data-phase="spinning"] .cabinet-lights i:nth-child(2) { animation-delay: .13s }
+.reel-stage[data-phase="spinning"] .cabinet-lights i:nth-child(3) { animation-delay: .26s }
+.reel-stage[data-phase="landed"] .cabinet-motion { animation: cabinet-stop .62s cubic-bezier(.2, .7, .3, 1) both }
+.reel-wrap { position: relative }
+.reel-frame {
+  position: relative;
+  aspect-ratio: 1.38 / 1;
+  overflow: hidden;
+  border: 2px solid #0a191e;
+  border-radius: 12px;
+  background: #101f28;
+  box-shadow: 0 0 0 1px rgba(189, 221, 213, .33), 0 2px 6px #09151b;
+}
+.reel-strip { position: absolute; inset: 0; display: flex; flex-direction: column }
+.reel-stage[data-phase="spinning"] .reel-strip { will-change: transform }
+.reel-slide { position: relative; flex: 0 0 100%; overflow: hidden; text-align: center }
+.reel-slide > img { display: block; width: 100%; height: 100%; object-fit: cover }
+.reel-slide.no-photo {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 10px 16px;
+  background: radial-gradient(ellipse at 50% 15%, #416963, #142831 75%);
+}
+.reel-slide.coin-prize { background: radial-gradient(ellipse at 50% 20%, #5f5137, #172930 73%) }
+.medallion {
+  display: grid;
+  place-items: center;
+  width: clamp(43px, 15vw, 89px);
+  aspect-ratio: 1;
+  margin-bottom: 4px;
+  border: 2px solid #a8cfc0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 26%, #709885, #2c524e 67%, #213834);
+  box-shadow: inset 0 0 0 3px #29463f, 4px 5px 0 #1a3731, 0 10px 20px #101d24;
+  transform: rotate(-9deg);
+}
+.medallion img { width: 74%; height: 74%; object-fit: contain }
+.coin-prize .medallion {
+  border-color: #f8dc9c;
+  background: radial-gradient(circle at 34% 26%, #fde1a9, #be8952 72%, #8b5a35);
+  box-shadow: inset 0 0 0 3px #be8f56, 4px 5px 0 #704e31, 0 10px 20px #221f20;
+}
+.reel-caption {
+  position: relative;
+  z-index: 1;
+  padding: 6px 6px 0;
+  font-size: clamp(13px, 3.6vw, 21px);
+  font-weight: 800;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 5px #08161c;
+}
+.reel-caption small:not(:empty) { display: block; margin-top: 5px; font-size: clamp(10px, 2.8vw, 13px); font-weight: 600; color: #daede9 }
+.reel-caption-overlay { position: absolute; inset: auto 0 0; padding: 20px 10px 9px; background: linear-gradient(transparent, #0b1922) }
+.shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 8px 15px #09141b99, inset 0 -8px 15px #09141b8c;
+  background: linear-gradient(125deg, #d5fff322, transparent 38%, transparent 88%, #9acbcc18);
+}
+.pointer {
+  position: absolute;
+  top: 50%;
+  right: -9px;
+  width: 28px;
+  height: 22px;
+  transform: translateY(-50%);
+  filter: drop-shadow(0 2px 3px #101c20);
+}
+.pointer::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  clip-path: polygon(0 50%, 48% 0, 100% 0, 100% 100%, 48% 100%);
+  background: linear-gradient(160deg, #fff5d9, var(--gold) 50%, #be8650 80%);
+}
+.reel-stage[data-phase="landed"] .pointer { animation: pointer-glow .8s ease-out both }
+.cabinet-grille {
+  height: 5px;
+  width: 32%;
+  margin: clamp(10px, 2vw, 15px) auto 0;
+  background: repeating-linear-gradient(90deg, #779d925c 0 2px, transparent 2px 6px);
+}
+
+@keyframes cabinet-arrive {
+  from { opacity: .25; transform: translate3d(0, 12px, -55px) rotateX(-6deg) }
+  to { opacity: 1; transform: translate3d(0, 0, 0) }
+}
+@keyframes cabinet-stop {
+  0%, 100% { transform: translateZ(0) }
+  28% { transform: translateZ(12px) rotateX(-1.5deg) }
+}
+@keyframes cabinet-light { from { opacity: .45 } to { opacity: 1 } }
+@keyframes pointer-glow {
+  0%, 100% { filter: drop-shadow(0 2px 3px #101c20) }
+  38% { filter: drop-shadow(0 0 10px var(--gold)) }
+}
+
+.spin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; align-items: stretch }
+.spin-grid.paid-only { grid-template-columns: 1fr }
+.spin-actions, #result, details, .how-it-works, #history {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.spin-actions { padding: clamp(10px, 2vw, 16px); overflow-wrap: anywhere }
+.spin-actions h2 { margin: 0; font-size: clamp(15px, 4vw, 18px); line-height: 1.25 }
+.spin-actions p { margin: 0; font-size: 12px; line-height: 1.4 }
+.spin-actions .spin-kicker { margin: 4px 0 10px; color: var(--mute); font-weight: 600 }
+.spin-actions.paid { border-color: #f8d59b33 }
+.spin-actions.paid .spin-kicker { color: var(--gold) }
+button, input, select, textarea { font: inherit }
+button, .navigation a, .game-links a {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #1d383d;
+  color: var(--ink);
+  text-decoration: none;
+}
+button { padding: 8px 12px; font-weight: 700; cursor: pointer; transition: transform .17s ease, filter .17s ease }
+button:not(:disabled):hover { filter: brightness(1.09) }
+button:not(:disabled):active { transform: translateY(2px) }
+button:disabled { opacity: .6; cursor: default }
+:is(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid var(--mint); outline-offset: 3px }
+#spin, #paidSpin { width: 100%; min-height: 47px; padding: 6px 4px; font-size: clamp(12px, 3.6vw, 14px); line-height: 1.25 }
+#spin { background: var(--mint); color: #16362d; border-color: var(--mint) }
+#paidSpin { background: #322e29; color: var(--gold); border-color: #f8d59b66 }
+#paidInvoice { display: inline-block; margin-top: 8px; font-size: 13px }
+#status:not(:empty), #paidStatus:not(:empty) { margin-top: 8px }
+#status { font-variant-numeric: tabular-nums }
+#bonusWallet { margin: 9px 0 0; color: var(--mute); font-size: 13px }
+#status:empty { display: none }
+#refreshStock { display: block; width: 100%; margin-top: 8px; padding: 6px; font-size: 12px }
+#login { margin: 13px 0 0; font-size: 13px }
+#loginStart { width: 100%; background: #c3e9f4; color: #173743; border-color: #c3e9f4 }
+#loginForm { margin-top: 8px; padding: 9px 12px 12px; border: 1px solid var(--line); border-radius: 12px }
+#loginForm input { width: 100%; margin-top: 5px; text-align: center }
+#loginForm button { width: 100% }
+#loginStatus:empty { display: none }
+#telegramLink { display: inline-block; margin-top: 5px }
+#result { padding: 12px 14px; border-color: #f8d59b66; scroll-margin-block: calc(12px + var(--safe-top)) calc(12px + var(--safe-bottom)) }
+#savedResultSlot #result:not(:empty) { margin-top: 8px }
+#result:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; border: 0 }
+#result h2 { margin: 0; color: var(--gold); font-size: 19px }
+#result p { color: var(--mute) }
+#result pre, #stockList pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
+.prize-action { display: inline-flex; align-items: center; min-height: 44px; margin-top: 5px; padding: 8px 14px; border-radius: 9px; background: var(--mint); color: #17372e; font-weight: 700; text-decoration: none }
+
+.page-details { display: grid; gap: 10px; margin-top: clamp(18px, 4vw, 32px) }
+.roulette-links { display: grid; gap: 8px; min-width: 0 }
+.how-it-works, #history, details { padding: 13px 15px }
+.how-it-works h2, #history h2 { margin: 0 0 6px; font-size: 16px }
+.how-it-works ol { margin: 0; padding-left: 20px; color: var(--mute); font-size: 13px }
+.how-it-works li + li { margin-top: 4px }
+.game-links, .navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+.game-links { margin-top: 10px }
+.navigation a, .navigation button, .game-links a { display: grid; place-items: center; padding: 8px; font-size: 13px; font-weight: 700; text-align: center }
+.navigation #adminButton { grid-column: 1 / -1 }
+summary { cursor: pointer; font-weight: 700 }
+.prizes { margin: 9px 0 0; padding: 0; list-style: none }
+.prizes li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px }
+label { display: block; margin: 8px 0 }
+input, select, textarea { max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #0d222b; color: var(--ink) }
+textarea { display: block; width: 100%; min-height: 90px }
+#chances label { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#chances input { width: 105px }
+#stockForm, #prizeForm { margin-top: 14px; padding-top: 9px; border-top: 1px solid var(--line) }
+#prizeForm fieldset { margin: 0; padding: 0; border: 0; min-width: 0 }
+#prizeName, #prizePhoto { display: block; width: 100%; margin-top: 4px }
+#prizePreview { display: block; width: 120px; height: 80px; margin: 8px 0; border-radius: 8px; object-fit: contain }
+#admin { margin-top: 10px }
+footer { margin-top: 18px }
+
+@media (min-width: 800px) {
+  .roulette-layout {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas: "stage intro" "stage controls";
+    gap: 18px clamp(22px, 4vw, 52px);
+  }
+  .intro { padding-top: clamp(22px, 4vw, 54px) }
+  .reel-stage { border-radius: 28px }
+  .page-details { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start }
+}
+
+@media (max-width: 380px) {
+  main { padding-inline: calc(12px + var(--safe-left)) calc(12px + var(--safe-right)) }
+}
+
+@media (max-width: 600px) {
+  .in-telegram main {
+    padding-block-start: calc(6px + var(--safe-top));
+    padding-inline: calc(12px + var(--safe-left)) calc(12px + var(--safe-right));
+  }
+  .in-telegram .page-header { margin-bottom: 9px; padding-bottom: 6px }
+  .in-telegram .roulette-layout { gap: 10px }
+  .in-telegram .intro h1 { font-size: clamp(26px, 8vw, 34px) }
+  .in-telegram .intro p { margin-top: 5px; font-size: 13px }
+  .in-telegram .reel-stage {
+    --reel-height: clamp(150px, calc(var(--telegram-viewport-height, 100vh) - var(--safe-top) - var(--safe-bottom) - 286px), 252px);
+    height: var(--reel-height);
+    min-height: 0;
+    padding: 10px 16px 14px;
+  }
+  .in-telegram .cabinet {
+    width: min(100%, calc((var(--reel-height) - 69px) * 1.38));
+  }
+  .in-telegram .spin-actions { padding: 9px }
+  .in-telegram #loginForm input { font-size: 16px }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cabinet { transform: rotateX(3deg) rotateY(-5deg); transition: none }
+  .cabinet-motion, .reel-stage[data-phase] :is(.cabinet-motion, .cabinet-lights i, .pointer) { animation: none }
+  button { transition: none }
+}
+</style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
@@ -155,6 +517,8 @@
 </details>
 <footer data-legal-footer></footer>
 </main>
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
+<script src="/assets/telegram-fullscreen.js?v=3"></script>
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
