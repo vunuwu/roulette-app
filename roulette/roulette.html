@@ -3,182 +3,100 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a161c">
 <title>Рулетка · HonestiStore</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="/assets/store-theme.css">
+<link rel="stylesheet" href="/assets/roulette.css?v=2">
 <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
-<style>
-:root{
-  color-scheme:dark;--ink:#f5fafb;--mute:#a8bdc7;--line:rgba(214,245,242,.14);
-  --safe-top:max(env(safe-area-inset-top,0px),var(--telegram-inset-top,0px));
-  --safe-right:max(env(safe-area-inset-right,0px),var(--telegram-inset-right,0px));
-  --safe-bottom:max(env(safe-area-inset-bottom,0px),var(--telegram-inset-bottom,0px));
-  --safe-left:max(env(safe-area-inset-left,0px),var(--telegram-inset-left,0px))
-}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{
-  margin:0;min-height:100vh;color:var(--ink);font:15px/1.5 Onest,system-ui,sans-serif;
-  background:radial-gradient(ellipse at 8% 3%,rgba(80,155,137,.23),transparent 32%),
-    radial-gradient(ellipse at 95% 23%,rgba(61,111,150,.25),transparent 35%),
-    radial-gradient(ellipse at 55% 100%,rgba(54,104,91,.16),transparent 40%),#07151f;
-  background-attachment:fixed
-}
-#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:.38}
-main{position:relative;max-width:460px;margin:auto;padding:calc(28px + var(--safe-top)) calc(18px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(18px + var(--safe-left))}
-.in-telegram main{padding-top:calc(14px + max(64px,var(--safe-top)))}
-a{color:#c5f6df}p{margin:8px 0}.muted{color:var(--mute)}
-h1{text-align:center;margin:0 0 8px;font-size:clamp(30px,8vw,42px);line-height:1.12;font-weight:800;letter-spacing:-.06em}
-h1 span{color:#c0f2da}
-.holiday-lights{position:relative;display:flex;justify-content:space-around;gap:8px;max-width:340px;min-height:17px;margin:0 auto 17px;padding:0 14px 8px;opacity:.7;pointer-events:none}
-.holiday-lights:before{content:"";position:absolute;inset:0 0 auto;height:10px;border-top:1px solid rgba(195,234,228,.5);border-radius:50%;opacity:.5}
-.holiday-lights span{position:relative;flex:0 0 6px;height:9px;margin-top:2px;border-radius:45% 45% 50% 50%;background:radial-gradient(circle at 35% 25%,#fff9dc,#f3c778 52%,#b66d43);box-shadow:0 0 7px rgba(255,219,145,.7),0 0 17px rgba(255,204,115,.25);animation:holiday-glow 3.8s ease-in-out infinite alternate}
-.holiday-lights span:before{content:"";position:absolute;left:1px;top:-3px;width:4px;height:3px;border-radius:1px;background:#9db8b0}
-.holiday-lights span:nth-child(3n+2){background:radial-gradient(circle at 35% 25%,#f0ffff,#93e5e4 55%,#3d9ea9);box-shadow:0 0 8px rgba(151,243,234,.65);animation-delay:-1.3s}
-.holiday-lights span:nth-child(3n){background:radial-gradient(circle at 35% 25%,#fff7ef,#efb3a7 55%,#b96f75);box-shadow:0 0 8px rgba(255,187,174,.6);animation-delay:-2.6s}
-@keyframes holiday-glow{from{opacity:.55;filter:brightness(.8)}to{opacity:1;filter:brightness(1.2)}}
-.game-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-top:12px}
-.review-link,.game-links a{display:grid;place-items:center;padding:8px;text-align:center;font-weight:700;font-size:13px}
-.review-link{margin-bottom:12px}
-.reel-wrap{position:relative;max-width:340px;margin:12px auto 14px;padding:7px;border:1px solid rgba(223,255,246,.2);border-radius:24px;background:linear-gradient(135deg,rgba(214,255,240,.17),rgba(135,205,200,.05));box-shadow:0 20px 55px rgba(0,0,0,.22),inset 0 1px rgba(255,255,255,.1);backdrop-filter:blur(18px)}
-.reel-frame{position:relative;aspect-ratio:1.38/1;overflow:hidden;border:2px solid rgba(227,255,248,.2);border-radius:16px;background:#142b37}
-.reel-strip{position:absolute;inset:0;display:flex;flex-direction:column;will-change:transform}
-.reel-slide{position:relative;flex:0 0 100%;overflow:hidden;text-align:center;border-bottom:1px solid rgba(255,255,255,.14)}
-.reel-slide img{display:block;width:100%;height:100%;object-fit:cover}
-.reel-slide.with-caption{background:radial-gradient(ellipse at top,#284f70,#152d3f);display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
-.reel-slide.with-caption img{position:absolute;inset:0;height:56%;object-position:top;mask-image:linear-gradient(black 56%,transparent)}
-.reel-slide.no-photo{justify-content:center}
-.reel-slide.no-photo .reel-caption{padding:12px}
-.reel-slide.coin-prize{background:radial-gradient(ellipse at top,rgba(170,125,43,.5),#152d3f 80%)}
-.coin-art{font-size:64px;line-height:1;filter:drop-shadow(0 8px 18px rgba(245,190,75,.25))}
-.reel-caption{position:relative;padding:8px 14px 12%;font-size:clamp(16px,5vw,27px);font-weight:800;line-height:1.14;text-shadow:0 2px 8px #08152b}
-.reel-caption small{display:block;margin-top:5px;font-size:clamp(10px,2.8vw,13px);font-weight:700;color:#d0e9f9}
-.reel-slide .reel-caption-overlay{position:absolute;inset:auto 0 0;padding:20px 12px 10px;background:linear-gradient(transparent,rgba(8,21,43,.96))}
-.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(6,20,25,.12),transparent 25%,transparent 75%,rgba(6,20,25,.3))}
-.pointer{position:absolute;right:-12px;top:50%;transform:translateY(-50%);width:0;height:0;border-block:12px solid transparent;border-right:18px solid #f0d9a4;filter:drop-shadow(0 2px 5px rgba(0,0,0,.35))}
-.spin-actions,details,#result{border:1px solid rgba(224,255,247,.16);border-radius:23px;background:linear-gradient(145deg,rgba(203,255,238,.1),rgba(172,222,228,.04));box-shadow:0 16px 40px rgba(0,0,0,.13),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(22px)}
-.spin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
-.spin-grid.paid-only{grid-template-columns:1fr}
-.spin-actions{min-width:0;padding:14px 9px 12px;text-align:center;border-radius:18px;overflow-wrap:anywhere}
-.spin-actions h2{font-size:clamp(15px,4vw,18px);letter-spacing:-.03em;margin:0;line-height:1.3}
-.spin-actions p{margin:0;font-size:12px;line-height:1.4}
-.spin-actions .spin-kicker{margin:5px 0 12px;color:#c4f2d4;font-size:12px;font-weight:600}
-.spin-actions.paid{border-color:rgba(255,229,173,.25);background:linear-gradient(145deg,rgba(255,224,160,.12),rgba(172,222,228,.04))}
-.spin-actions.paid .spin-kicker{color:#ffe7b1}
-.how-it-works{margin:13px 0 0;padding:13px 15px;border:1px solid rgba(224,255,247,.12);border-radius:18px;background:rgba(190,245,224,.05)}
-.how-it-works h2{margin:0 0 8px;font-size:15px}
-.how-it-works ol{margin:0;padding-left:21px;color:#b8ced0;font-size:12px;line-height:1.55}
-.how-it-works li+li{margin-top:4px}
-button,input,select,textarea{font:inherit}
-button,.navigation a,.review-link,.game-links a{min-height:48px;border:1px solid rgba(225,255,246,.15);border-radius:16px;background:linear-gradient(135deg,rgba(215,255,240,.11),rgba(159,221,210,.04));color:#eafbf4;box-shadow:inset 0 1px rgba(255,255,255,.07);text-decoration:none}
-button{padding:9px 14px;font-weight:700;cursor:pointer;transition:transform .2s ease,filter .2s ease}
-button:not(:disabled):hover{filter:brightness(1.12)}
-button:not(:disabled):active{transform:scale(.98)}
-button:disabled{opacity:.55;cursor:default}
-button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #c8f8e7;outline-offset:3px}
-#spin,#paidSpin{width:100%;min-height:50px;padding:6px 4px;font-size:clamp(13px,3.7vw,15px);line-height:1.25;border-radius:13px}
-#spin{background:linear-gradient(135deg,rgba(190,255,222,.3),rgba(115,210,187,.13));border-color:rgba(209,255,234,.32)}
-#paidSpin{color:#fff4d4;background:linear-gradient(135deg,rgba(255,224,160,.32),rgba(212,174,104,.16));border-color:rgba(255,229,173,.32)}
-#paidInvoice{display:inline-block;margin-top:10px;font-size:13px}
-#status:not(:empty),#paidStatus:not(:empty){margin-top:9px}
-#status{font-variant-numeric:tabular-nums}
-#bonusWallet{text-align:center;font-size:13px;margin:10px 0 0}
-#status:empty,#result:empty{display:none}
-#refreshStock{display:block;margin:8px auto 0;padding:6px;font-size:12px}
-#result,details{margin-top:13px;padding:14px 16px}
-#login{text-align:center;margin:12px 0}
-#loginStart{width:100%;background:#a9e5ff;color:#0b3042;border-color:#b9ebff;font-size:16px}
-#loginForm{padding:8px 12px 12px;margin-top:8px;border:1px solid var(--line);border-radius:16px}
-#loginForm input{width:100%;text-align:center;margin-top:5px}
-#loginForm button{width:100%}
-#loginStatus{font-size:13px}
-#loginStatus:empty{display:none}
-#telegramLink{display:inline-block;margin-top:8px;font-size:13px}
-#result h2{font-size:19px;margin:0 0 4px}
-#result pre,#stockList pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
-.manager-claim{display:inline-block;padding:10px 14px;border-radius:12px;background:#c0f2da;color:#17372e;font-weight:700;text-decoration:none}
-.navigation{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:18px}
-.navigation a{display:grid;place-items:center;padding:8px;font-size:13px;font-weight:700;text-align:center}
-.navigation button{padding:8px;font-size:13px}
-.navigation #adminButton{grid-column:1/-1}
-summary{cursor:pointer;font-weight:700}
-.prizes{list-style:none;padding:0;margin:12px 0 0}
-.prizes li{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:8px 0;font-size:13px}
-label{display:block;margin:8px 0}
-input,select,textarea{max-width:100%;border:1px solid rgba(211,245,236,.16);border-radius:12px;padding:7px 9px;color:var(--ink);background:#0d222b}
-textarea{display:block;width:100%;min-height:90px}
-#chances label{display:flex;align-items:center;justify-content:space-between;gap:12px}
-#chances input{width:105px}
-#stockForm,#prizeForm{margin-top:14px;border-top:1px solid var(--line);padding-top:9px}
-#prizeForm fieldset{margin:0;padding:0;border:0;min-width:0}
-#prizeName,#prizePhoto{display:block;width:100%;margin-top:4px}
-#prizePreview{display:block;width:120px;height:80px;object-fit:contain;margin:8px 0;border-radius:8px;background:#0d222b}
-footer{margin-top:18px}
-@media(max-width:360px){main{padding-inline:calc(13px + var(--safe-left)) calc(13px + var(--safe-right))}}
-@media(prefers-reduced-motion:reduce){.holiday-lights span,button{animation:none;transition:none}}
-</style>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
 <main>
-  <div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
-  <h1>Рулетка <span>honestiTG</span></h1>
-  <div id="login" hidden>
-    <button id="loginStart" type="button">Войти через Telegram</button>
-    <p id="loginStatus" class="muted" role="status"></p>
-    <form id="loginForm" hidden>
-      <p><a id="loginLink" target="_blank" rel="noopener">Открыть бота и получить код</a></p>
-      <label>Код из Telegram <input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"></label>
-      <button type="submit">Войти</button>
-    </form>
-    <a id="telegramLink" href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a>
+  <header class="page-header">
+    <a class="brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="32" height="32">HonestiStore</a>
+    <a class="review-link" href="/reviews?from=roulette">Отзывы покупателей</a>
+  </header>
+  <div class="roulette-layout">
+    <div class="intro">
+      <h1 id="pageTitle">Рулетка</h1>
+      <p id="pageDescription">Выигрывайте аккаунты Fortnite и монеты для магазина.</p>
+      <div id="login" hidden>
+        <button id="loginStart" type="button">Войти через Telegram</button>
+        <p id="loginStatus" class="muted" role="status"></p>
+        <form id="loginForm" hidden>
+          <p><a id="loginLink" target="_blank" rel="noopener">Открыть бота и получить код</a></p>
+          <label>Код из Telegram <input name="code" required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8"></label>
+          <button type="submit">Войти</button>
+        </form>
+        <a id="telegramLink" href="https://t.me/HonestiStore_bot?start=free">Открыть рулетку в Telegram</a>
+      </div>
+    </div>
+    <div class="reel-display">
+      <div class="reel-stage" id="reelStage" aria-hidden="true">
+        <div class="cabinet" id="cabinet">
+          <div class="cabinet-motion">
+            <div class="cabinet-face">
+              <div class="cabinet-lights"><i></i><i></i><i></i></div>
+              <div class="reel-wrap">
+                <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
+                <div class="pointer"></div>
+              </div>
+              <div class="cabinet-grille"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="result" aria-live="polite"></div>
+    </div>
+    <div class="controls">
+      <div class="spin-grid" id="spinGrid">
+        <section class="spin-actions" id="freeActions">
+          <h2>Бесплатная</h2>
+          <p class="spin-kicker">1 раз в сутки</p>
+          <button id="spin" type="button" disabled>Крутить бесплатно</button>
+          <p id="status" class="muted" role="status"></p>
+          <button id="refreshStock" type="button" hidden>Обновить</button>
+        </section>
+        <section class="spin-actions paid" id="paidActions">
+          <h2>Платная</h2>
+          <p class="spin-kicker" id="paidKicker">Telegram Stars</p>
+          <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
+          <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
+          <p id="paidStatus" class="muted" role="status"></p>
+        </section>
+      </div>
+      <p id="bonusWallet" hidden></p>
+      <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
+        <a id="dailyGamesLink" href="/games.html">Дуэли и охота</a>
+        <a id="skinQuizLink" href="/quiz.html">Угадай скин</a>
+      </nav>
+    </div>
   </div>
-  <a class="review-link" href="/reviews?from=roulette">⭐ Отзывы покупателей</a>
-  <div class="reel-wrap" aria-hidden="true">
-    <div class="reel-frame"><div class="reel-strip" id="tiles"></div><div class="shade"></div></div>
-    <div class="pointer"></div>
-  </div>
-  <div class="spin-grid" id="spinGrid">
-    <section class="spin-actions" id="freeActions">
-      <h2>Бесплатная</h2>
-      <p class="spin-kicker">1 раз в сутки</p>
-      <button id="spin" type="button" disabled>🎁 Крутить</button>
-      <p id="status" class="muted" role="status"></p>
-      <button id="refreshStock" type="button" hidden>Обновить</button>
+  <div class="page-details">
+    <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
+      <h2 id="howTitle">Как это работает</h2>
+      <ol id="howSteps">
+        <li>В бесплатной рулетке можно выиграть монеты или аккаунт Fortnite. Платная прокрутка оплачивается в Stars.</li>
+        <li>Дождитесь остановки ленты и откройте результат ниже.</li>
+        <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
+      </ol>
     </section>
-    <section class="spin-actions paid" id="paidActions">
-      <h2>Платная</h2>
-      <p class="spin-kicker">Telegram Stars</p>
-      <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
-      <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
-      <p id="paidStatus" class="muted" role="status"></p>
-    </section>
+    <div class="roulette-links">
+      <nav class="navigation" aria-label="Разделы рулетки">
+        <a href="/shop.html#purchaseArchive">Инвентарь</a>
+        <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">История прокруток</button>
+        <button id="adminButton" type="button" aria-controls="admin" aria-expanded="false" hidden>Управление игрой и рулеткой</button>
+      </nav>
+      <section id="history" hidden aria-labelledby="historyHeading">
+        <h2 id="historyHeading">Моя история рулетки</h2>
+        <p id="historyStatus" class="muted" role="status"></p>
+        <ul class="prizes" id="historyItems"></ul>
+      </section>
+      <details id="odds" hidden><summary>Призы бесплатной рулетки</summary><ul class="prizes" id="prizes"></ul></details>
+      <details id="paidOdds" hidden><summary>Призы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
+    </div>
   </div>
-  <p id="bonusWallet" hidden></p>
-  <div id="result" aria-live="polite"></div>
-  <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
-    <a id="dailyGamesLink" href="/games.html">🎮 Дуэли и охота</a>
-    <a id="skinQuizLink" href="/quiz.html">🧩 Угадай скин</a>
-  </nav>
-  <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
-    <h2 id="howTitle">Как это работает</h2>
-    <ol id="howSteps">
-      <li>В бесплатной рулетке можно выиграть монеты или аккаунт Fortnite. Платная прокрутка оплачивается в Stars.</li>
-      <li>Дождитесь остановки ленты и откройте результат ниже.</li>
-      <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
-    </ol>
-  </section>
-<nav class="navigation" aria-label="Разделы рулетки">
-  <a href="/shop.html#purchaseArchive">🎒 Инвентарь</a>
-  <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">📜 История прокруток</button>
-  <button id="adminButton" type="button" aria-controls="admin" aria-expanded="false" hidden>🛠 Управление игрой и рулеткой</button>
-</nav>
-<section id="history" hidden aria-labelledby="historyHeading">
-  <h2 id="historyHeading">Моя история рулетки</h2>
-  <p id="historyStatus" class="muted" role="status"></p>
-  <ul class="prizes" id="historyItems"></ul>
-</section>
-<details id="odds" hidden><summary>Призы бесплатной рулетки</summary><ul class="prizes" id="prizes"></ul></details>
-<details id="paidOdds" hidden><summary>Призы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
 <details id="admin" hidden>
   <summary>Настройки рулетки</summary>
   <a href="/games.html">Управление дуэлями и охотой ↗</a><form id="gameModeForm">
@@ -246,6 +164,8 @@ const paidOnly = location.pathname.endsWith("/paid-roulette.html");
 if (paidOnly) {
   $("freeActions").hidden = true;
   $("spinGrid").classList.add("paid-only");
+  $("pageTitle").textContent = "Платная рулетка";
+  $("pageDescription").textContent = "Крутите ленту за Telegram Stars, чтобы выиграть аккаунт Fortnite.";
   $("howTitle").textContent = "Как работает платная рулетка";
   $("howSteps").innerHTML = "<li>Нажмите кнопку с ценой в Stars и завершите оплату.</li><li>Вернитесь в рулетку и дождитесь результата.</li><li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>";
   $("oddsForm").hidden = true;
@@ -257,7 +177,23 @@ let paidPrizes = [], paidCredits = 0, paidPrice = 0, awaitingPayment = false;
 let prizeSettings = [];
 const landingIndex = 20;
 const artwork = { 1: 2, 2: 3, 3: 4, 4: 7, 5: 6 };
-const reelPreview = { image: null, name: "Рулетка HonestiStore" };
+const reelPreview = { image: null, brand: true, name: "HonestiStore" };
+const reelStage = $("reelStage");
+const cabinet = $("cabinet");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+reelStage.addEventListener("pointermove", event => {
+  if (event.pointerType !== "mouse" || reducedMotion.matches) return;
+  const { left, top, width, height } = reelStage.getBoundingClientRect();
+  const tiltX = 5 + (0.5 - (event.clientY - top) / height) * 13;
+  const tiltY = -7 + ((event.clientX - left) / width - 0.5) * 16;
+  cabinet.style.setProperty("--tilt-x", tiltX + "deg");
+  cabinet.style.setProperty("--tilt-y", tiltY + "deg");
+});
+reelStage.addEventListener("pointerleave", () => {
+  cabinet.style.removeProperty("--tilt-x");
+  cabinet.style.removeProperty("--tilt-y");
+});
 
 function updateGameModeOptions(availability) {
   for (const option of $("gameMode").options) {
@@ -311,16 +247,18 @@ function makeSlide(prize) {
   } else {
     tile.classList.add("no-photo");
   }
-  if (prize.rewardKind === "coins") {
-    tile.classList.add("coin-prize");
-    const coin = document.createElement("span");
-    coin.className = "coin-art";
-    coin.textContent = "🪙";
-    tile.appendChild(coin);
+  if (!src && (prize.rewardKind === "coins" || prize.brand)) {
+    tile.classList.toggle("coin-prize", prize.rewardKind === "coins");
+    const medallion = document.createElement("span");
+    medallion.className = "medallion";
+    const crown = document.createElement("img");
+    crown.src = "/assets/honesti-crown.webp";
+    crown.alt = "";
+    medallion.appendChild(crown);
+    tile.appendChild(medallion);
   }
   const plainArt = !src;
   if (plainArt || custom) {
-    if (plainArt) tile.classList.add("with-caption");
     const caption = document.createElement("div");
     caption.className = "reel-caption";
     if (!plainArt) caption.classList.add("reel-caption-overlay");
@@ -334,7 +272,7 @@ function makeSlide(prize) {
 }
 
 function reelPosition(index) {
-  return "translateY(-" + index * 100 + "%)";
+  return "translate3d(0, " + (-index * 100) + "%, 0)";
 }
 
 function showTiles(result, animate = false, prizeOptions = prizes) {
@@ -352,20 +290,29 @@ function showTiles(result, animate = false, prizeOptions = prizes) {
 }
 
 async function animateResult(result, options) {
-  const strip = showTiles(result, true, options);
-  const end = reelPosition(landingIndex);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && strip.animate) {
+  const animate = !reducedMotion.matches && typeof $("tiles").animate === "function";
+  const strip = showTiles(result, animate, options);
+  if (animate) {
+    reelStage.dataset.phase = "spinning";
+    const end = reelPosition(landingIndex);
     const animation = strip.animate(
       [{ transform: reelPosition(0) }, { transform: end }],
       { duration: 3200, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
     );
-    await animation.finished;
+    await animation.finished.catch(() => {});
     strip.style.transform = end;
     animation.cancel();
-  } else {
-    strip.style.transform = end;
   }
+  reelStage.dataset.phase = "landed";
   showResult(result);
+  const output = $("result");
+  const bounds = output.getBoundingClientRect();
+  const viewportBottom = window.visualViewport
+    ? window.visualViewport.offsetTop + window.visualViewport.height
+    : window.innerHeight;
+  if (bounds.bottom > viewportBottom) {
+    output.scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "instant" : "smooth" });
+  }
 }
 
 function managerClaim(result) {
@@ -376,7 +323,7 @@ function managerClaim(result) {
     result.prize + (result.desc ? " (" + result.desc + ")" : "") +
     ". Прокрутка: " + date + " UTC. Помогите получить приз.";
   link.href = "https://t.me/honestitg?text=" + encodeURIComponent(message);
-  link.className = "manager-claim";
+  link.className = "prize-action";
   link.textContent = "Написать менеджеру";
   return link;
 }
@@ -397,10 +344,9 @@ function showResult(result) {
   } else if (result.rewardKind === "coins") {
     const shop = document.createElement("a");
     shop.href = "/shop.html";
-    shop.textContent = "Монеты начислены · Перейти в магазин";
+    shop.className = "prize-action";
+    shop.textContent = "Перейти в магазин";
     output.appendChild(shop);
-  } else if (result.type === "free" && result.imageIndex) {
-    output.appendChild(managerClaim(result));
   } else if (result.imageIndex) {
     output.appendChild(managerClaim(result));
   }
@@ -409,15 +355,16 @@ function showResult(result) {
 function showWallet(wallet) {
   if (!wallet || paidOnly) return;
   $("bonusWallet").hidden = false;
-  $("bonusWallet").textContent = "🪙 Доступно монет: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "");
+  $("bonusWallet").textContent = "Доступно монет: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "");
 }
 
 function updateTimer() {
   $("spin").disabled = spinning || !available || nextAt === null || Date.now() < nextAt;
-  $("spin").textContent = bonusFreeSpins ? "🎁 Бонусная (" + bonusFreeSpins + ")" : "🎁 Крутить";
+  $("spin").textContent = bonusFreeSpins ? "Бонусная (" + bonusFreeSpins + ")" : "Крутить бесплатно";
   $("paidSpin").disabled = spinning || !paidPrice;
-  $("paidSpin").textContent = paidCredits > 0 ? "Крутить (" + paidCredits + ")" :
-    awaitingPayment ? "Проверить оплату" : paidPrice ? "Крутить · " + paidPrice + " ⭐" : "Загружаем цену…";
+  $("paidKicker").textContent = paidCredits > 0 ? "Попыток: " + paidCredits : "Telegram Stars";
+  $("paidSpin").textContent = paidCredits > 0 ? "Крутить" :
+    awaitingPayment ? "Проверить оплату" : paidPrice ? "Крутить за " + paidPrice + " Stars" : "Загружаем цену…";
   if (nextAt === null || spinning) return;
   const left = Math.ceil((nextAt - Date.now()) / 1000);
   $("refreshStock").hidden = available || left > 0;
