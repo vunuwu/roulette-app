@@ -329,8 +329,10 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 #catalogPriceSave,#catalogPriceReload{width:auto}
 #catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
 </style>
-<link rel="stylesheet" href="/assets/store-theme.css">
-<link rel="stylesheet" href="/assets/shop.css">
+<link rel="stylesheet" href="/assets/store-theme.css?v=2">
+<link rel="stylesheet" href="/assets/shop.css?v=2">
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
+<script src="/assets/telegram-fullscreen.js?v=3"></script>
 </head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
@@ -341,16 +343,23 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
   <h1>Аккаунты Fortnite</h1>
   <a class="store-reviews" href="/reviews?from=shop"><span aria-hidden="true">★</span> <span id="reviewsSummary">Отзывы покупателей</span></a>
 </div>
-<p id="shopBonusWallet" class="muted" hidden></p>
-<button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
-<button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
+<div class="store-meta">
+  <p id="shopBonusWallet" class="muted" hidden></p>
+  <details id="storeAdminTools" class="store-admin-tools" hidden>
+    <summary>Управление</summary>
+    <div class="store-admin-menu">
+      <button id="adminLaunch" class="admin-launch" type="button" hidden>Управление магазином</button>
+      <button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
+    </div>
+  </details>
+</div>
 <div class="category-bar">
   <div class="shop-tabs" id="shopTabs" role="group" aria-label="Разделы каталога"></div>
   <button id="copyCategoryLink" type="button" aria-label="Скопировать ссылку на раздел" hidden>Ссылка</button>
 </div>
 <input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
 <p id="categoryHelp" class="category-help"></p>
-<div class="catalog-toolbar">
+<div class="catalog-toolbar" id="catalogToolbar">
   <input id="filterSearch" type="search" aria-label="Поиск по каталогу" placeholder="Поиск по аккаунтам" autocomplete="off">
   <select id="filterSort" aria-label="Сортировка">
     <option value="new">Сначала новые</option>
@@ -362,6 +371,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
   <button id="filterToggle" type="button" aria-expanded="false" aria-controls="shopFilters">Фильтры <span id="filterBadge"></span></button>
 </div>
 <section class="shop-filters" id="shopFilters" aria-labelledby="filterToggle" hidden>
+<div class="filter-section" id="compactSort" hidden><label for="filterSort">Сортировка</label></div>
 <div class="filter-section"><div class="filter-title">Цена</div><label>Валюта<select id="filterCurrency"><option value="rub">Рубли (₽)</option><option value="stars">Telegram Stars (⭐)</option></select></label><div class="grid"><label>От<input id="filterPriceMin" type="number" min="0" step="any" placeholder="Любая"></label><label>До<input id="filterPriceMax" type="number" min="0" step="any" placeholder="Любая"></label></div></div>
 <div class="filter-section"><div class="filter-title">Количество скинов</div><div class="grid"><label>От<input id="filterSkinsMin" type="number" min="0" step="1" placeholder="Любое"></label><label>До<input id="filterSkinsMax" type="number" min="0" step="1" placeholder="Любое"></label></div></div>
 <div class="filter-section"><div class="filter-title">Условия покупки</div><div class="filter-options"><label>Наличие<select id="filterAvailability"><option value="all">Все товары</option><option value="available">Только в наличии</option></select></label><label>Доступ к почте<select id="filterEmail"><option value="all">Любой</option><option value="with">С доступом к почте</option><option value="without">Без доступа к почте</option></select></label><label>Способ покупки<select id="filterPurchase"><option value="all">Любой</option><option value="auto">Автовыдача за Stars</option><option value="manager">Через менеджера</option></select></label></div></div>
@@ -522,7 +532,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 </div></div>
 </main>
 <div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shopDialogTitle"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast" role="status"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
-<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script><script src="/assets/telegram-fullscreen.js?v=2"></script><script>
+<script>
 const tg=window.Telegram?.WebApp;
 const API_BASE=location.origin;
 // ===== Ссылка на оффер =====
@@ -563,6 +573,19 @@ const openTgLink=url=>{try{if(tg?.openTelegramLink){tg.openTelegramLink(url);ret
 const api=(path,options={})=>fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),"X-Telegram-Init-Data":tg?.initData||""}});
 const imageUrl=(path)=>path?(path.startsWith("http")?path:API_BASE+path):"";
 const $=id=>document.getElementById(id);let products=[],imagesData=[];
+const narrowScreen=matchMedia("(max-width: 560px)");
+function placeCatalogSort(){
+  const compact=document.documentElement.classList.contains("in-telegram")&&narrowScreen.matches;
+  const sort=$("filterSort"), group=$("compactSort");
+  if(compact){
+    group.append(sort);
+  }else if(sort.parentElement!==$("catalogToolbar")){
+    $("filterToggle").before(sort);
+  }
+  group.hidden=!compact;
+}
+placeCatalogSort();
+narrowScreen.addEventListener?.("change",placeCatalogSort);
 const gameSearch = new URLSearchParams(location.search).get('search');
 if(gameSearch)$('filterSearch').value=gameSearch.slice(0,200);
 function lockerTokenFromLink(value){try{const u=new URL(value);if(u.origin!==location.origin)return null;const match=u.pathname.match(/^(?:\/roulette)?\/l\/([a-f0-9]{20})$/);return match?match[1]:null}catch{return null}}
@@ -690,6 +713,7 @@ async function loadCatalogPreview(automatic=false){
       previewDetailRequest?.abort();
       previewFeedRequest?.abort();
       $('catalogPreviewLaunch').hidden=true;
+      $('storeAdminTools').hidden=$('adminLaunch').hidden;
     }
   }finally{
     if(request===previewRequest){
@@ -860,6 +884,7 @@ function updateAdminMenu(){
   $('adminLaunch').hidden=!sections.some(([, , , allowed])=>allowed);
   const canPreview=shopOwner||rights.includes('catalog_preview')||rights.includes('supplier_links');
   $('catalogPreviewLaunch').hidden=!canPreview;
+  $('storeAdminTools').hidden=$('adminLaunch').hidden&&$('catalogPreviewLaunch').hidden;
   if(!canPreview&&!$('catalogPreview').hidden)$('catalogPreviewClose').click();
   for(const [view,nav,section,allowed] of sections){
     $(nav).hidden=!allowed;
@@ -869,6 +894,7 @@ function updateAdminMenu(){
   }
 }
 $('adminLaunch').onclick=()=>{
+  $('storeAdminTools').open=false;
   const button=document.querySelector('.admin-nav button[data-view]:not([hidden])');
   if(button)showAdmin(button.dataset.view);
 };
@@ -896,7 +922,10 @@ function openLinkedCatalogProduct(){
   if(shopOwner)$('catalogPreviewSource').value={supplier:'',imported:'?imported=1',examples:'?examples=1'}[previewLinkedProduct.source];
   openCatalogPreview();
 }
-$('catalogPreviewLaunch').onclick=openCatalogPreview;
+$('catalogPreviewLaunch').onclick=()=>{
+  $('storeAdminTools').open=false;
+  openCatalogPreview();
+};
 $('catalogPreviewClose').onclick=()=>{
   stopCatalogPreview();
   previewDetailRequest?.abort();
