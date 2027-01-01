@@ -2,7 +2,7 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Аккаунты Fortnite · HonestiStore</title>
 <meta name="theme-color" content="#0a161c">
-<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:dark;--bg:#0a1424;--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.2);--blue:#398fd0}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px 16px 50px;background:radial-gradient(ellipse at top,#24507f,#0a1424 70%);color:var(--ink);font:15px/1.45 "Bricolage Grotesque",sans-serif}
@@ -329,10 +329,332 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 #catalogPriceSave,#catalogPriceReload{width:auto}
 #catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
 </style>
-<link rel="stylesheet" href="/assets/store-theme.css?v=2">
-<link rel="stylesheet" href="/assets/shop.css?v=2">
-<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
-<script src="/assets/telegram-fullscreen.js?v=3"></script>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a161c;
+  --panel: #12282e;
+  --ink: #f3fbf7;
+  --mute: #afc5c6;
+  --mint: #c5f8dd;
+  --gold: #f8d59b;
+  --line: rgba(210, 243, 232, .17);
+}
+
+.in-telegram {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body.store-page {
+  padding-block: calc(12px + max(env(safe-area-inset-top, 0px), var(--telegram-inset-top, 0px)))
+    calc(28px + max(env(safe-area-inset-bottom, 0px), var(--telegram-inset-bottom, 0px)));
+  background: radial-gradient(ellipse at 38% 0%, #163333 0%, transparent 58%), var(--bg);
+}
+.store-page #snow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: .18;
+}
+.store-main {
+  position: relative;
+  z-index: 1;
+  max-width: 1080px;
+}
+.store-page :is(a, button, summary, select, input):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 3px;
+}
+
+.store-header {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 3vw, 22px);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.store-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-right: auto;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+.store-brand img { object-fit: contain }
+.store-games { color: var(--mute); font-size: 13px; font-weight: 700; text-underline-offset: .25em }
+.store-games:hover, .store-reviews:hover { color: var(--mint) }
+.store-header #cartOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: none;
+}
+#cartCount {
+  min-width: 1.65em;
+  padding: 1px 5px;
+  border-radius: 20px;
+  background: var(--mint);
+  color: var(--bg);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.catalog-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: clamp(12px, 3vw, 26px) 0 12px;
+}
+.catalog-heading h1 {
+  margin: 0;
+  font-size: clamp(28px, 5vw, 47px);
+  line-height: 1.1;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+.store-reviews {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  color: var(--mute);
+  font-size: 13px;
+  text-underline-offset: .22em;
+}
+.store-reviews > [aria-hidden] { color: var(--gold); text-decoration: none }
+.store-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px }
+#shopBonusWallet { margin: 0 0 8px; color: var(--gold); font-size: 13px }
+.store-admin-tools { position: relative; z-index: 4; margin: 0 0 8px auto; font-size: 13px }
+.store-admin-tools summary { padding: 3px 4px; color: var(--mute); cursor: pointer }
+.store-admin-menu {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto auto;
+  display: grid;
+  gap: 6px;
+  width: 205px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 10px 24px #0006;
+}
+.store-admin-menu .admin-launch { margin: 0; min-height: 44px }
+
+.category-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px }
+.category-bar .shop-tabs {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 0 3px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.category-bar .shop-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: none;
+}
+.category-bar .shop-tab.active { border-color: var(--mint); background: var(--mint); color: var(--bg) }
+.category-bar .shop-tab.active small { color: #234a3c }
+.category-bar #copyCategoryLink { min-height: 44px; margin-bottom: 4px; white-space: nowrap }
+.store-main #categoryLinkValue { margin-bottom: 10px }
+.store-main .category-help { margin: 0 0 8px; padding: 0; color: var(--mute) }
+.store-main .category-help:empty { display: none }
+
+.store-main .catalog-toolbar {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) auto;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0;
+}
+.catalog-toolbar :is(input, select, button) {
+  min-width: 0;
+  min-height: 45px;
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 14px;
+  box-shadow: none;
+}
+.catalog-toolbar input::placeholder { color: var(--mute); opacity: 1 }
+#filterToggle { min-width: 105px; white-space: nowrap }
+#filterToggle[aria-expanded="true"] { border-color: var(--mint) }
+#filterBadge:not(:empty) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.6em;
+  padding-inline: 3px;
+  border-radius: 20px;
+  background: var(--mint);
+  color: var(--bg);
+  font-size: 12px;
+}
+.store-main .shop-filters {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.store-main .shop-filters .filter-section:first-of-type { margin: 0; padding-top: 0; border-top: 0 }
+.store-main .shop-filters #compactSort[hidden] + .filter-section { margin: 0; padding-top: 0; border-top: 0 }
+.store-main .filter-results { margin: 9px 0; font-size: 13px; color: var(--mute) }
+
+.store-main .products { gap: clamp(8px, 1.5vw, 16px) }
+.store-main .products .card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--panel);
+  box-shadow: none;
+  cursor: pointer;
+}
+.store-main .products .card::after { display: none }
+.store-main .products :is(.gallery, .card-placeholder) {
+  background: #19333a;
+}
+.store-main .card .gallery-main {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.25;
+  object-fit: contain;
+  padding: 0;
+  transform: none;
+  transition: none;
+}
+.store-main .card .body { padding: clamp(9px, 1.7vw, 16px) }
+.store-main .card .body h2 {
+  display: block;
+  min-height: 0;
+  margin: 0 0 5px;
+  font-size: clamp(14px, 2vw, 18px);
+  line-height: 1.3;
+}
+.card .product-open {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+}
+.card .product-open:is(:hover, :active) { filter: none; transform: none }
+.store-main .card:has(.product-open:focus-visible) { outline: 2px solid var(--mint); outline-offset: 2px }
+.store-main .product-facts {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 9px;
+  color: var(--mute);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.store-main .card .meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: auto; padding-top: 7px }
+.store-main .products .card .price { color: var(--ink); font-size: clamp(16px, 2vw, 21px); font-variant-numeric: tabular-nums }
+.price-stars { color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap }
+.card .product-stock { color: var(--mute); font-size: 12px }
+.store-main .card .autobuy {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px 4px;
+  border: 1px solid var(--mint);
+  border-radius: 9px;
+  background: var(--mint);
+  color: var(--bg);
+  font-size: 13px;
+  box-shadow: none;
+}
+.store-page .sheet { background: var(--panel); overscroll-behavior: contain }
+.store-page .sheet .gallery { background: #19333a }
+.store-page .sheet .gallery-thumbs button { flex: 0 0 auto; padding: 1px; border-radius: 11px; background: transparent; box-shadow: none }
+.store-page .sheet .gallery-thumbs button[aria-pressed="true"] { border-color: var(--mint) }
+.store-page .sheet .gallery-thumbs img { display: block }
+.store-page .sheet .detail-email { margin: 7px 0 12px; color: var(--mute) }
+.store-page .sheet .meta { background: transparent; border-color: var(--line) }
+.store-page .sheet .price { color: var(--ink) }
+.store-page .sheet .close { width: 44px; height: 44px }
+.store-page .sheet #cartAdd, .store-page .sheet #cartOrder { background: var(--mint); color: var(--bg); box-shadow: none }
+.store-page .sheet #managerBuyBtn, .store-page .sheet .locker-view {
+  border: 1px solid var(--line);
+  background: #1d383d;
+  color: var(--ink);
+  box-shadow: none;
+}
+.store-page .sheet #autoBuyBtn {
+  border: 1px solid #f8d59b66;
+  background: #322e29;
+  color: var(--gold);
+  box-shadow: none;
+}
+
+@media (min-width: 830px) {
+  .store-main .products { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-width: 560px) {
+  .store-main .catalog-toolbar { grid-template-columns: minmax(0, 1fr) auto }
+  .catalog-toolbar #filterSearch { grid-column: 1 / -1 }
+  .in-telegram body.store-page {
+    min-height: var(--telegram-viewport-height, 100vh);
+    padding-block-start: calc(6px + max(env(safe-area-inset-top, 0px), var(--telegram-inset-top, 0px)));
+    padding-inline: calc(12px + max(env(safe-area-inset-left, 0px), var(--telegram-inset-left, 0px)))
+      calc(12px + max(env(safe-area-inset-right, 0px), var(--telegram-inset-right, 0px)));
+  }
+  .in-telegram .store-header { gap: 8px; padding-bottom: 5px }
+  .in-telegram .catalog-heading { margin: 8px 0 }
+  .in-telegram .catalog-heading h1 { font-size: clamp(24px, 7vw, 32px) }
+  .in-telegram .category-bar { margin-bottom: 6px }
+  .in-telegram .catalog-toolbar #filterSearch { grid-column: auto }
+  .in-telegram .store-page :is(input, select, textarea) { font-size: 16px }
+  .in-telegram .store-page .sheet { max-height: min(100%, var(--telegram-viewport-height, 100vh)) }
+}
+@media (max-width: 360px) {
+  .store-brand { font-size: 14px }
+  .store-brand img { width: 24px; height: 24px }
+}
+</style>
 </head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
@@ -532,6 +854,8 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 </div></div>
 </main>
 <div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shopDialogTitle"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast" role="status"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
+<script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
+<script src="/assets/telegram-fullscreen.js?v=3"></script>
 <script>
 const tg=window.Telegram?.WebApp;
 const API_BASE=location.origin;
