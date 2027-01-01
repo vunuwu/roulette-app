@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Магазин аккаунтов Fortnite — honestiTG</title>
+<title>Аккаунты Fortnite · HonestiStore</title>
+<meta name="theme-color" content="#0a161c">
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#0a1424;--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.2);--blue:#398fd0}
@@ -232,23 +233,9 @@ button,#reviewsRefresh,#filterReset,#reviewInviteCopy,.admin-launch{border:1px s
 /* Единая типографика */
 body,button,input,textarea,select{font-family:"Onest",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}h1,h2,h3{letter-spacing:-.045em}button{font-weight:700;letter-spacing:-.015em}
 
-/* Снежинка в шапке: отдельный векторный рисунок с шестью одинаковыми лучами. */
-.top:after{content:none}.hero-copy{position:relative;z-index:1}.hero-snowflake{position:absolute;right:16px;top:50%;width:clamp(145px,27vw,235px);height:auto;transform:translateY(-50%);pointer-events:none;opacity:.7}.snowflake-halo{fill:rgba(172,241,215,.035)}.snowflake-ring{fill:none;stroke:rgba(205,255,234,.12);stroke-width:.8;stroke-dasharray:2 8}.snowflake-arms{stroke-width:2;opacity:.38}.snowflake-sparkles{opacity:.45}.top .hero-copy>.muted:last-child{max-width:360px}
-@media(max-width:600px){.hero-snowflake{width:150px;right:-20px;top:54%;opacity:.37}.top .hero-copy>.muted:last-child{max-width:240px}}
-@media(max-width:360px){.hero-snowflake{width:125px;right:-25px;opacity:.3}.top .hero-copy>.muted:last-child{max-width:205px}}
-
-
-/* Ненавязчивые интерактивные эффекты */
-.fx-ripple{position:fixed;z-index:10001;pointer-events:none;border-radius:50%;background:radial-gradient(circle,rgba(237,255,248,.45),rgba(198,255,229,.08) 52%,transparent 70%);transform:translate(-50%,-50%) scale(.1);animation:fx-ripple .65s ease-out forwards}
-@keyframes fx-ripple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
-@media(prefers-reduced-motion:reduce){.fx-ripple{display:none!important}}
-
 .emote-chips{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0}.emote-chips:empty{display:none}.emote-chip{padding:7px 11px;font-size:12px;border-radius:999px;background:rgba(191,250,220,.14)}
-@media(prefers-reduced-motion:no-preference){.products .card{animation:card-arrive .32s ease both}.modal.open .sheet{animation:sheet-arrive .3s ease both}.hero-snowflake{animation:snowflake-drift 14s ease-in-out infinite}.hero-snowflake.awake .snowflake-arms{opacity:.85}.hero-snowflake.awake .snowflake-sparkles{opacity:1}.hero-snowflake.awake{filter:drop-shadow(0 0 12px rgba(177,255,224,.8))}.card.clickable:active{transform:scale(.985)}}
-@keyframes card-arrive{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}@keyframes sheet-arrive{from{opacity:0;transform:translateY(25px)}to{opacity:1;transform:translateY(0)}}@keyframes snowflake-drift{0%,100%{transform:translateY(-50%) rotate(-4deg)}50%{transform:translateY(-50%) rotate(4deg)}}
-.snowflake-particle{position:fixed;z-index:100;pointer-events:none;color:#d9fff1;font-size:12px;animation:snowflake-spark 1.1s ease-out forwards}@keyframes snowflake-spark{from{opacity:1;transform:translate(0,0) scale(.5)}to{opacity:0;transform:translate(var(--dx),var(--dy)) scale(1.2)}}
-.hero-snowflake{pointer-events:auto;cursor:pointer;transition:filter .3s}.hero-snowflake:focus-visible{outline:2px solid #c8f8e7;outline-offset:-18px;border-radius:50%}.snowflake-arms,.snowflake-sparkles{transition:opacity .3s}
-@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){.card.clickable{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(var(--lift,0px));transition:transform .18s ease,border-color .2s,box-shadow .2s}.card.clickable:hover{--lift:-4px}.card .gallery{background:radial-gradient(circle at var(--light-x,50%) var(--light-y,25%),rgba(172,241,216,.3),rgba(12,34,46,.18) 75%)}}
+@media(prefers-reduced-motion:no-preference){.modal.open .sheet{animation:sheet-arrive .3s ease both}}
+@keyframes sheet-arrive{from{opacity:0;transform:translateY(25px)}to{opacity:1;transform:translateY(0)}}
 
 
 .promo-open{display:block;width:100%;margin-top:6px;padding:8px;border:0;background:transparent;box-shadow:none;color:#b9d5cd;font-size:12px}.promo-open:hover{color:#f2fff8}
@@ -341,39 +328,45 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 #catalogPriceFields{border:0;padding:0;margin:0;min-width:0}
 #catalogPriceSave,#catalogPriceReload{width:auto}
 #catalogPreviewStatus{margin:0;color:var(--mute);font-size:13px}
-</style></head><body><canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas><main style="position:relative;z-index:1">
-<div class="holiday-lights" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
-<div class="top winter-snowcap"><svg class="hero-snowflake" viewBox="0 0 200 200" role="button" tabindex="0" aria-label="Оживить снежинку">
-  <defs>
-    <linearGradient id="snowflake-ice" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e8fff8"/><stop offset="1" stop-color="#85cfc2"/></linearGradient>
-    <path id="snowflake-arm" d="M100 94V28 M100 45l-11-11 M100 45l11-11 M100 64l-15-15 M100 64l15-15 M100 82l-10-10 M100 82l10-10"/>
-  </defs>
-  <circle class="snowflake-halo" cx="100" cy="100" r="88"/>
-  <circle class="snowflake-ring" cx="100" cy="100" r="76"/>
-  <g class="snowflake-arms" fill="none" stroke="url(#snowflake-ice)" stroke-linecap="round" stroke-linejoin="round">
-    <use href="#snowflake-arm"/><use href="#snowflake-arm" transform="rotate(60 100 100)"/><use href="#snowflake-arm" transform="rotate(120 100 100)"/><use href="#snowflake-arm" transform="rotate(180 100 100)"/><use href="#snowflake-arm" transform="rotate(240 100 100)"/><use href="#snowflake-arm" transform="rotate(300 100 100)"/>
-    <circle cx="100" cy="100" r="6"/>
-  </g>
-  <g class="snowflake-sparkles" fill="#d9fff1"><circle cx="27" cy="52" r="2"/><circle cx="169" cy="47" r="2.5"/><circle cx="175" cy="144" r="1.8"/><circle cx="40" cy="154" r="1.5"/></g>
-</svg><div class="hero-copy"><div class="top-left"><span class="muted">HonestiStore</span><a class="back" href="/roulette.html">Играть бесплатно</a></div><h1>Аккаунты Fortnite</h1><div class="muted">Выберите аккаунт по скинам, доступу к почте и цене.</div></div></div>
+</style>
+<link rel="stylesheet" href="/assets/store-theme.css">
+<link rel="stylesheet" href="/assets/shop.css">
+</head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
+<header class="store-header">
+  <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
+  <a class="store-games" href="/roulette.html">Игры</a>
+  <button type="button" id="cartOpen">Корзина <span id="cartCount">0</span></button>
+</header>
+<div class="catalog-heading">
+  <h1>Аккаунты Fortnite</h1>
+  <a class="store-reviews" href="/reviews?from=shop"><span aria-hidden="true">★</span> <span id="reviewsSummary">Отзывы покупателей</span></a>
+</div>
 <p id="shopBonusWallet" class="muted" hidden></p>
 <button id="adminLaunch" class="admin-launch" type="button" hidden>⚙️ Управление магазином</button>
 <button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
-<div class="shop-tabs" id="shopTabs" role="tablist"></div>
-<div class="category-tools">
-  <div id="categoryHelp" class="category-help">Аккаунты из всех разделов магазина.</div>
-  <button id="copyCategoryLink" type="button" hidden>🔗 Скопировать ссылку</button>
-  <input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
+<div class="category-bar">
+  <div class="shop-tabs" id="shopTabs" role="group" aria-label="Разделы каталога"></div>
+  <button id="copyCategoryLink" type="button" aria-label="Скопировать ссылку на раздел" hidden>Ссылка</button>
 </div>
-<a class="review-link" href="/reviews?from=shop"><span class="review-link-icon" aria-hidden="true">⭐</span><span class="review-link-copy"><strong>Отзывы покупателей</strong><small id="reviewsSummary">Оценки и впечатления о покупках</small></span><span class="review-link-arrow" aria-hidden="true">→</span></a>
-<div class="catalog-toolbar"><label class="catalog-search"><span>Поиск по каталогу</span><input id="filterSearch" type="search" placeholder="Название или описание аккаунта" autocomplete="off"></label><label><span>Сортировка</span><select id="filterSort"><option value="new">Сначала новые</option><option value="priceAsc">Цена: по возрастанию</option><option value="priceDesc">Цена: по убыванию</option><option value="skinsDesc">Больше скинов</option><option value="skinsAsc">Меньше скинов</option></select></label></div>
-<button type="button" id="cartOpen">🛒 Корзина · 0</button>
-<details class="shop-filters" id="shopFilters"><summary>⚙️ Фильтры <span id="filterBadge"></span></summary>
+<input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
+<p id="categoryHelp" class="category-help"></p>
+<div class="catalog-toolbar">
+  <input id="filterSearch" type="search" aria-label="Поиск по каталогу" placeholder="Поиск по аккаунтам" autocomplete="off">
+  <select id="filterSort" aria-label="Сортировка">
+    <option value="new">Сначала новые</option>
+    <option value="priceAsc">Цена по возрастанию</option>
+    <option value="priceDesc">Цена по убыванию</option>
+    <option value="skinsDesc">Больше скинов</option>
+    <option value="skinsAsc">Меньше скинов</option>
+  </select>
+  <button id="filterToggle" type="button" aria-expanded="false" aria-controls="shopFilters">Фильтры <span id="filterBadge"></span></button>
+</div>
+<section class="shop-filters" id="shopFilters" aria-labelledby="filterToggle" hidden>
 <div class="filter-section"><div class="filter-title">Цена</div><label>Валюта<select id="filterCurrency"><option value="rub">Рубли (₽)</option><option value="stars">Telegram Stars (⭐)</option></select></label><div class="grid"><label>От<input id="filterPriceMin" type="number" min="0" step="any" placeholder="Любая"></label><label>До<input id="filterPriceMax" type="number" min="0" step="any" placeholder="Любая"></label></div></div>
 <div class="filter-section"><div class="filter-title">Количество скинов</div><div class="grid"><label>От<input id="filterSkinsMin" type="number" min="0" step="1" placeholder="Любое"></label><label>До<input id="filterSkinsMax" type="number" min="0" step="1" placeholder="Любое"></label></div></div>
 <div class="filter-section"><div class="filter-title">Условия покупки</div><div class="filter-options"><label>Наличие<select id="filterAvailability"><option value="all">Все товары</option><option value="available">Только в наличии</option></select></label><label>Доступ к почте<select id="filterEmail"><option value="all">Любой</option><option value="with">С доступом к почте</option><option value="without">Без доступа к почте</option></select></label><label>Способ покупки<select id="filterPurchase"><option value="all">Любой</option><option value="auto">Автовыдача за Stars</option><option value="manager">Через менеджера</option></select></label></div></div>
 <div id="emoteFilter" class="filter-section"><div class="filter-title">Эмоции</div><label>Найдите и выберите эмоции<input id="filterEmoteSearch" type="search" placeholder="Название эмоции" autocomplete="off"></label><div id="selectedEmoteChips" class="emote-chips" aria-label="Выбранные эмоции"></div><div id="emoteChoices" class="emote-choices" aria-live="polite">Откройте фильтры, чтобы загрузить эмоции.</div><p id="emoteStatus" class="filter-note"></p></div>
-<p class="filter-note">Выбранные эмоции должны быть на одном аккаунте. Поиск работает для товаров с привязанным шкафчиком. При выборе характеристики товары без этих данных не показываются.</p><p id="filterError" class="filter-error" role="status"></p><button type="button" id="filterReset">Сбросить фильтры</button></details>
+<p class="filter-note">Выбранные эмоции должны быть на одном аккаунте. Поиск работает для товаров с привязанным шкафчиком. При выборе характеристики товары без этих данных не показываются.</p><p id="filterError" class="filter-error" role="status"></p><button type="button" id="filterReset">Сбросить фильтры</button></section>
 <div class="filter-results"><span id="filterCount" aria-live="polite"></span><div id="activeFilters" class="active-filters" aria-label="Активные фильтры"></div></div><div id="products" class="products"><div class="empty">Загружаем каталог…</div></div>
 <details class="admin" id="purchaseArchive" hidden>
   <summary>Полученные призы</summary>
@@ -528,7 +521,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 </section>
 </div></div>
 </main>
-<div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
+<div id="modal" class="modal" aria-hidden="true"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="shopDialogTitle"><button class="close" id="mClose" aria-label="Закрыть">✕</button><div id="mContent"></div><div style="padding:0 14px" data-legal-footer></div></div></div><div id="toast" class="toast" role="status"></div><div id="lockerOverlay" class="locker-overlay" hidden role="dialog" aria-modal="true" aria-label="Шкафчик товара"><header><button id="lockerClose" type="button">← К товару</button><strong>Шкафчик</strong></header><iframe id="lockerFrame" title="Шкафчик товара"></iframe></div>
 <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script><script src="/assets/telegram-fullscreen.js?v=2"></script><script>
 const tg=window.Telegram?.WebApp;
 const API_BASE=location.origin;
@@ -1097,10 +1090,10 @@ try {
 function syncCart(){
   try {localStorage.setItem(cartKey,JSON.stringify([...cart]))} catch {}
   const count=[...cart.values()].reduce((sum,n)=>sum+n,0);
-  $('cartOpen').textContent='🛒 Корзина · '+count;
+  $('cartCount').textContent=count;
   document.querySelectorAll('[data-cart-id]').forEach(button=>{
     const n=cart.get(Number(button.dataset.cartId));
-    button.textContent=n?'В корзине · '+n+' →':'В корзину';
+    button.textContent=n?'В корзине · '+n:'В корзину';
   });
 }
 function addToCart(id){
@@ -1142,7 +1135,7 @@ function showCart(){
   openedId=null;
   const summary=cartSummary(products);
   const host=$('mContent');
-  host.innerHTML=`<div class="cart-view"><h2>Корзина</h2>
+  host.innerHTML=`<div class="cart-view"><h2 id="shopDialogTitle">Корзина</h2>
     ${cart.size?summary.rows.join('')+'<strong>'+esc(summary.label)+'</strong>':'<p>Корзина пока пуста</p>'}
     ${cart.size&&summary.valid?`<button class="autobuy" id="cartOrder">Оформить у менеджера</button>
     <p class="muted">Отправьте подготовленное сообщение в Telegram для подтверждения заказа.</p>`:''}
@@ -1190,11 +1183,8 @@ function showCart(){
       if(button.textContent==='Проверяем наличие…')button.textContent='Оформить у менеджера';
     }
   };
-  $('modal').classList.add('open');
-  $('modal').setAttribute('aria-hidden','false');
-  document.body.style.overflow='hidden';
+  openShopDialog();
   if(!cart.size)host.parentElement.scrollTop=0;
-  try{tg?.BackButton?.offClick(closeProduct);tg?.BackButton?.show();tg?.BackButton?.onClick(closeProduct)}catch{}
 }
 $('cartOpen').onclick=()=>{
   $('mContent').parentElement.scrollTop=0;
@@ -1204,7 +1194,7 @@ syncCart();
 function showCoinWallet(wallet) {
   coinWallet = wallet;
   $("shopBonusWallet").hidden = !wallet;
-  $("shopBonusWallet").textContent = wallet ? "🪙 Монеты: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "") + " · Скидка до 10%" : "";
+  $("shopBonusWallet").textContent = wallet ? "Монеты: " + wallet.available + (wallet.reserved ? " · В оплате: " + wallet.reserved : "") + " · Скидка до 10%" : "";
 }
 function filterPrice(p){
   if($('filterCurrency').value==='stars')return p.auto&&Number.isFinite(Number(p.priceStars))&&Number(p.priceStars)>0?Number(p.priceStars):null;
@@ -1270,7 +1260,13 @@ async function loadEmoteCatalog(){
   finally{emoteLoading=null}
 }
 $('filterEmoteSearch').oninput=renderEmoteChoices;
-document.querySelector('.shop-filters').addEventListener('toggle',e=>{if(e.currentTarget.open)loadEmoteCatalog()});
+$('filterToggle').onclick=event=>{
+  const filters=$('shopFilters');
+  const open=filters.hidden;
+  filters.hidden=!open;
+  event.currentTarget.setAttribute('aria-expanded',String(open));
+  if(open)loadEmoteCatalog();
+};
 
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const categoriesWithoutTabs=new Set(['stock','random']);
@@ -1286,9 +1282,8 @@ function renderCategories(){
     const button=document.createElement('button');
     button.type='button';
     button.className='shop-tab'+(c.id===tab?' active':'');
-    button.setAttribute('role','tab');
-    button.setAttribute('aria-selected',String(c.id===tab));
-    button.textContent=`${c.icon} ${c.name}`;
+    button.setAttribute('aria-pressed',String(c.id===tab));
+    button.textContent=c.name;
     if(c.subtitle){
       const subtitle=document.createElement('small');
       subtitle.textContent=c.subtitle;
@@ -1325,7 +1320,7 @@ function renderCategories(){
     managed.appendChild(row);
   }
   select.value=categories.some(c=>c.id===current)?current:(tab==='all_accounts'?'stock':tab);
-  $('categoryHelp').textContent=tab==='all_accounts'?'Аккаунты из всех разделов магазина.':(categories.find(c=>c.id===tab)?.description||'Откройте карточку товара, чтобы узнать подробности.');
+  $('categoryHelp').textContent=categories.find(c=>c.id===tab)?.description||'';
   $('copyCategoryLink').hidden=false;
   $('categoryLinkValue').hidden=true;
 }
@@ -1352,8 +1347,44 @@ async function changeCategory(body){
 }
 $('addCategory').onclick=async()=>{if(await changeCategory({action:'add',name:$('newCategoryName').value,icon:$('newCategoryIcon').value.trim()||'🛍️',subtitle:$('newCategorySubtitle').value}))['newCategoryName','newCategoryIcon','newCategorySubtitle'].forEach(id=>$(id).value='')};
 async function load(){const host=$("products");try{const r=await api("/api/shop-products");const d=await r.json();if(!r.ok)throw Error(d.error||"Ошибка загрузки");products=d.products||[];telegramContact=d.telegramContact||"";showCoinWallet(d.wallet||null);categories=d.categories||[];renderCategories();window.__isAdmin=!!d.isAdmin;window.__rights=d.permissions||[];window.__stock=window.__rights.includes("stock");window.__reviewOwner=window.__rights.includes("review_moderation");const invite=window.__rights.includes("review_invites");shopOwner=!!d.isOwner;$("productEditor").hidden=!d.isAdmin;$("reviewInviteControls").hidden=!invite;$("reviewModerationControls").hidden=!window.__reviewOwner;updateAdminMenu();if(d.isOwner&&!window.__managersLoaded){window.__managersLoaded=true;loadManagers()}if(emoteCatalog)indexEmotes();renderCatalog();openLinkedCatalogProduct()}catch(e){host.innerHTML=`<div class="empty">${esc(e.message)}</div>`}}
-function renderCatalog(){const host=$('products');if(!products.length&&!categories.length)return;const valid=updateFilterUI(),list=valid?visible():[];$('filterCount').textContent=valid?'Найдено товаров: '+list.length:'Исправьте значения фильтров';if(!list.length){host.innerHTML=`<div class="empty">${esc(valid?"Нет товаров по выбранным фильтрам или в этом разделе пока нет товаров.":"Проверьте значения фильтров.")}</div>`;openFromLink();return}
-host.innerHTML=list.map(p=>{const imgs=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));return `<article class="card clickable" data-id="${p.id}" tabindex="0" role="button">${imgs.length?`<div class="gallery"><img class="gallery-main" loading="lazy" decoding="async" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img loading="lazy" decoding="async" src="${esc(imageUrl(im))}" alt="Фото ${i+1}" onclick="this.closest('.gallery').querySelector('.gallery-main').src=this.src">`).join("")}</div>`:""}</div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}<div class="body">${p.quantity>0?"":`<div class="product-badge unavailable">Нет в наличии</div>`}<h2>${esc(p.name)}</h2>${p.description?`<p class="desc clamp">${esc(p.description)}</p>`:""}${Number.isInteger(p.skinCount)?`<p class="purchase-info skin-count">🎨 Скинов: ${p.skinCount}</p>`:""}<div class="more">Подробнее →</div><div class="meta"><span class="price">${esc(rubPrice(p)||"Цена уточняется")}${p.auto&&p.priceKopecks?` · ${p.priceStars} ⭐`:""}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><p class="purchase-info purchase-method">${p.priceKopecks?"Покупка у менеджера":"Покупка недоступна"}</p>${p.quantity>0&&p.priceKopecks?`<button class="autobuy" data-cart-id="${Number(p.id)}" onclick="addToCart(${Number(p.id)})">В корзину</button>`:""}${p.lockerToken?`<button type="button" class="locker-card-btn" onclick="event.stopPropagation();openProduct(${Number(p.id)})">🎒 Посмотреть шкафчик</button>`:""}${window.__isAdmin||window.__stock?`<div>ID товара: ${Number(p.id)}</div><div class="actions">${window.__isAdmin?`<button onclick="edit(${p.id})">Изменить</button><button class="delete" onclick="removeProduct(${p.id})">Удалить</button>`:""}${window.__stock&&catOf(p)!=="stock"?`<button onclick="edit(${p.id})">Склад</button>`:""}</div>`:""}</div></article>`}).join("");
+function productEmailLabel(value) {
+  if(value===true)return "С доступом к почте";
+  if(value===false)return "Без доступа к почте";
+  return "Доступ к почте не указан";
+}
+function renderCatalog() {
+  const host=$('products');
+  const valid=updateFilterUI(), list=valid?visible():[];
+  $('filterCount').textContent=valid?'Найдено товаров: '+list.length:'Исправьте значения фильтров';
+  if(!list.length){
+    host.innerHTML=`<div class="empty">${valid?"Нет товаров по выбранным фильтрам или в этом разделе пока нет товаров.":"Проверьте значения фильтров."}</div>`;
+    openFromLink();
+    return;
+  }
+  host.innerHTML=list.map((p,index)=>{
+    const id=Number(p.id), [cover]=imgsOf(p);
+    const inStock=p.quantity>0, price=rubPrice(p);
+    return `<article class="card" data-id="${id}">
+      ${cover?`<div class="gallery"><img class="gallery-main" width="400" height="320" ${index===0?'fetchpriority="high"':index<3?'':'loading="lazy" decoding="async"'} src="${esc(imageUrl(cover))}" alt=""></div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}
+      <div class="body">
+        <h2><button class="product-open" type="button" aria-haspopup="dialog">${esc(p.name)}</button></h2>
+        <div class="product-facts">
+          ${Number.isInteger(p.skinCount)?`<span>Скинов: ${p.skinCount}</span>`:""}
+          <span>${productEmailLabel(p.withEmail)}</span>
+        </div>
+        <div class="meta">
+          <span class="price">${esc(price||"Цена уточняется")}</span>
+          ${p.auto&&price&&p.priceStars?`<span class="price-stars">${Number(p.priceStars)} Stars</span>`:""}
+        </div>
+        ${!inStock?'<span class="product-stock">Нет в наличии</span>':""}
+        ${inStock&&price?`<button class="autobuy" type="button" data-cart-id="${id}" onclick="addToCart(${id})">В корзину</button>`:""}
+        ${window.__isAdmin||window.__stock?`<div>ID товара: ${id}</div><div class="actions">
+          ${window.__isAdmin?`<button onclick="edit(${id})">Изменить</button><button class="delete" onclick="removeProduct(${id})">Удалить</button>`:""}
+          ${window.__stock&&catOf(p)!=="stock"?`<button onclick="edit(${id})">Склад</button>`:""}
+        </div>`:""}
+      </div>
+    </article>`;
+  }).join("");
 syncCart();openFromLink()}
 window.edit=id=>{const p=products.find(x=>x.id===id);if(!p)return;$("pid").value=p.id;$("category").value=catOf(p);$("withEmail").checked=p.withEmail===true;$("emailNotice").value=p.emailNotice||defaultEmailNotice;$("name").value=p.name;$("description").value=p.description;$("skinCount").value=Number.isInteger(p.skinCount)?p.skinCount:"";$("lockerLink").value=p.lockerToken?location.origin+"/l/"+p.lockerToken:"";$("lockerStatus").textContent="";$("lockerPhotoOptions").hidden=true;$("lockerPhotoStatus").textContent="";lockerPhotoItems=[];lockerPhotoSelection.clear();lockerNameSelection.clear();renderLockerNames();$("lockerNameStatus").textContent="";$("price").value=p.price;$("quantity").value=p.quantity;imagesData=[];$("photo").value="";const currentImages=(Array.isArray(p.images)&&p.images.length?p.images:(p.image?[p.image]:[]));$("photoPreviews").innerHTML=currentImages.map(src=>`<img src="${esc(imageUrl(src))}" alt="Текущее фото">`).join("");$("formTitle").textContent="✏️ Изменить товар";$("cancel").hidden=false;refreshStockBox();showAdmin("product")};
 
@@ -1483,7 +1514,7 @@ async function checkoutProduct(p,button,promo){
 window.openProduct=function openProduct(id){const p=products.find(x=>Number(x.id)===Number(id));if(!p)return;
 if (openedId !== p.id) productActivity(p.id, "view");
 openedId=p.id;const imgs=imgsOf(p),link=productLink(p.id),isAuto=!!p.auto, canBuy=p.quantity>0&&!!p.priceKopecks;
-$("mContent").innerHTML=`${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<img class="${i?"":"active"}" src="${esc(imageUrl(im))}" alt="Фото ${i+1}">`).join("")}</div>`:""}</div>`:'<div style="height:140px;display:grid;place-items:center;font-size:56px">🛍️</div>'}<div class="body"><div class="detail-kicker"><span>✦ Товар магазина</span><span class="detail-availability ${p.quantity>0?"available":"unavailable"}">${p.quantity>0?"В наличии":"Нет в наличии"}</span></div><h2>${esc(p.name)}</h2>${p.lockerToken?`<button type="button" class="mgr locker-view" id="lockerOpen">🎒 Посмотреть шкафчик</button>`:""}${p.description?`<p class="desc">${esc(p.description)}</p>`:""}${Number.isInteger(p.skinCount)?`<div class="detail-stat"><span>Скинов</span><strong>${p.skinCount}</strong></div>`:""}<div class="meta"><span class="price">${esc(rubPrice(p)||"Цена уточняется")}${isAuto&&p.priceKopecks?` · ${p.priceStars} ⭐`:""}</span><span class="qty">${p.quantity>0?"📦 В наличии: "+p.quantity:"❌ Нет в наличии"}</span></div><p class="purchase-info">После оплаты вы получите данные для входа в игровой аккаунт Fortnite с условиями из этой карточки.</p>
+$("mContent").innerHTML=`${imgs.length?`<div class="gallery"><img class="gallery-main" src="${esc(imageUrl(imgs[0]))}" alt="${esc(p.name)}">${imgs.length>1?`<div class="gallery-thumbs">${imgs.map((im,i)=>`<button type="button" aria-pressed="${i===0}" aria-label="Фото ${i+1}"><img width="54" height="54" src="${esc(imageUrl(im))}" alt=""></button>`).join("")}</div>`:""}</div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}<div class="body"><div class="detail-kicker"><span class="detail-availability ${p.quantity>0?"available":"unavailable"}">${p.quantity>0?"В наличии":"Нет в наличии"}</span></div><h2 id="shopDialogTitle">${esc(p.name)}</h2><p class="detail-email">${productEmailLabel(p.withEmail)}</p>${p.lockerToken?`<button type="button" class="mgr locker-view" id="lockerOpen">Посмотреть шкафчик</button>`:""}${p.description?`<p class="desc">${esc(p.description)}</p>`:""}${Number.isInteger(p.skinCount)?`<div class="detail-stat"><span>Скинов</span><strong>${p.skinCount}</strong></div>`:""}<div class="meta"><span class="price">${esc(rubPrice(p)||"Цена уточняется")}</span>${isAuto&&p.priceKopecks?`<span class="price-stars">${p.priceStars} Stars</span>`:""}${p.quantity>0?`<span class="qty">В наличии: ${p.quantity}</span>`:""}</div><p class="purchase-info">После оплаты вы получите данные для входа в игровой аккаунт Fortnite с условиями из этой карточки.</p>
 ${canBuy?`<div class="checkout-form">
 <button class="cart-add" type="button" id="cartAdd" data-cart-id="${Number(p.id)}">В корзину</button>
 <button class="autobuy" type="button" id="managerBuyBtn">Купить у менеджера · ${esc(rubPrice(p))}</button>
@@ -1508,17 +1539,48 @@ if(canBuy){
 }
 $("mgrBtn").onclick=()=>openTgLink(MANAGER_LINK);
 $("mgrCopy").onclick=async e=>{const b=e.currentTarget,ok=await copyText(MANAGER_LINK);b.textContent=ok?"✅":"📋";b.classList.toggle("ok",ok);toast(ok?"Ссылка на менеджера скопирована":"Скопируйте вручную: "+MANAGER_LINK);setTimeout(()=>{b.textContent="📋";b.classList.remove("ok")},2200)};
-$("mContent").querySelectorAll(".gallery-thumbs img").forEach(t=>t.onclick=()=>{$("mContent").querySelector(".gallery-main").src=t.src;$("mContent").querySelectorAll(".gallery-thumbs img").forEach(x=>x.classList.toggle("active",x===t))});
-$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");document.body.style.overflow="hidden";
-try{tg?.BackButton?.show();tg?.BackButton?.onClick(closeProduct)}catch{}}
+const thumbnails=$("mContent").querySelectorAll(".gallery-thumbs button");
+thumbnails.forEach(button=>button.onclick=()=>{
+  $("mContent").querySelector(".gallery-main").src=button.querySelector("img").src;
+  thumbnails.forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+});
+openShopDialog();
+}
+let shopDialogOpener;
+function openShopDialog(){
+  const modal=$("modal");
+  if(!modal.classList.contains("open")){
+    shopDialogOpener=document.activeElement;
+    $("mContent").parentElement.scrollTop=0;
+  }
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden","false");
+  document.body.style.overflow="hidden";
+  $("mClose").focus({preventScroll:true});
+  try{tg?.BackButton?.offClick(closeProduct);tg?.BackButton?.show();tg?.BackButton?.onClick(closeProduct)}catch{}
+}
 function closeLocker(){if($("lockerOverlay").hidden)return false;$("lockerOverlay").hidden=true;$("lockerFrame").src="about:blank";$("lockerOpen")?.focus();return true}
 $("lockerClose").onclick=closeLocker;
-function closeProduct(){if(closeLocker())return;openedId=null;$("modal").classList.remove("open");$("modal").setAttribute("aria-hidden","true");document.body.style.overflow="";try{tg?.BackButton?.offClick(closeProduct);tg?.BackButton?.hide()}catch{}}
+function closeProduct(){
+  if(closeLocker())return;
+  openedId=null;
+  $("modal").classList.remove("open");
+  $("modal").setAttribute("aria-hidden","true");
+  document.body.style.overflow="";
+  if(shopDialogOpener?.isConnected)shopDialogOpener.focus({preventScroll:true});
+  shopDialogOpener=null;
+  try{tg?.BackButton?.offClick(closeProduct);tg?.BackButton?.hide()}catch{}
+}
 $("mClose").onclick=closeProduct;
 $("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeProduct()});
 addEventListener("keydown",e=>{if(e.key==="Escape"&&$("modal").classList.contains("open"))closeProduct()});
-$("products").addEventListener("click",e=>{if(e.target.closest("button"))return;const th=e.target.closest(".gallery-thumbs img");if(th)return;const c=e.target.closest(".card.clickable");if(c)openProduct(c.dataset.id)});
-$("products").addEventListener("keydown",e=>{if((e.key==="Enter"||e.key===" ")&&e.target.classList?.contains("card")){e.preventDefault();openProduct(e.target.dataset.id)}});
+$("products").addEventListener("click",event=>{
+  const card=event.target.closest(".card");
+  const button=event.target.closest("button");
+  if(!card||(button&&!button.classList.contains("product-open")))return;
+  card.querySelector(".product-open").focus({preventScroll:true});
+  openProduct(card.dataset.id);
+});
 let linkHandled=false;
 function openFromLink(){if(linkHandled)return;linkHandled=true;let id=null;const sp=tg?.initDataUnsafe?.start_param||"";let m=/^p_(\d+)$/.exec(sp);if(m)id=m[1];
 if(!id){const q=new URLSearchParams(location.search).get("product");if(q&&/^\d+$/.test(q))id=q}
@@ -1535,7 +1597,16 @@ function reviewRow(item, moderate=false) {
   const text=document.createElement("p"); text.textContent=item.text; row.appendChild(text);
   if(moderate){const b=document.createElement("button");b.textContent=item.hidden?"Показать":"Скрыть";b.onclick=async()=>{try{const r=await api("/api/admin/reviews",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:item.id,hidden:!item.hidden})});const d=await r.json();if(!r.ok)throw Error(d.error);await loadReviewModeration();await loadReviews()}catch(e){alert(e.message)}};row.appendChild(b)} return row;
 }
-async function loadReviews(){try{const r=await api("/api/reviews");const d=await r.json();if(!r.ok)throw Error(d.error);$("reviewsSummary").textContent=d.count?`⭐ ${d.average.toFixed(1)} / 5 · Отзывов: ${d.count}`:"Пока нет отзывов"}catch(e){$("reviewsSummary").textContent="Оценки и впечатления о покупках"}}
+async function loadReviews(){
+  try{
+    const r=await api("/api/reviews");
+    const d=await r.json();
+    if(r.ok&&d.count>0){
+      const rating=Number(d.average).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1});
+      $("reviewsSummary").textContent=`${rating} из 5 · Отзывы (${d.count})`;
+    }
+  }catch{}
+}
 async function loadReviewModeration(){const host=$("reviewModeration");if(!window.__reviewOwner)return;try{const r=await api("/api/admin/reviews");const d=await r.json();if(!r.ok)throw Error(d.error);host.replaceChildren();if(!d.items.length)host.textContent="Отзывов пока нет.";else d.items.forEach(item=>host.appendChild(reviewRow(item,true)))}catch(e){host.textContent=e.message}}
 $("reviewAdmin").querySelector("details").addEventListener("toggle",loadReviewModeration);
 $("reviewInvite").onclick=async()=>{const status=$("reviewInviteStatus"),button=$("reviewInvite");button.disabled=true;status.textContent="Создаём ссылку…";$("reviewInviteLink").hidden=true;$("reviewInviteCopy").hidden=true;try{const r=await api("/api/admin/review-invites",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({buyer:$("reviewUser").value,product:$("reviewProduct").value})});const d=await r.json();if(!r.ok)throw Error(d.error||"Не удалось создать ссылку");if(!BOT_USERNAME)throw Error("Не указан username бота в настройках магазина.");$("reviewInviteLink").value=`https://t.me/${BOT_USERNAME}?start=review_${d.token}`;$("reviewInviteLink").hidden=false;$("reviewInviteCopy").hidden=false;status.textContent="Ссылка готова. Отправьте её покупателю."}catch(e){status.textContent=e.message}finally{button.disabled=false}};
@@ -1823,16 +1894,4 @@ load();
   }catch{}
 })();
 </script>
-<script>
-(function(){
- const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
- document.addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b||b.disabled||reduced.matches)return;const r=b.getBoundingClientRect(),wave=document.createElement('span');wave.className='fx-ripple';const size=Math.max(r.width,r.height)*2;wave.style.cssText=`left:${e.clientX}px;top:${e.clientY}px;width:${size}px;height:${size}px`;document.body.appendChild(wave);wave.addEventListener('animationend',()=>wave.remove(),{once:true})});
-})();
-
-(function(){
- const reduced=window.matchMedia('(prefers-reduced-motion: reduce)'),flake=document.querySelector('.hero-snowflake');let timer;
- function wake(){if(reduced.matches)return;flake.classList.add('awake');clearTimeout(timer);timer=setTimeout(()=>flake.classList.remove('awake'),1300);const r=flake.getBoundingClientRect();for(let i=0;i<7;i++){const spark=document.createElement('span');spark.className='snowflake-particle';spark.textContent=i%2?'✦':'❄';spark.style.left=(r.left+r.width/2)+'px';spark.style.top=(r.top+r.height/2)+'px';spark.style.setProperty('--dx',((Math.random()-.5)*140)+'px');spark.style.setProperty('--dy',((Math.random()-.5)*140)+'px');document.body.appendChild(spark);spark.addEventListener('animationend',()=>spark.remove(),{once:true})}}
- flake.addEventListener('click',wake);flake.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();wake()}});
- const host=document.getElementById('products');host.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse'||reduced.matches)return;const card=e.target.closest('.card');if(!card)return;const r=card.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;card.style.setProperty('--rx',`${(0.5-y)*3}deg`);card.style.setProperty('--ry',`${(x-0.5)*3}deg`);card.style.setProperty('--light-x',`${x*100}%`);card.style.setProperty('--light-y',`${y*100}%`)});host.addEventListener('pointerout',e=>{const card=e.target.closest('.card');if(card&&!card.contains(e.relatedTarget)){['--rx','--ry','--light-x','--light-y'].forEach(x=>card.style.removeProperty(x))}});
-})();
-</script><script src="/assets/quiz-shop.js?v=2"></script><script src="/assets/legal-links.js"></script></body></html>
+<script src="/assets/quiz-shop.js?v=2"></script><script src="/assets/legal-links.js"></script></body></html>
