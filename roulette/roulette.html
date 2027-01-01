@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#0a161c">
 <title>Рулетка · HonestiStore</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/assets/store-theme.css">
-<link rel="stylesheet" href="/assets/roulette.css?v=2">
+<link rel="stylesheet" href="/assets/store-theme.css?v=2">
+<link rel="stylesheet" href="/assets/roulette.css?v=3">
 <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
+<script src="/assets/telegram-fullscreen.js?v=3"></script>
 </head>
 <body>
 <canvas id="snow" aria-hidden="true"></canvas>
@@ -67,6 +68,7 @@
         </section>
       </div>
       <p id="bonusWallet" hidden></p>
+      <div id="savedResultSlot"></div>
       <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
         <a id="dailyGamesLink" href="/games.html">Дуэли и охота</a>
         <a id="skinQuizLink" href="/quiz.html">Угадай скин</a>
@@ -153,7 +155,6 @@
 </details>
 <footer data-legal-footer></footer>
 </main>
-<script src="/assets/telegram-fullscreen.js?v=2"></script>
 <script>
 const tg = window.Telegram?.WebApp;
 const $ = id => document.getElementById(id);
@@ -328,8 +329,13 @@ function managerClaim(result) {
   return link;
 }
 
-function showResult(result) {
+function showResult(result, saved = false) {
   const output = $("result");
+  if (saved && inTelegram) {
+    $("savedResultSlot").append(output);
+  } else {
+    reelStage.after(output);
+  }
   output.replaceChildren();
   if (!result) return;
   const title = document.createElement("h2");
@@ -397,7 +403,7 @@ async function load() {
     const result = paidOnly ? state.paidResult : state.paidResult?.t > (state.result?.t || 0) ? state.paidResult : state.result;
     showTiles(result, false, paidOnly || result?.type === "paid" ? paidPrizes : prizes);
     available = state.available;
-    showResult(result);
+    showResult(result, true);
     showWallet(state.wallet);
     nextAt = Date.now() + state.leftMs;
     updateTimer();
