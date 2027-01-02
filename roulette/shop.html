@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Аккаунты Fortnite · HonestiStore</title>
-<meta name="theme-color" content="#0a161c">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<meta name="theme-color" content="#f6f8ff">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Roboto+Condensed:wght@800;900&display=swap" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:dark;--bg:#0a1424;--panel:#11233b;--ink:#eef6ff;--mute:#9bb2c8;--line:rgba(150,200,240,.2);--blue:#398fd0}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px 16px 50px;background:radial-gradient(ellipse at top,#24507f,#0a1424 70%);color:var(--ink);font:15px/1.45 "Bricolage Grotesque",sans-serif}
@@ -331,14 +331,20 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 </style>
 <style>
 :root {
-  color-scheme: dark;
-  --bg: #0a161c;
-  --panel: #12282e;
-  --ink: #f3fbf7;
-  --mute: #afc5c6;
-  --mint: #c5f8dd;
-  --gold: #f8d59b;
-  --line: rgba(210, 243, 232, .17);
+  color-scheme: light;
+  --bg: #f6f8ff;
+  --panel: #fff;
+  --ink: #1d2341;
+  --mute: #515c78;
+  --accent: #4a3b9e;
+  --accent-ink: #fff;
+  --gold: #7d461c;
+  --line: #d7dff0;
+  --tint: #ebefff;
+  --glass-control: linear-gradient(164deg, #fff 8%, #f5faff 40%, #e4edff 72%, #f1eaff 100%);
+  --glass-selected: linear-gradient(164deg, #fbfdff 4%, #dceaff 49%, #ddd2ff 86%);
+  --round-button: 999px;
+  --display-font: "Roboto Condensed", Onest, system-ui, sans-serif;
 }
 
 .in-telegram {
@@ -349,7 +355,7 @@ html.catalog-product-open,#catalogPreview.product-open{overflow:hidden}
 body.store-page {
   padding-block: calc(12px + max(env(safe-area-inset-top, 0px), var(--telegram-inset-top, 0px)))
     calc(28px + max(env(safe-area-inset-bottom, 0px), var(--telegram-inset-bottom, 0px)));
-  background: radial-gradient(ellipse at 38% 0%, #163333 0%, transparent 58%), var(--bg);
+  background: radial-gradient(ellipse at 86% 0, #e5eeff 0%, transparent 51%), var(--bg);
 }
 .store-page #snow {
   position: fixed;
@@ -357,7 +363,7 @@ body.store-page {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: .18;
+  opacity: .1;
 }
 .store-main {
   position: relative;
@@ -365,9 +371,10 @@ body.store-page {
   max-width: 1080px;
 }
 .store-page :is(a, button, summary, select, input):focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.store-page button:not(.product-open) { border-radius: var(--round-button) !important }
 
 .store-header {
   display: flex;
@@ -388,8 +395,21 @@ body.store-page {
   text-decoration: none;
 }
 .store-brand img { object-fit: contain }
-.store-games { color: var(--mute); font-size: 13px; font-weight: 700; text-underline-offset: .25em }
-.store-games:hover, .store-reviews:hover { color: var(--mint) }
+.store-games {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--round-button);
+  background: var(--glass-control);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.store-games:hover, .store-reviews:hover { color: var(--accent) }
 .store-header #cartOpen {
   display: inline-flex;
   align-items: center;
@@ -399,7 +419,7 @@ body.store-page {
   margin: 0;
   padding: 6px 9px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--round-button);
   background: var(--panel);
   color: var(--ink);
   font-size: 13px;
@@ -409,34 +429,58 @@ body.store-page {
   min-width: 1.65em;
   padding: 1px 5px;
   border-radius: 20px;
-  background: var(--mint);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
 .catalog-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin: clamp(12px, 3vw, 26px) 0 12px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 5px;
+  min-height: clamp(110px, 21vw, 224px);
+  margin: 12px 0;
+  padding: clamp(13px, 3vw, 34px);
+  overflow: hidden;
+  border: 1px solid #c5d2ec;
+  border-radius: 17px;
+  background: #eff2fe;
+}
+.catalog-heading::before, .catalog-heading::after {
+  position: absolute;
+  content: "";
+  pointer-events: none;
+}
+.catalog-heading::before {
+  z-index: -2;
+  inset: 0 0 0 30%;
+  background: url("/assets/fortnite-collection.webp") 64% center / cover no-repeat;
+}
+.catalog-heading::after {
+  z-index: -1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #fbfcff 5%, #f2f5ff 33%, #e8effdc9 50%, transparent 84%),
+    linear-gradient(0deg, #dacff55e, transparent 73%);
 }
 .catalog-heading h1 {
   margin: 0;
-  font-size: clamp(28px, 5vw, 47px);
-  line-height: 1.1;
-  letter-spacing: -.05em;
-  text-wrap: balance;
+  max-width: 10ch;
+  color: var(--ink);
+  font: 900 clamp(32px, 7.1vw, 79px)/.93 var(--display-font);
+  letter-spacing: -.035em;
 }
 .store-reviews {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 27px;
-  color: var(--mute);
+  min-height: 28px;
+  color: var(--ink);
   font-size: 13px;
   text-underline-offset: .22em;
 }
@@ -455,7 +499,7 @@ body.store-page {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: 0 10px 24px #0006;
+  box-shadow: 0 10px 24px #313c6626;
 }
 .store-admin-menu .admin-launch { margin: 0; min-height: 44px }
 
@@ -479,13 +523,13 @@ body.store-page {
   padding: 7px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--panel);
+  background: var(--glass-control);
   color: var(--ink);
   box-shadow: none;
 }
-.category-bar .shop-tab.active { border-color: var(--mint); background: var(--mint); color: var(--bg) }
-.category-bar .shop-tab.active small { color: #234a3c }
-.category-bar #copyCategoryLink { min-height: 44px; margin-bottom: 4px; white-space: nowrap }
+.category-bar .shop-tab.active { border-color: #9aa8df; background: var(--glass-selected); color: #312677 }
+.category-bar .shop-tab.active small { color: #4b427c }
+.category-bar #copyCategoryLink { min-height: 44px; margin-bottom: 4px; background: var(--panel); color: var(--accent); white-space: nowrap }
 .store-main #categoryLinkValue { margin-bottom: 10px }
 .store-main .category-help { margin: 0 0 8px; padding: 0; color: var(--mute) }
 .store-main .category-help:empty { display: none }
@@ -508,17 +552,23 @@ body.store-page {
   font-size: 14px;
   box-shadow: none;
 }
+#filterSearch { padding-inline: 13px; border-color: var(--line); border-radius: var(--round-button); background: var(--panel); color: var(--ink); box-shadow: none }
 .catalog-toolbar input::placeholder { color: var(--mute); opacity: 1 }
-#filterToggle { min-width: 105px; white-space: nowrap }
-#filterToggle[aria-expanded="true"] { border-color: var(--mint) }
+#filterToggle { min-width: 105px; background: var(--glass-control); color: var(--accent); white-space: nowrap }
+#filterToggle[aria-expanded="true"] { border-color: #9aa8df; background: var(--glass-selected) }
+#activeFilters .active-filter {
+  border: 1px solid #b7c5e8;
+  background: var(--glass-selected);
+  color: #312677;
+}
 #filterBadge:not(:empty) {
   display: inline-grid;
   place-items: center;
   min-width: 1.6em;
   padding-inline: 3px;
   border-radius: 20px;
-  background: var(--mint);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   font-size: 12px;
 }
 .store-main .shop-filters {
@@ -532,20 +582,27 @@ body.store-page {
 }
 .store-main .shop-filters .filter-section:first-of-type { margin: 0; padding-top: 0; border-top: 0 }
 .store-main .shop-filters #compactSort[hidden] + .filter-section { margin: 0; padding-top: 0; border-top: 0 }
+.store-main .shop-filters .filter-title { color: var(--ink) }
+.store-main .shop-filters .filter-section { border-color: var(--line) }
+.store-main .shop-filters .filter-error { color: #9f2943 }
+.store-main .shop-filters :is(.filter-note, label) { color: var(--mute) }
+.store-main .shop-filters :is(button, input, select) { color: var(--ink); background: #f0f4ff; border-color: var(--line) }
 .store-main .filter-results { margin: 9px 0; font-size: 13px; color: var(--mute) }
 
 .store-main .products { gap: clamp(8px, 1.5vw, 16px) }
 .store-main .products .card {
   min-width: 0;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 15px;
   background: var(--panel);
-  box-shadow: none;
+  box-shadow: 0 9px 23px #556aa313;
   cursor: pointer;
+  transition: border-color .2s ease;
 }
 .store-main .products .card::after { display: none }
+.store-main .products .card:hover { border-color: #9e9bd7 }
 .store-main .products :is(.gallery, .card-placeholder) {
-  background: #19333a;
+  background: #e7edff;
 }
 .store-main .card .gallery-main {
   width: 100%;
@@ -555,6 +612,29 @@ body.store-page {
   padding: 0;
   transform: none;
   transition: none;
+}
+.store-main .card .gallery-cover {
+  --cover-zoom: 190%;
+  aspect-ratio: 1.45;
+  overflow: hidden;
+  background: linear-gradient(140deg, #dce9ff, #ece7fc);
+}
+.store-main .card :is(.gallery-cover-4, .gallery-cover-5) { --cover-zoom: 245% }
+.store-main .card :is(.gallery-cover-6, .gallery-cover-7) { --cover-zoom: 275% }
+.store-main .card .gallery-cover .gallery-main {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: var(--cover-zoom);
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: center top;
+}
+.store-main .card .gallery-cover::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(0deg, #171728bb, transparent 42%);
 }
 .store-main .card .body { padding: clamp(9px, 1.7vw, 16px) }
 .store-main .card .body h2 {
@@ -582,7 +662,7 @@ body.store-page {
   transform: none;
 }
 .card .product-open:is(:hover, :active) { filter: none; transform: none }
-.store-main .card:has(.product-open:focus-visible) { outline: 2px solid var(--mint); outline-offset: 2px }
+.store-main .card:has(.product-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
 .store-main .product-facts {
   display: grid;
   gap: 2px;
@@ -592,7 +672,7 @@ body.store-page {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.store-main .card .meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: auto; padding-top: 7px }
+.store-main .card .meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: auto; padding-top: 7px; border-color: var(--line) }
 .store-main .products .card .price { color: var(--ink); font-size: clamp(16px, 2vw, 21px); font-variant-numeric: tabular-nums }
 .price-stars { color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap }
 .card .product-stock { color: var(--mute); font-size: 12px }
@@ -600,35 +680,68 @@ body.store-page {
   min-height: 44px;
   margin-top: 8px;
   padding: 6px 4px;
-  border: 1px solid var(--mint);
+  border: 1px solid var(--accent);
   border-radius: 9px;
-  background: var(--mint);
-  color: var(--bg);
+  background: var(--accent);
+  color: var(--accent-ink);
   font-size: 13px;
   box-shadow: none;
 }
 .store-page .sheet { background: var(--panel); overscroll-behavior: contain }
-.store-page .sheet .gallery { background: #19333a }
+.store-page .sheet h2 { font-family: var(--display-font); font-weight: 900; letter-spacing: -.02em }
+.store-page .sheet .gallery { background: var(--tint) }
 .store-page .sheet .gallery-thumbs button { flex: 0 0 auto; padding: 1px; border-radius: 11px; background: transparent; box-shadow: none }
-.store-page .sheet .gallery-thumbs button[aria-pressed="true"] { border-color: var(--mint) }
+.store-page .sheet .gallery-thumbs button[aria-pressed="true"] { border-color: var(--accent) }
 .store-page .sheet .gallery-thumbs img { display: block }
 .store-page .sheet .detail-email { margin: 7px 0 12px; color: var(--mute) }
 .store-page .sheet .meta { background: transparent; border-color: var(--line) }
 .store-page .sheet .price { color: var(--ink) }
 .store-page .sheet .close { width: 44px; height: 44px }
-.store-page .sheet #cartAdd, .store-page .sheet #cartOrder { background: var(--mint); color: var(--bg); box-shadow: none }
+.store-page .sheet #cartAdd, .store-page .sheet #cartOrder { background: var(--accent); color: var(--accent-ink); box-shadow: none }
 .store-page .sheet #managerBuyBtn, .store-page .sheet .locker-view {
   border: 1px solid var(--line);
-  background: #1d383d;
+  background: var(--tint);
   color: var(--ink);
   box-shadow: none;
 }
 .store-page .sheet #autoBuyBtn {
-  border: 1px solid #f8d59b66;
-  background: #322e29;
+  border: 1px solid #e8cbb1;
+  background: #fff2df;
   color: var(--gold);
   box-shadow: none;
 }
+.store-page .sheet :is(.desc, .purchase-info, .qty, .detail-kicker, .linkbox, .copy, .mgr-copy) { color: var(--mute) }
+.store-page .sheet .detail-availability { background: #e4f6ed; color: #1b684e; border-color: #b8dfd0 }
+.store-page .sheet .detail-availability.unavailable { background: #f2edf1; color: #76546b; border-color: #e0d2df }
+.store-page .sheet .detail-stat { background: var(--tint); color: var(--mute); border-color: var(--line) }
+.store-page .sheet .detail-stat strong { color: var(--ink) }
+.store-page :is(.admin, .admin-overlay, .stockbox, .locker-overlay header) { background: var(--panel); color: var(--ink) }
+.store-page :is(.admin, .admin-overlay, .shop-filters, .sheet) :is(input, select, textarea) {
+  color: var(--ink);
+  background: #f6f8ff;
+  border-color: var(--line);
+}
+.store-page :is(.admin, .admin-overlay, .store-admin-menu, .sheet) button:not(.autobuy, #cartAdd, #mClose) {
+  color: var(--ink);
+  background: var(--tint);
+  border-color: var(--line);
+}
+.store-page .sheet #mClose { background: #fff; color: var(--ink); border-color: var(--line) }
+.store-page :is(.review-item, .toast) { color: var(--ink); background: var(--panel); border-color: var(--line) }
+.store-page .shop-footer { color: var(--mute) }
+.store-page .shop-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--round-button);
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+.store-page .shop-footer a:hover { text-decoration: underline }
 
 @media (min-width: 830px) {
   .store-main .products { grid-template-columns: repeat(3, minmax(0, 1fr)) }
@@ -643,8 +756,8 @@ body.store-page {
       calc(12px + max(env(safe-area-inset-right, 0px), var(--telegram-inset-right, 0px)));
   }
   .in-telegram .store-header { gap: 8px; padding-bottom: 5px }
-  .in-telegram .catalog-heading { margin: 8px 0 }
-  .in-telegram .catalog-heading h1 { font-size: clamp(24px, 7vw, 32px) }
+  .in-telegram .catalog-heading { min-height: 98px; margin: 8px 0; padding-block: 9px }
+  .in-telegram .catalog-heading h1 { font-size: clamp(31px, 8.5vw, 42px) }
   .in-telegram .category-bar { margin-bottom: 6px }
   .in-telegram .catalog-toolbar #filterSearch { grid-column: auto }
   .in-telegram .store-page :is(input, select, textarea) { font-size: 16px }
@@ -655,10 +768,11 @@ body.store-page {
   .store-brand img { width: 24px; height: 24px }
 }
 </style>
+<link rel="stylesheet" href="/assets/water-controls.css">
 </head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
-  <a class="store-games" href="/roulette.html">Игры</a>
+  <a class="store-games water-control" href="/roulette.html">Игры</a>
   <button type="button" id="cartOpen">Корзина <span id="cartCount">0</span></button>
 </header>
 <div class="catalog-heading">
@@ -690,7 +804,7 @@ body.store-page {
     <option value="skinsDesc">Больше скинов</option>
     <option value="skinsAsc">Меньше скинов</option>
   </select>
-  <button id="filterToggle" type="button" aria-expanded="false" aria-controls="shopFilters">Фильтры <span id="filterBadge"></span></button>
+  <button class="water-control" id="filterToggle" type="button" aria-expanded="false" aria-controls="shopFilters">Фильтры <span id="filterBadge"></span></button>
 </div>
 <section class="shop-filters" id="shopFilters" aria-labelledby="filterToggle" hidden>
 <div class="filter-section" id="compactSort" hidden><label for="filterSort">Сортировка</label></div>
@@ -1569,7 +1683,7 @@ const visible=()=>{
   const sort=$('filterSort').value;if(sort!=='new'){const price=sort.startsWith('price'),desc=sort.endsWith('Desc');list.sort((a,b)=>{const x=price?filterPrice(a):(Number.isInteger(a.skinCount)?a.skinCount:null),y=price?filterPrice(b):(Number.isInteger(b.skinCount)?b.skinCount:null);if(x===null||y===null)return x===null?(y===null?0:1):-1;return (desc?y-x:x-y)||Number(b.id)-Number(a.id)})}return list
 };
 const filterDefaults={filterSearch:'',filterSort:'new',filterCurrency:'rub',filterPriceMin:'',filterPriceMax:'',filterSkinsMin:'',filterSkinsMax:'',filterAvailability:'all',filterEmail:'all',filterPurchase:'all'};
-function updateFilterUI(){const chipHost=$('activeFilters');chipHost.replaceChildren();let count=0;const add=(label,clear)=>{count++;const button=document.createElement('button');button.type='button';button.className='active-filter';button.textContent=label+' ×';button.setAttribute('aria-label','Убрать фильтр: '+label);button.onclick=()=>{clear();renderCatalog()};chipHost.appendChild(button)};
+function updateFilterUI(){const chipHost=$('activeFilters');chipHost.replaceChildren();let count=0;const add=(label,clear)=>{count++;const button=document.createElement('button');button.type='button';button.className='active-filter water-control';button.textContent=label+' ×';button.setAttribute('aria-label','Убрать фильтр: '+label);button.onclick=()=>{clear();renderCatalog()};chipHost.appendChild(button)};
  const values=[['filterSearch','Поиск: '],['filterPriceMin','Цена от '],['filterPriceMax','Цена до '],['filterSkinsMin','Скинов от '],['filterSkinsMax','Скинов до ']];for(const [id,label] of values)if($(id).value!=='')add(label+$(id).value,()=>$(id).value='');for(const id of ['filterAvailability','filterEmail','filterPurchase'])if($(id).value!=='all')add($(id).selectedOptions[0].textContent,()=>$(id).value='all');if($('filterCurrency').value!=='rub')add('Цена в Stars',()=>{$('filterCurrency').value='rub'});for(const id of selectedEmotes){const item=emoteCatalog?.find(x=>x.id===id);add('Эмоция: '+(item?.name||id),()=>{selectedEmotes.delete(id);renderEmoteChoices()})} $('filterBadge').textContent=count?String(count):'';
  const errors=[];for(const [min,max,label] of [['filterPriceMin','filterPriceMax','Цены'],['filterSkinsMin','filterSkinsMax','Количество скинов']]){const a=$(min),b=$(max);if((a.value!==''&&(!a.validity.valid||Number(a.value)<0))||(b.value!==''&&(!b.validity.valid||Number(b.value)<0)))errors.push(label+': проверьте значения');else if(a.value!==''&&b.value!==''&&Number(a.value)>Number(b.value))errors.push(label+': значение «от» больше значения «до»')} $('filterError').textContent=errors.join('. ');return !errors.length}
 let filterTimer;Object.keys(filterDefaults).forEach(id=>$(id).addEventListener('input',()=>{clearTimeout(filterTimer);filterTimer=setTimeout(renderCatalog,150)}));
@@ -1634,7 +1748,7 @@ function renderCategories(){
   for(const c of [{id:'all_accounts',icon:'👥',name:'Все аккаунты'}, ...tabs]){
     const button=document.createElement('button');
     button.type='button';
-    button.className='shop-tab'+(c.id===tab?' active':'');
+    button.className='shop-tab water-control'+(c.id===tab?' active':'');
     button.setAttribute('aria-pressed',String(c.id===tab));
     button.textContent=c.name;
     if(c.subtitle){
@@ -1716,9 +1830,10 @@ function renderCatalog() {
   }
   host.innerHTML=list.map((p,index)=>{
     const id=Number(p.id), [cover]=imgsOf(p);
+    const stockArtwork=cover?.match(/\/assets\/fortnite-([1-7])\.jpg(?:[?#]|$)/i)?.[1];
     const inStock=p.quantity>0, price=rubPrice(p);
     return `<article class="card" data-id="${id}">
-      ${cover?`<div class="gallery"><img class="gallery-main" width="400" height="320" ${index===0?'fetchpriority="high"':index<3?'':'loading="lazy" decoding="async"'} src="${esc(imageUrl(cover))}" alt=""></div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}
+      ${cover?`<div class="gallery${stockArtwork?' gallery-cover gallery-cover-'+stockArtwork:''}"><img class="gallery-main" width="400" height="320" ${index===0?'fetchpriority="high"':index<3?'':'loading="lazy" decoding="async"'} src="${esc(imageUrl(cover))}" alt=""></div>`:'<div class="card-placeholder" aria-hidden="true">🛍️</div>'}
       <div class="body">
         <h2><button class="product-open" type="button" aria-haspopup="dialog">${esc(p.name)}</button></h2>
         <div class="product-facts">
