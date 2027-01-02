@@ -69,7 +69,6 @@ p { margin: 8px 0 }
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-size: 15px; font-weight: 800; text-decoration: none }
 .brand img { width: 32px; height: 32px; object-fit: contain }
-.review-link { color: var(--mute); font-size: 13px }
 
 .roulette-layout {
   display: grid;
@@ -282,19 +281,36 @@ p { margin: 8px 0 }
   38% { filter: drop-shadow(0 0 10px var(--gold)) }
 }
 
-.spin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; align-items: stretch }
-.spin-grid.paid-only { grid-template-columns: 1fr }
-.spin-actions, #result, details, .how-it-works, #history {
+.spin-grid { display: grid; gap: 10px }
+.spin-mode {
+  display: flex;
+  padding: 4px;
+  border-radius: 24px;
+  background: var(--tint);
+  box-shadow: inset 0 1px 3px #162c211c;
+}
+.spin-mode label { flex: 1; position: relative; margin: 0; cursor: pointer }
+.spin-mode input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.spin-mode span {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  border-radius: 22px;
+  color: var(--mute);
+  font-size: 14px;
+  font-weight: 700;
+}
+.spin-mode input:checked + span { background: var(--panel); color: var(--ink); box-shadow: 0 2px 6px #1935281a }
+.spin-mode input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px }
+#result, details, #history {
   min-width: 0;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--panel);
 }
-.spin-actions { padding: clamp(10px, 2vw, 16px); overflow-wrap: anywhere }
-.spin-actions h2 { margin: 0; font-size: clamp(15px, 4vw, 18px); line-height: 1.25 }
+.spin-actions { min-width: 0; text-align: center; overflow-wrap: anywhere }
 .spin-actions p { margin: 0; font-size: 12px; line-height: 1.4 }
-.spin-actions .spin-kicker { margin: 4px 0 10px; color: var(--mute); font-weight: 600 }
-.spin-actions.paid { border-color: #e8d8c8 }
+.spin-actions .spin-kicker { margin-top: 8px; color: var(--mute); font-weight: 600 }
 .spin-actions.paid .spin-kicker { color: var(--gold) }
 button, input, select, textarea { font: inherit }
 button, .navigation a, .game-links a {
@@ -310,7 +326,7 @@ button:not(:disabled):hover { filter: brightness(1.09) }
 button:not(:disabled):active { transform: translateY(2px) }
 button:disabled { opacity: .6; cursor: default }
 :is(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
-#spin, #paidSpin { width: 100%; min-height: 47px; padding: 6px 4px; font-size: clamp(12px, 3.6vw, 14px); line-height: 1.25 }
+#spin, #paidSpin { width: 100%; min-height: 54px; padding: 10px; font-size: 17px; line-height: 1.25 }
 #spin { background: linear-gradient(168deg, #fff3, transparent 60%), var(--accent); color: var(--accent-ink); border-color: var(--accent) }
 #paidSpin { background: linear-gradient(165deg, #fff8, transparent 58%), #ffedd4; color: var(--gold); border-color: #d5b894 }
 #spin, #paidSpin { box-shadow: inset 0 1px 1px #fff7, inset 0 -1px 2px #1f342c36 }
@@ -335,17 +351,20 @@ button:disabled { opacity: .6; cursor: default }
 #result pre, #stockList pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
 .prize-action { display: inline-flex; align-items: center; min-height: 44px; margin-top: 5px; padding: 8px 14px; border-radius: var(--round-button); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none }
 
-.page-details { display: grid; gap: 10px; margin-top: clamp(18px, 4vw, 32px) }
-.roulette-links { display: grid; gap: 8px; min-width: 0 }
+.page-details { max-width: 680px; margin: clamp(16px, 3vw, 28px) auto 0 }
+.roulette-links { display: grid; min-width: 0 }
 .how-it-works, #history, details { padding: 13px 15px }
-.how-it-works h2, #history h2 { margin: 0 0 6px; font-size: 16px }
-.how-it-works ol { margin: 0; padding-left: 20px; color: var(--mute); font-size: 13px }
+#history h2 { margin: 0 0 6px; font-size: 16px }
+.how-it-works ol { margin: 8px 0 0; padding-left: 20px; color: var(--mute); font-size: 13px }
 .how-it-works li + li { margin-top: 4px }
-.game-links, .navigation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
-.game-links { margin-top: 10px }
-.navigation a, .navigation button, .game-links a { display: grid; place-items: center; padding: 8px; font-size: 13px; font-weight: 700; text-align: center }
-.game-links a { background: var(--glass-control); color: var(--accent) }
-.navigation #adminButton { grid-column: 1 / -1 }
+.game-links, .navigation { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px }
+.navigation a, .navigation button, .game-links a {
+  display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent;
+  font-size: 14px; font-weight: 600; color: var(--accent); text-underline-offset: 4px;
+}
+.navigation :is(a, button):hover, .game-links a:hover { text-decoration: underline }
+.page-details details { padding: 0; background: transparent; border: 0; border-radius: 0; border-top: 1px solid var(--line) }
+.page-details summary { padding: 13px 0; font-size: 14px }
 summary { cursor: pointer; font-weight: 700 }
 .prizes { margin: 9px 0 0; padding: 0; list-style: none }
 .prizes li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px }
@@ -370,7 +389,6 @@ footer { margin-top: 18px }
   }
   .intro { padding-top: clamp(22px, 4vw, 54px) }
   .reel-stage { border-radius: 22px }
-  .page-details { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start }
 }
 
 @media (max-width: 380px) {
@@ -395,7 +413,6 @@ footer { margin-top: 18px }
   .in-telegram .cabinet {
     width: min(100%, calc((var(--reel-height) - 69px) * 1.38));
   }
-  .in-telegram .spin-actions { padding: 9px }
   .in-telegram #loginForm input { font-size: 16px }
 }
 
@@ -417,13 +434,12 @@ footer { margin-top: 18px }
 <main>
   <header class="page-header">
     <a class="brand" href="/shop.html"><span class="metal-crown"><img src="/assets/honesti-crown.webp" alt="" width="32" height="32"></span>HonestiStore</a>
-    <a class="review-link" href="/reviews?from=roulette">Отзывы покупателей</a>
     <div class="miniapp-preferences" data-miniapp-preferences data-sound-controls role="group" aria-label="Тема и звук" hidden></div>
   </header>
   <div class="roulette-layout">
     <div class="intro">
       <h1 id="pageTitle">Рулетка</h1>
-      <p id="pageDescription">Выигрывайте аккаунты Fortnite и монеты для магазина.</p>
+      <p id="pageDescription">В ленте — аккаунты Fortnite и монеты магазина.</p>
       <div id="login" hidden>
         <button id="loginStart" type="button">Войти через Telegram</button>
         <p id="loginStatus" class="muted" role="status"></p>
@@ -454,42 +470,32 @@ footer { margin-top: 18px }
     </div>
     <div class="controls">
       <div class="spin-grid" id="spinGrid">
-        <section class="spin-actions" id="freeActions">
-          <h2>Бесплатная</h2>
-          <p class="spin-kicker">1 раз в сутки</p>
+        <div class="spin-mode" id="spinMode" role="radiogroup" aria-label="Режим прокрутки">
+          <label><input type="radio" name="spinMode" value="free" checked><span>Бесплатно</span></label>
+          <label><input type="radio" name="spinMode" value="paid" id="paidMode"><span>За Stars</span></label>
+        </div>
+        <section class="spin-actions" id="freeActions" aria-label="Бесплатная прокрутка">
           <button id="spin" type="button" disabled>Крутить бесплатно</button>
           <p id="status" class="muted" role="status"></p>
           <button id="refreshStock" type="button" hidden>Обновить</button>
         </section>
-        <section class="spin-actions paid" id="paidActions">
-          <h2>Платная</h2>
-          <p class="spin-kicker" id="paidKicker">Telegram Stars</p>
+        <section class="spin-actions paid" id="paidActions" aria-label="Прокрутка за Stars" hidden>
           <button id="paidSpin" type="button" disabled>Загружаем цену…</button>
+          <p class="spin-kicker" id="paidKicker"></p>
           <a id="paidInvoice" target="_blank" rel="noopener noreferrer" hidden>Оплатить в Telegram</a>
           <p id="paidStatus" class="muted" role="status"></p>
         </section>
       </div>
       <p id="bonusWallet" hidden></p>
       <div id="savedResultSlot"></div>
-      <nav class="game-links" id="gameLinks" aria-label="Режимы игр" hidden>
-        <a class="water-control" id="dailyGamesLink" href="/games.html">Дуэли и охота</a>
-        <a class="water-control" id="skinQuizLink" href="/quiz.html">Угадай скин</a>
-      </nav>
     </div>
   </div>
   <div class="page-details">
-    <section class="how-it-works" id="howItWorks" aria-label="Как работает рулетка">
-      <h2 id="howTitle">Как это работает</h2>
-      <ol id="howSteps">
-        <li>В бесплатной рулетке можно выиграть монеты или аккаунт Fortnite. Платная прокрутка оплачивается в Stars.</li>
-        <li>Дождитесь остановки ленты и откройте результат ниже.</li>
-        <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
-      </ol>
-    </section>
     <div class="roulette-links">
       <nav class="navigation" aria-label="Разделы рулетки">
         <a href="/shop.html#purchaseArchive">Инвентарь</a>
-        <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">История прокруток</button>
+        <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">История</button>
+        <a href="/reviews?from=roulette">Отзывы</a>
         <button id="adminButton" type="button" aria-controls="admin" aria-expanded="false" hidden>Управление игрой и рулеткой</button>
       </nav>
       <section id="history" hidden aria-labelledby="historyHeading">
@@ -497,8 +503,23 @@ footer { margin-top: 18px }
         <p id="historyStatus" class="muted" role="status"></p>
         <ul class="prizes" id="historyItems"></ul>
       </section>
+      <details class="how-it-works" id="howItWorks">
+        <summary id="howTitle">Как работает рулетка</summary>
+        <ol id="howSteps">
+          <li>Бесплатная прокрутка доступна раз в сутки. Дополнительную можно купить за Telegram Stars.</li>
+          <li>Дождитесь остановки ленты. Результат появится под ней.</li>
+          <li>Аккаунт со склада выдаётся сразу. Для остальных призов используйте кнопку «Написать менеджеру».</li>
+        </ol>
+      </details>
       <details id="odds" hidden><summary>Призы бесплатной рулетки</summary><ul class="prizes" id="prizes"></ul></details>
       <details id="paidOdds" hidden><summary>Призы платной рулетки</summary><ul class="prizes" id="paidPrizes"></ul></details>
+      <details id="gameLinks" hidden>
+        <summary>Другие игры</summary>
+        <nav class="game-links" aria-label="Другие игры">
+          <a id="dailyGamesLink" href="/games.html">Дуэли и охота</a>
+          <a id="skinQuizLink" href="/quiz.html">Угадай скин</a>
+        </nav>
+      </details>
     </div>
   </div>
 <details id="admin" hidden>
@@ -570,9 +591,19 @@ const inTelegram = Boolean(tg?.initData);
 $("loginStart").hidden = inTelegram;
 $("login").hidden = inTelegram;
 const paidOnly = location.pathname.endsWith("/paid-roulette.html");
+const modeInputs = $("spinMode").querySelectorAll("input");
+function selectMode() {
+  const paid = paidOnly || $("paidMode").checked;
+  $("freeActions").hidden = paid;
+  $("paidActions").hidden = !paid;
+}
+$("spinMode").addEventListener("change", () => {
+  selectMode();
+  showTiles(null, false, $("paidMode").checked ? paidPrizes : prizes);
+});
+selectMode();
 if (paidOnly) {
-  $("freeActions").hidden = true;
-  $("spinGrid").classList.add("paid-only");
+  $("spinMode").hidden = true;
   $("pageTitle").textContent = "Платная рулетка";
   $("pageDescription").textContent = "Крутите ленту за Telegram Stars, чтобы выиграть аккаунт Fortnite.";
   $("howTitle").textContent = "Как работает платная рулетка";
@@ -773,17 +804,18 @@ function showWallet(wallet) {
 }
 
 function updateTimer() {
+  for (const input of modeInputs) input.disabled = spinning;
   $("spin").disabled = spinning || !available || nextAt === null || Date.now() < nextAt;
   $("spin").textContent = bonusFreeSpins ? "Бонусная (" + bonusFreeSpins + ")" : "Крутить бесплатно";
   $("paidSpin").disabled = spinning || !paidPrice;
-  $("paidKicker").textContent = paidCredits > 0 ? "Попыток: " + paidCredits : "Telegram Stars";
+  $("paidKicker").textContent = paidCredits > 0 ? "Попыток: " + paidCredits : "";
   $("paidSpin").textContent = paidCredits > 0 ? "Крутить" :
     awaitingPayment ? "Проверить оплату" : paidPrice ? "Крутить за " + paidPrice + " Stars" : "Загружаем цену…";
   if (nextAt === null || spinning) return;
   const left = Math.ceil((nextAt - Date.now()) / 1000);
   $("refreshStock").hidden = available || left > 0;
   if (left <= 0) $("status").textContent = bonusFreeSpins ? "Бонус за игру" : available
-    ? "Доступна сейчас"
+    ? "Одна бесплатная прокрутка в сутки"
     : "Временно недоступна";
   else {
     const parts = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60];
@@ -795,6 +827,7 @@ async function load() {
   try {
     const state = await api("/api/free-status");
     $("login").hidden = true;
+    $("spinGrid").hidden = false;
     $("loginForm").hidden = true;
     $("loginStart").textContent = "Войти через Telegram";
     $("loginStatus").textContent = "";
@@ -809,7 +842,7 @@ async function load() {
     if (!paidOnly) showPrizeList(prizes, "odds", "prizes");
     refreshPaidState(state);
     const result = paidOnly ? state.paidResult : state.paidResult?.t > (state.result?.t || 0) ? state.paidResult : state.result;
-    showTiles(result, false, paidOnly || result?.type === "paid" ? paidPrizes : prizes);
+    showTiles(result, false, paidOnly || $("paidMode").checked || result?.type === "paid" ? paidPrizes : prizes);
     available = state.available;
     showResult(result, true);
     showWallet(state.wallet);
@@ -818,11 +851,12 @@ async function load() {
   } catch (error) {
     if (error.status === 401) {
       $("login").hidden = false;
+      $("spinGrid").hidden = true;
       $("loginStatus").textContent = inTelegram ? "Откройте рулетку заново через бота." : "";
       const preview = paidOnly ? error.data.paidPreview : error.data.freePreview;
       if (preview) showTiles(null, false, [preview]);
     } else {
-      $(paidOnly ? "paidStatus" : "status").textContent = error.message;
+      $($("paidActions").hidden ? "status" : "paidStatus").textContent = error.message;
     }
   }
 }
