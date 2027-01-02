@@ -16,7 +16,7 @@
 
   function apply() {
     root.dataset.honestiTheme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111627' : '#f6f8ff');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0d1a15' : '#f7f6f1');
     for (const button of document.querySelectorAll('[data-theme-toggle]')) {
       button.textContent = dark ? 'Тема: тёмная' : 'Тема: светлая';
       button.setAttribute('aria-pressed', String(dark));
