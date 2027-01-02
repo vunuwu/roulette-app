@@ -1781,7 +1781,7 @@ function renderCategories(){
   const tabs=categories.filter(c=>!categoriesWithoutTabs.has(c.id)&&!c.hidden);
   if(tab!=='all_accounts'&&!tabs.some(c=>c.id===tab))tab='all_accounts';
   const select=$('category'), current=select.value, tabHost=$('shopTabs'), managed=$('managedCategories');
-  const focusedCategory = document.activeElement?.dataset.categoryId;
+  const focusedCategory = document.activeElement?.dataset?.categoryId;
   const tabButtons = document.createDocumentFragment();
   let nextFocus;
   tabHost.querySelectorAll('.shop-tab').forEach(button=>button.remove());
