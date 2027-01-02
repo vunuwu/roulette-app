@@ -16,17 +16,17 @@
 
     vec3 surface(vec2 pixel) {
       vec2 p = pixel / size;
-      vec2 blueOffset = (p - vec2(.20, .04)) * vec2(1.7, 1.0);
-      float blue = exp(-dot(blueOffset, blueOffset) * 2.8);
-      vec2 violetOffset = (p - vec2(.82, .96)) * vec2(1.8, 1.1);
-      float violet = exp(-dot(violetOffset, violetOffset) * 2.4);
+      vec2 sageOffset = (p - vec2(.20, .04)) * vec2(1.7, 1.0);
+      float sageWeight = exp(-dot(sageOffset, sageOffset) * 2.8);
+      vec2 sandOffset = (p - vec2(.82, .96)) * vec2(1.8, 1.1);
+      float sandWeight = exp(-dot(sandOffset, sandOffset) * 2.4);
       float center = (lens.x + lens.z * .5) / size.x;
       float wave = .5 + .5 * sin(p.x * 17.0 - p.y * 5.0 + .6 * sin(p.x * 11.0) - center * 3.0);
       float ripple = wave * wave * wave * wave;
-      vec3 base = mix(vec3(.91, .94, .985), vec3(.075, .105, .177), dark);
-      vec3 cyan = mix(vec3(.63, .85, .985), vec3(.17, .31, .49), dark);
-      vec3 lilac = mix(vec3(.79, .76, .965), vec3(.31, .23, .46), dark);
-      return mix(mix(base, cyan, blue * .49), lilac, violet * .47) + ripple * mix(.021, .034, dark);
+      vec3 base = mix(vec3(.91, .93, .895), vec3(.08, .12, .105), dark);
+      vec3 sage = mix(vec3(.63, .79, .69), vec3(.16, .32, .26), dark);
+      vec3 sand = mix(vec3(.95, .84, .68), vec3(.32, .27, .19), dark);
+      return mix(mix(base, sage, sageWeight * .49), sand, sandWeight * .47) + ripple * mix(.021, .034, dark);
     }
 
     void main() {
@@ -53,7 +53,7 @@
           vec3 glass = surface(refracted);
           glass.r = surface(refracted + normal * rim * 2.2).r;
           glass.b = surface(refracted - normal * rim * 2.2).b;
-          vec3 tint = mix(vec3(.99, .995, 1.0), vec3(.31, .41, .61), dark);
+          vec3 tint = mix(vec3(1.0, .995, .96), vec3(.30, .43, .36), dark);
           glass = mix(glass, tint, .27 + max(-normal.y, 0.0) * rim * .26);
           vec2 light = vec2(-.6, -.8);
           float shine = pow(abs(dot(normal, light)), 6.0);
