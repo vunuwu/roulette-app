@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101a20">
+  <meta name="theme-color" content="#f6f8ff">
   <title>Дуэли и охота · HonestiStore</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/assets/daily-games.css">
+  <link rel="stylesheet" href="/assets/daily-games.css?v=2">
+  <link rel="stylesheet" href="/assets/water-controls.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
-  <script defer src="/assets/daily-games.js"></script>
+  <script defer src="/assets/daily-games.js?v=3"></script>
 </head>
 <body>
   <main>
-    <nav><a class="brand" href="/shop.html">HonestiStore</a><a href="/shop.html">Магазин ↗</a></nav>
+    <nav aria-label="Навигация"><a class="button secondary water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="button secondary water-control" href="/shop.html">Магазин ↗</a></nav>
     <header><p class="eyebrow">FORTNITE · КАЖДЫЙ ДЕНЬ</p><h1>Есть вызов.<br><span>Принимаешь?</span></h1><p class="intro">Пять скинов против соперника. Семь подсказок к секретному аккаунту. Победа в дуэли или первое место в охоте приносит дополнительную бесплатную прокрутку.</p></header>
     <p id="status" role="status" aria-live="polite">Загружаем игры…</p>
     <section id="login" class="panel" hidden>
@@ -23,7 +24,7 @@
       <form id="loginForm" hidden><a id="loginLink" target="_blank" rel="noopener">Получить код в боте</a><label>Код из Telegram<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required></label><button class="primary">Войти</button></form>
     </section>
     <div id="content" hidden>
-      <div class="game-tabs" role="group" aria-label="Выбор игры"><button id="duelTab" aria-pressed="true">Дуэли</button><button id="huntTab" aria-pressed="false">Охота на аккаунт</button></div>
+      <div class="game-tabs" role="group" aria-label="Выбор игры"><button class="water-control" id="duelTab" aria-pressed="true">Дуэли</button><button class="water-control" id="huntTab" aria-pressed="false">Охота на аккаунт</button></div>
       <section id="duelPanel" class="panel">
         <div class="section-top"><p class="eyebrow">ДУЭЛЬ ДНЯ</p><span id="duelDay"></span></div>
         <div id="duelLobby"><h2>Узнаешь быстрее?<br>Докажи результатом.</h2><p>У вас с соперником одинаковые пять вопросов. За победу — 30 очков, ничью — 20, участие — 10.</p><button id="startDuel" class="primary">Принять вызов →</button></div>
