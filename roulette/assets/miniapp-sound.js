@@ -13,6 +13,7 @@
   const defaults = new Map();
   let context;
   let playing;
+  let media;
   let playback = 0;
 
   const enabled = () => window.HonestiPreferences?.soundEnabled !== false;
@@ -45,7 +46,44 @@
     playback++;
     if (playing) playing.stop();
     playing = null;
+    if (media) media.close();
     return playback;
+  }
+
+  // Start media within the tap handler. WebViews can leave AudioContext.resume() pending.
+  function playMedia(slot, file, duration, status) {
+    stop();
+    const player = new Audio();
+    const localUrl = file ? URL.createObjectURL(file) : null;
+    let timer;
+    function close(message = '') {
+      if (media?.player !== player) return;
+      media = null;
+      clearTimeout(timer);
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      if (localUrl) URL.revokeObjectURL(localUrl);
+      if (status) status.textContent = message;
+    }
+    media = { player, close };
+    if (status) status.textContent = 'Загружаем звук…';
+    player.loop = duration > 0;
+    player.onended = () => close();
+    player.onerror = () => close(player.error?.code === 2
+      ? 'Не удалось скачать звук. Проверьте соединение и повторите.'
+      : 'Не удалось открыть аудио. Попробуйте MP3 или WAV.');
+    player.onplaying = () => {
+      if (media?.player !== player) return;
+      if (status) status.textContent = 'Воспроизводится…';
+    };
+    player.src = localUrl || '/api/sounds/' + slot;
+    if (duration) timer = setTimeout(close, duration * 1000);
+    try {
+      player.play().catch(error => close(error.name === 'NotAllowedError'
+        ? 'Браузер заблокировал звук. Разрешите воспроизведение и нажмите ещё раз.'
+        : 'Не удалось воспроизвести файл. Попробуйте MP3 или WAV.'));
+    } catch { close('Не удалось запустить плеер.'); }
   }
 
   function download(slot) {
@@ -104,17 +142,24 @@
     return buffer;
   }
 
-  async function play(slot, duration = 0, previewFile = null, preview = false) {
+  async function play(slot, duration = 0, preview = false) {
     if ((!enabled() && !preview) || document.hidden) return false;
+    if (custom.has(slot) && context?.state !== 'running') {
+      playMedia(slot, null, duration);
+      return true;
+    }
     const request = stop();
     const started = performance.now();
     const audio = await resume();
     if (!audio || request !== playback) return false;
 
-    const clip = previewFile
-      ? await audio.decodeAudioData(await previewFile.arrayBuffer())
-      : await customClip(slot, audio);
-    if (preview && custom.has(slot) && !clip) return false;
+    const clip = await customClip(slot, audio);
+    if (custom.has(slot) && !clip && request === playback && !document.hidden && enabled()) {
+      const remaining = duration ? duration - (performance.now() - started) / 1000 : 0;
+      if (remaining < 0 || (duration && !remaining)) return false;
+      playMedia(slot, null, remaining);
+      return true;
+    }
     const buffer = clip || defaultClip(slot, audio);
     const elapsed = (performance.now() - started) / 1000;
     if (!buffer || request !== playback || document.hidden ||
@@ -258,7 +303,11 @@
         status.textContent = '';
         try {
           if (selected) validateFile(selected);
-          if (!await play(slot, 0, selected || null, true)) status.textContent = 'Не удалось воспроизвести звук.';
+          if (selected || custom.has(slot)) {
+            playMedia(slot, selected, 0, status);
+          } else if (!await play(slot, 0, true)) {
+            status.textContent = 'Не удалось воспроизвести звук.';
+          }
         } catch { status.textContent = 'Не удалось воспроизвести этот файл.'; }
       });
       update();
