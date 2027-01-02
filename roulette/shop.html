@@ -726,7 +726,23 @@ body.store-page {
 .store-page .sheet .detail-availability.unavailable { background: #f2edf1; color: #76546b; border-color: #e0d2df }
 .store-page .sheet .detail-stat { background: var(--tint); color: var(--mute); border-color: var(--line) }
 .store-page .sheet .detail-stat strong { color: var(--ink) }
-.store-page :is(.admin, .admin-overlay, .stockbox, .locker-overlay header) { background: var(--panel); color: var(--ink) }
+.store-page :is(.admin, .admin-overlay, .stockbox) { background: var(--panel); color: var(--ink) }
+.locker-overlay {
+  --locker-bg: #eeeae3;
+  --locker-panel: #fcfaf6;
+  --locker-ink: #302a24;
+  --locker-line: #d4c9bb;
+  background: var(--locker-bg);
+}
+[data-honesti-theme="dark"] .locker-overlay {
+  --locker-bg: #24211e;
+  --locker-panel: #312c27;
+  --locker-ink: #f8efe4;
+  --locker-line: #51463b;
+}
+.locker-overlay header { background: var(--locker-panel); color: var(--locker-ink); border-color: var(--locker-line) }
+.locker-overlay header button { min-height: 44px; background: var(--locker-bg); color: var(--locker-ink); border: 1px solid var(--locker-line) }
+.locker-overlay iframe { background: var(--locker-bg); border: 0 }
 .store-page :is(.admin, .admin-overlay, .shop-filters, .sheet) :is(input, select, textarea) {
   color: var(--ink);
   background: #f7f6f1;
@@ -823,7 +839,7 @@ body.store-page {
 <script src="/assets/miniapp-preferences.js?v=5"></script>
 <script defer src="/assets/glass-optics.js?v=5"></script>
 <script defer src="/assets/water-controls.js?v=4"></script>
-<script defer src="/assets/miniapp-sound.js?v=4"></script>
+<script defer src="/assets/miniapp-sound.js?v=5"></script>
 </head><body class="store-page" data-sounds="cart music" data-store-music><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><span class="metal-crown"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"></span><span translate="no">HonestiStore</span></a>
