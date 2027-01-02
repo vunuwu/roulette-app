@@ -418,12 +418,12 @@ body.store-page {
   min-height: 44px;
   margin: 0;
   padding: 6px 9px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-control-edge, var(--line));
   border-radius: var(--round-button);
-  background: var(--panel);
+  background: var(--glass-control);
   color: var(--ink);
   font-size: 13px;
-  box-shadow: none;
+  box-shadow: var(--glass-control-depth);
 }
 #cartCount {
   min-width: 1.65em;
@@ -442,14 +442,14 @@ body.store-page {
   display: grid;
   align-content: center;
   justify-items: start;
-  gap: 5px;
+  gap: clamp(5px, 1vw, 11px);
   min-height: clamp(110px, 21vw, 224px);
   margin: 12px 0;
   padding: clamp(13px, 3vw, 34px);
   overflow: hidden;
-  border: 1px solid #c5d2ec;
-  border-radius: 17px;
-  background: #eff2fe;
+  border: 1px solid #bccde7;
+  border-radius: 20px;
+  background: #e5eefc;
 }
 .catalog-heading::before, .catalog-heading::after {
   position: absolute;
@@ -458,15 +458,16 @@ body.store-page {
 }
 .catalog-heading::before {
   z-index: -2;
-  inset: 0 0 0 30%;
-  background: url("/assets/fortnite-collection.webp") 64% center / cover no-repeat;
+  inset: 0 0 0 25%;
+  background: url("/assets/fortnite-collection.webp") 60% center / cover no-repeat;
 }
 .catalog-heading::after {
   z-index: -1;
   inset: 0;
   background:
-    linear-gradient(90deg, #fbfcff 5%, #f2f5ff 33%, #e8effdc9 50%, transparent 84%),
-    linear-gradient(0deg, #dacff55e, transparent 73%);
+    linear-gradient(92deg, #fbfdff 3%, #edf4ff 33%, #eaf3ffba 51%, transparent 79%),
+    linear-gradient(0deg, #9fb6f067, transparent 58%);
+  box-shadow: inset 0 1px 1px #fff9, inset 0 -1px 2px #34446f30;
 }
 .catalog-heading h1 {
   margin: 0;
@@ -529,7 +530,15 @@ body.store-page {
 }
 .category-bar .shop-tab.active { border-color: #9aa8df; background: var(--glass-selected); color: #312677 }
 .category-bar .shop-tab.active small { color: #4b427c }
-.category-bar #copyCategoryLink { min-height: 44px; margin-bottom: 4px; background: var(--panel); color: var(--accent); white-space: nowrap }
+.category-bar #copyCategoryLink {
+  min-height: 44px;
+  margin-bottom: 4px;
+  border-color: var(--glass-control-edge, var(--line));
+  background: var(--glass-control);
+  color: var(--accent);
+  box-shadow: var(--glass-control-depth);
+  white-space: nowrap;
+}
 .store-main #categoryLinkValue { margin-bottom: 10px }
 .store-main .category-help { margin: 0 0 8px; padding: 0; color: var(--mute) }
 .store-main .category-help:empty { display: none }
@@ -596,6 +605,8 @@ body.store-page {
   border-radius: 15px;
   background: var(--panel);
   box-shadow: 0 9px 23px #556aa313;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   cursor: pointer;
   transition: border-color .2s ease;
 }
@@ -672,8 +683,8 @@ body.store-page {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.store-main .card .meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: auto; padding-top: 7px; border-color: var(--line) }
-.store-main .products .card .price { color: var(--ink); font-size: clamp(16px, 2vw, 21px); font-variant-numeric: tabular-nums }
+.store-main .card .meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: auto; padding-top: 9px; border-color: var(--line) }
+.store-main .products .card .price { color: var(--ink); font-size: clamp(18px, 2.2vw, 24px); font-variant-numeric: tabular-nums; letter-spacing: -.025em }
 .price-stars { color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap }
 .card .product-stock { color: var(--mute); font-size: 12px }
 .store-main .card .autobuy {
@@ -682,10 +693,10 @@ body.store-page {
   padding: 6px 4px;
   border: 1px solid var(--accent);
   border-radius: 9px;
-  background: var(--accent);
+  background: linear-gradient(170deg, #fff2, transparent 63%), var(--accent);
   color: var(--accent-ink);
   font-size: 13px;
-  box-shadow: none;
+  box-shadow: inset 0 1px 1px #fff4;
 }
 .store-page .sheet { background: var(--panel); overscroll-behavior: contain }
 .store-page .sheet h2 { font-family: var(--display-font); font-weight: 900; letter-spacing: -.02em }
@@ -807,16 +818,17 @@ body.store-page {
   .store-brand img { width: 24px; height: 24px }
 }
 </style>
-<link rel="stylesheet" href="/assets/water-controls.css?v=2">
-<link rel="stylesheet" href="/assets/miniapp-preferences.css">
+<link rel="stylesheet" href="/assets/water-controls.css?v=4">
+<link rel="stylesheet" href="/assets/miniapp-preferences.css?v=2">
 <script src="/assets/miniapp-preferences.js"></script>
-<script defer src="/assets/water-controls.js"></script>
+<script defer src="/assets/glass-optics.js?v=4"></script>
+<script defer src="/assets/water-controls.js?v=4"></script>
 <script defer src="/assets/miniapp-sound.js"></script>
 </head><body class="store-page" data-sounds="cart"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
-  <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
+  <a class="store-brand" href="/shop.html"><span class="metal-crown"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"></span><span translate="no">HonestiStore</span></a>
   <a class="store-games water-control" href="/roulette.html">Игры</a>
-  <button type="button" id="cartOpen">Корзина <span id="cartCount">0</span></button>
+  <button class="water-control" type="button" id="cartOpen">Корзина <span id="cartCount">0</span></button>
 </header>
 <div class="catalog-heading">
   <h1>Аккаунты Fortnite</h1>
@@ -835,7 +847,7 @@ body.store-page {
 </div>
 <div class="category-bar">
   <div class="shop-tabs glass-track" id="shopTabs" role="group" aria-label="Разделы каталога"></div>
-  <button id="copyCategoryLink" type="button" aria-label="Скопировать ссылку на раздел" hidden>Ссылка</button>
+  <button class="water-control" id="copyCategoryLink" type="button" aria-label="Скопировать ссылку на раздел" hidden>Ссылка</button>
 </div>
 <input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
 <p id="categoryHelp" class="category-help"></p>
