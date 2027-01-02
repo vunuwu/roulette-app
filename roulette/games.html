@@ -7,7 +7,8 @@
   <title>Дуэли и охота · HonestiStore</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/assets/daily-games.css?v=2">
-  <link rel="stylesheet" href="/assets/water-controls.css">
+  <link rel="stylesheet" href="/assets/water-controls.css?v=2">
+  <script defer src="/assets/water-controls.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
   <script defer src="/assets/daily-games.js?v=3"></script>
@@ -24,7 +25,7 @@
       <form id="loginForm" hidden><a id="loginLink" target="_blank" rel="noopener">Получить код в боте</a><label>Код из Telegram<input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required></label><button class="primary">Войти</button></form>
     </section>
     <div id="content" hidden>
-      <div class="game-tabs" role="group" aria-label="Выбор игры"><button class="water-control" id="duelTab" aria-pressed="true">Дуэли</button><button class="water-control" id="huntTab" aria-pressed="false">Охота на аккаунт</button></div>
+      <div class="game-tabs glass-track" role="group" aria-label="Выбор игры"><button class="water-control" id="duelTab" type="button" aria-pressed="true">Дуэли</button><button class="water-control" id="huntTab" type="button" aria-pressed="false">Охота на аккаунт</button></div>
       <section id="duelPanel" class="panel">
         <div class="section-top"><p class="eyebrow">ДУЭЛЬ ДНЯ</p><span id="duelDay"></span></div>
         <div id="duelLobby"><h2>Узнаешь быстрее?<br>Докажи результатом.</h2><p>У вас с соперником одинаковые пять вопросов. За победу — 30 очков, ничью — 20, участие — 10.</p><button id="startDuel" class="primary">Принять вызов →</button></div>
