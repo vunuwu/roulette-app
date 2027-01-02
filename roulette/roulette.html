@@ -351,7 +351,7 @@ button:disabled { opacity: .6; cursor: default }
 #result pre, #stockList pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere }
 .prize-action { display: inline-flex; align-items: center; min-height: 44px; margin-top: 5px; padding: 8px 14px; border-radius: var(--round-button); background: var(--accent); color: var(--accent-ink); font-weight: 700; text-decoration: none }
 
-.page-details { max-width: 680px; margin: clamp(16px, 3vw, 28px) auto 0 }
+.page-details { max-width: 680px; margin: 10px auto 0 }
 .roulette-links { display: grid; min-width: 0 }
 .how-it-works, #history, details { padding: 13px 15px }
 #history h2 { margin: 0 0 6px; font-size: 16px }
@@ -365,6 +365,35 @@ button:disabled { opacity: .6; cursor: default }
 .navigation :is(a, button):hover, .game-links a:hover { text-decoration: underline }
 .page-details details { padding: 0; background: transparent; border: 0; border-radius: 0; border-top: 1px solid var(--line) }
 .page-details summary { padding: 13px 0; font-size: 14px }
+.page-details > .roulette-menu { border: 0 }
+.roulette-menu > summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--mute);
+  list-style: none;
+}
+.roulette-menu > summary::-webkit-details-marker { display: none }
+.roulette-menu > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.roulette-menu[open] > summary::after { transform: translateY(2px) rotate(225deg) }
+.roulette-menu footer { margin: 0 }
+.roulette-menu [data-legal-nav] { display: grid !important; gap: 0 !important; margin: 0 !important }
+.roulette-menu [data-legal-nav] a {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--mute) !important;
+  text-decoration: underline !important;
+  text-underline-offset: 3px;
+}
 summary { cursor: pointer; font-weight: 700 }
 .prizes { margin: 9px 0 0; padding: 0; list-style: none }
 .prizes li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px }
@@ -427,7 +456,7 @@ footer { margin-top: 18px }
 <link rel="stylesheet" href="/assets/miniapp-preferences.css?v=5">
 <script src="/assets/miniapp-preferences.js?v=5"></script>
 <script defer src="/assets/water-controls.js?v=4"></script>
-<script defer src="/assets/miniapp-sound.js?v=4"></script>
+<script defer src="/assets/miniapp-sound.js?v=5"></script>
 </head>
 <body class="roulette-page" data-sounds="spin result music cart" data-store-music>
 <canvas id="snow" aria-hidden="true"></canvas>
@@ -491,7 +520,9 @@ footer { margin-top: 18px }
     </div>
   </div>
   <div class="page-details">
-    <div class="roulette-links">
+    <details class="roulette-menu">
+      <summary>Меню рулетки</summary>
+      <div class="roulette-links">
       <nav class="navigation" aria-label="Разделы рулетки">
         <a href="/shop.html#purchaseArchive">Инвентарь</a>
         <button id="historyButton" type="button" aria-controls="history" aria-expanded="false">История</button>
@@ -520,7 +551,9 @@ footer { margin-top: 18px }
           <a id="skinQuizLink" href="/quiz.html">Угадай скин</a>
         </nav>
       </details>
-    </div>
+      </div>
+      <footer data-legal-footer></footer>
+    </details>
   </div>
 <details id="admin" hidden>
   <summary>Настройки рулетки</summary>
@@ -580,7 +613,6 @@ footer { margin-top: 18px }
   </form>
   <p id="adminStatus" role="status"></p>
 </details>
-<footer data-legal-footer></footer>
 </main>
 <script src="https://telegram.org/js/telegram-web-app.js?v=20261216"></script>
 <script src="/assets/telegram-fullscreen.js?v=3"></script>
