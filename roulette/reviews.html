@@ -7,11 +7,11 @@ main{--reviews-top:max(max(env(safe-area-inset-top,0px),var(--telegram-inset-top
 .review-nav{position:sticky;top:var(--reviews-top);z-index:1;margin:0 0 12px;padding:4px 0;background:#10262e}
 .back{display:inline-flex;align-items:center;min-height:48px;margin:0;padding:8px 16px;border:1px solid rgba(225,255,246,.22);border-radius:12px;background:#1c3a3e;color:#effcf5;font-size:14px;font-weight:700}
 #snow{position:fixed;inset:0;width:100%;height:100%;opacity:.38;pointer-events:none}main{position:relative}
-</style></head><body><canvas id="snow" aria-hidden="true"></canvas><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/shop.html">← Вернуться в магазин</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script src="/assets/telegram-fullscreen.js?v=2"></script><script>
+</style></head><body data-store-music><script defer src="/assets/miniapp-preferences.js?v=5"></script><script defer src="/assets/miniapp-sound.js?v=5"></script><canvas id="snow" aria-hidden="true"></canvas><main><nav class="review-nav" aria-label="Навигация"><a id="back" class="back" href="/shop.html">← Вернуться в магазин</a></nav><section class="hero"><h1>⭐ Отзывы покупателей</h1><p>Впечатления покупателей после покупки в honestiTG.</p><div class="summary" id="summary">Загружаем отзывы…</div></section><div class="reviews" id="reviews" aria-live="polite"></div></main><script src="/assets/telegram-fullscreen.js?v=2"></script><script>
 const tg = window.Telegram?.WebApp;
 const back = document.getElementById('back');
 if (new URLSearchParams(location.search).get('from') === 'roulette') {
-  back.href = '/roulette.html';
+  back.href = '/roulette.html?view=roulette';
   back.textContent = '← Вернуться к рулетке';
 }
 const referrer = document.referrer ? new URL(document.referrer) : null;
