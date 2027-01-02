@@ -55,39 +55,39 @@
 
 :root[data-honesti-theme="dark"] {
   color-scheme: dark;
-  --bg: #111627;
-  --panel: #1c2338;
-  --ink: #f0efff;
+  --bg: #0d1a15;
+  --panel: #182721;
+  --ink: #eaf3ef;
   --text: var(--ink);
-  --mute: #b6bfd9;
+  --mute: #b1c4bd;
   --muted: var(--mute);
-  --accent: #bcb1ff;
-  --accent-ink: #221941;
+  --accent: #abd5bf;
+  --accent-ink: #102d23;
   --mint: var(--accent);
   --gold: #f4cd99;
-  --line: #46506e;
-  --tint: #29324e;
+  --line: #40564e;
+  --tint: #233830;
   --warm-panel: #382c30;
   --warm-line: #8d6a53;
-  --glass-control: linear-gradient(155deg, #47577ab3, #26334cd9 53%, #302946ce);
-  --glass-selected: linear-gradient(155deg, #64739fd9, #454573ce 45%, #463663dd);
-  --glass-control-edge: #8799c79e;
-  --glass-control-depth: inset 0 1px 1px #e4ecff8a, inset 0 -1px 3px #10142baa,
-    inset 2px 0 3px #7797c64a, inset -2px 0 3px #c5a6fa38, 0 3px 7px #090f2399;
-  --glass-control-reflection: radial-gradient(ellipse at 27% -16%, #b8caff71, transparent 62%),
-    radial-gradient(ellipse at 80% 130%, #878ddf6b, transparent 62%);
+  --glass-control: linear-gradient(155deg, #415e53b3, #233830d9 53%, #383731ce);
+  --glass-selected: linear-gradient(155deg, #58776ad9, #38554ace 45%, #504a39dd);
+  --glass-control-edge: #7ea2959e;
+  --glass-control-depth: inset 0 1px 1px #e1f0ea8a, inset 0 -1px 3px #0a1913aa,
+    inset 2px 0 3px #749f8f4a, inset -2px 0 3px #94beae38, 0 3px 7px #05130e99;
+  --glass-control-reflection: radial-gradient(ellipse at 27% -16%, #add5c671, transparent 62%),
+    radial-gradient(ellipse at 80% 130%, #739d8d6b, transparent 62%);
 }
 
 [data-honesti-theme="dark"] :is(body.store-page, .roulette-page, .games-page, .quiz-page) {
-  background: radial-gradient(ellipse at 85% 0, #263653 0%, transparent 52%), var(--bg);
+  background: radial-gradient(ellipse at 85% 0, #223c32 0%, transparent 52%), var(--bg);
   color: var(--ink);
 }
 [data-honesti-theme="dark"] .water-control::after {
-  background: radial-gradient(ellipse at 50% 25%, #b9c9ff49, transparent 70%);
+  background: radial-gradient(ellipse at var(--glass-light-x, 50%) var(--glass-light-y, 25%), #bddfd270, transparent 70%);
 }
 [data-honesti-theme="dark"] .glass-track {
-  background: linear-gradient(170deg, #141c30, #232940);
-  box-shadow: inset 0 1px 3px #0e1327a1, 0 1px 1px #788ba23b;
+  background: linear-gradient(170deg, #10201a, #1e2e28);
+  box-shadow: inset 0 1px 3px #091712a1, 0 1px 1px #788f863b;
 }
 [data-honesti-theme="dark"] :is(.category-bar .shop-tab.active, .game-tabs button[aria-pressed="true"], #activeFilters .active-filter) {
   border-color: var(--glass-control-edge);
@@ -97,8 +97,16 @@
 [data-honesti-theme="dark"] .category-bar .shop-tab.active small { color: var(--mute) }
 [data-honesti-theme="dark"] .catalog-heading { border-color: var(--line); background: var(--panel) }
 [data-honesti-theme="dark"] .catalog-heading::after {
-  background: linear-gradient(90deg, #161d30 5%, #1b2540 29%, #1b2342b3 52%, transparent 87%),
-    linear-gradient(0deg, #15192a9c, transparent 74%);
+  background: linear-gradient(90deg, #10201a 5%, #142b23 33%, #142d23bb 52%, transparent 86%),
+    linear-gradient(0deg, #111d189c, transparent 74%);
+  box-shadow: inset 0 1px 1px #b4dbcd53, inset 0 -1px 2px #0a1813;
+}
+[data-honesti-theme="dark"] .roulette-page .reel-stage {
+  --stage-border: #517568;
+  --stage-glow: #496b5e;
+  --stage-forest: #24473d;
+  --stage-sand: #504331;
+  --stage-base: #11231c;
 }
 [data-honesti-theme="dark"] .store-main .products :is(.gallery, .card-placeholder) { background: var(--tint) }
 [data-honesti-theme="dark"] :is(.store-page .shop-filters, .store-page .admin-overlay, .store-page .sheet, .roulette-page, .quiz-page, .games-page) :is(input:not([type="checkbox"]), select, textarea) {
