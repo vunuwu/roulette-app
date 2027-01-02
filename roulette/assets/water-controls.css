@@ -1,3 +1,33 @@
+@media (forced-colors: none) {
+  :is(.store-page .store-header, .roulette-page .page-header, .games-page main > nav) {
+    --reflection: 22%;
+    background:
+      radial-gradient(ellipse 42% 125% at var(--reflection) 0%, #54ceff45, transparent 100%),
+      radial-gradient(ellipse 50% 140% at calc(100% - var(--reflection)) 100%, #9875ff38, transparent 100%),
+      linear-gradient(115deg, #93b4ff1f, #a9ffed21 50%, #bca3ff24);
+    border-radius: 20px;
+    padding: 8px clamp(4px, 2vw, 14px);
+    box-shadow: inset 0 1px 1px #ffffff91, inset 0 -1px 1px #647abb40;
+  }
+
+  .metal-crown {
+    display: inline-grid;
+    position: relative;
+    flex: none;
+  }
+  .metal-crown::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    mask: url("/assets/honesti-crown.webp") center / contain no-repeat;
+    background: linear-gradient(118deg, transparent 27%, #bdeaff80 39%, white 45%, transparent 52%, #aaa0ff80 64%, transparent 72%);
+    background-size: 220% 100%;
+    background-position: var(--reflection) center;
+    mix-blend-mode: screen;
+  }
+}
+
 :root {
   --glass-control: linear-gradient(155deg, #ffffffc7, #f8faff55 45%, #c3d4f67a), #f2f6ff58;
   --glass-selected: linear-gradient(156deg, #ffffffde, #e1edff92 45%, #c4c6f7a6), #e3eaff90;
@@ -14,6 +44,7 @@
   overflow: hidden;
   border-color: var(--glass-control-edge);
   box-shadow: var(--glass-control-depth);
+  touch-action: manipulation;
   -webkit-backdrop-filter: blur(7px) saturate(1.25);
   backdrop-filter: blur(7px) saturate(1.25);
 }
@@ -34,7 +65,7 @@
 .water-control::after {
   opacity: 0;
   transform: scale(.88);
-  background: radial-gradient(ellipse at 50% 25%, #fff 0%, #e8f4ffe0 28%, transparent 72%);
+  background: radial-gradient(ellipse at var(--glass-light-x, 50%) var(--glass-light-y, 25%), #fff 0%, #e8f4ffe0 25%, transparent 69%);
 }
 
 .water-control[aria-expanded="true"]::after { opacity: .28; transform: scale(1) }
@@ -60,7 +91,7 @@
 .glass-track > .water-control:focus-visible { outline-offset: 0 }
 
 .glass-track[data-glass-ready] > button.water-control {
-  z-index: 1;
+  z-index: 2;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -77,7 +108,7 @@
   display: none;
   position: absolute;
   inset: 0 auto auto 0;
-  z-index: 0;
+  z-index: 1;
   isolation: isolate;
   border: 1px solid #879ac2a1;
   border-radius: 999px;
@@ -89,6 +120,20 @@
   backdrop-filter: blur(5px) saturate(1.45);
 }
 .glass-track[data-glass-ready] > .glass-lens { display: block }
+
+.glass-optics {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.glass-track[data-glass-optics] > .glass-lens {
+  border-color: var(--glass-control-edge);
+  background: linear-gradient(175deg, #fff4 0%, transparent 53%, #879ef22a 100%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .water-control::after { transition: opacity .24s ease, transform .38s cubic-bezier(.2, .8, .2, 1) }
@@ -105,5 +150,6 @@
 }
 
 @media (forced-colors: active) {
+  .glass-optics { display: none }
   .glass-lens { border: 2px solid Highlight; box-shadow: none }
 }
