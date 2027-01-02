@@ -1,47 +1,109 @@
-.water-control {
+:root {
+  --glass-control: linear-gradient(155deg, #ffffffc7, #f8faff55 45%, #c3d4f67a), #f2f6ff58;
+  --glass-selected: linear-gradient(156deg, #ffffffde, #e1edff92 45%, #c4c6f7a6), #e3eaff90;
+  --glass-control-edge: #8e9dc477;
+  --glass-control-depth: inset 0 1px 1px #fff, inset 0 -1px 2px #7388ba55,
+    inset 2px 0 3px #f4ffffc4, inset -2px 0 3px #e5dcffab, 0 2px 5px #35497727;
+  --glass-control-reflection: radial-gradient(ellipse at 27% -16%, #fff 0%, #fff8 31%, transparent 65%),
+    radial-gradient(ellipse at 78% 122%, #abd9ff7d, #d6cbff55 34%, transparent 60%);
+}
+
+.water-control:is(a, button) {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 8px #6688c617;
+  border-color: var(--glass-control-edge);
+  box-shadow: var(--glass-control-depth);
+  -webkit-backdrop-filter: blur(7px) saturate(1.25);
+  backdrop-filter: blur(7px) saturate(1.25);
 }
 
-.water-control::before, .water-control::after {
+.water-control::before, .water-control::after, .glass-lens::before {
   position: absolute;
+  inset: 0;
   z-index: -1;
+  border-radius: inherit;
   content: "";
   pointer-events: none;
 }
 
-.water-control::before {
-  inset: 0;
-  background:
-    radial-gradient(ellipse at 66% -67%, #fff 47%, transparent 52%),
-    radial-gradient(ellipse at 12% 130%, #a9d8f484, transparent 48%);
+.water-control::before, .glass-lens::before {
+  background: var(--glass-control-reflection);
 }
 
 .water-control::after {
-  inset: -65% -16%;
   opacity: 0;
-  transform: translateY(-42%) rotate(-12deg);
-  background:
-    repeating-radial-gradient(ellipse at 63% 5%, transparent 0 10px, #ffffffc9 12px 14px, #9bd9ff73 16px, transparent 19px 25px),
-    linear-gradient(168deg, transparent 28%, #cfe5ff60 37%, #fff8 44%, #bbbcff8a 48%, transparent 63%);
+  transform: scale(.88);
+  background: radial-gradient(ellipse at 50% 25%, #fff 0%, #e8f4ffe0 28%, transparent 72%);
 }
 
-@keyframes water-reflection {
-  0% { opacity: 0; transform: translateY(-47%) rotate(-12deg) }
-  24% { opacity: .8 }
-  76% { opacity: .45 }
-  100% { opacity: 0; transform: translateY(47%) rotate(9deg) }
+.water-control[aria-expanded="true"]::after { opacity: .28; transform: scale(1) }
+.water-control:not(:disabled):active::after { opacity: .7; transform: scale(1.08) }
+
+.shop-tabs.glass-track, .game-tabs.glass-track {
+  position: relative;
+  isolation: isolate;
+  padding: 5px;
+  gap: 5px;
+  border: 1px solid var(--glass-control-edge);
+  border-radius: 30px;
+  background: linear-gradient(170deg, #d5e0f790, #eef2ff91 70%);
+  box-shadow: inset 0 1px 3px #566e9c28, 0 1px 1px #fff;
 }
+.shop-tabs.glass-track { scrollbar-color: #9daed2 transparent }
+
+@media (pointer: coarse) {
+  .shop-tabs.glass-track { scrollbar-width: none }
+  .shop-tabs.glass-track::-webkit-scrollbar { display: none }
+}
+
+.glass-track > .water-control:focus-visible { outline-offset: 0 }
+
+.glass-track[data-glass-ready] > button.water-control {
+  z-index: 1;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.glass-track[data-glass-ready] > .water-control::before { content: none }
+.glass-track[data-glass-ready] > .water-control:active::after { opacity: .35 }
+
+.glass-lens {
+  display: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 0;
+  isolation: isolate;
+  border: 1px solid #879ac2a1;
+  border-radius: 999px;
+  background: var(--glass-selected);
+  box-shadow: var(--glass-control-depth);
+  transform-origin: top left;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(5px) saturate(1.45);
+  backdrop-filter: blur(5px) saturate(1.45);
+}
+.glass-track[data-glass-ready] > .glass-lens { display: block }
 
 @media (prefers-reduced-motion: no-preference) {
-  .water-control:not(:disabled):active::after,
-  .water-control:is([aria-pressed="true"], [aria-expanded="true"])::after {
-    animation: water-reflection .78s ease-out both;
-  }
+  .water-control::after { transition: opacity .24s ease, transform .38s cubic-bezier(.2, .8, .2, 1) }
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .water-control:not(:disabled):hover::after { animation: water-reflection .78s ease-out both }
+@media (hover: hover) {
+  .water-control:not(:disabled):hover:not(:active)::after { opacity: .42; transform: scale(1.04) }
+  .glass-track[data-glass-ready] > .water-control:hover:not(:active)::after { opacity: .28 }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .water-control:is(a, button) { transition: none }
+  .water-control:not(:disabled):active { transform: none }
+}
+
+@media (forced-colors: active) {
+  .glass-lens { border: 2px solid Highlight; box-shadow: none }
 }
