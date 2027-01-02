@@ -104,7 +104,15 @@ input {
 }
 input::placeholder { color: var(--mute) }
 :is(.tab, input, .pagebar button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(80px, 14vw, 110px), 1fr)); gap: 12px 8px }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(52px, 14vw, 86px), 1fr));
+  gap: 10px 4px;
+}
+@media (max-width: 520px) {
+  .card .ic { border-radius: 6px; border-bottom-width: 2px }
+  .card span { font-size: 10px }
+}
 .card { min-width: 0; display: grid; align-content: start; gap: 5px }
 .card .ic {
   aspect-ratio: 1;
