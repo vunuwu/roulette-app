@@ -6,7 +6,7 @@
 //   PUBLIC_URL      публичный https-адрес сервера, например https://roulette.onrender.com (обязательно)
 //   WEBHOOK_SECRET  любая случайная строка из букв/цифр (обязательно)
 //   PORT            порт (хостинг обычно задаёт сам)
-//   DATA_DIR        папка для всех данных (data.json, shop-data.json, product-images).
+//   DATA_DIR        папка для всех данных (data.json, shop-data.json, sound-data.json, product-images).
 //                   Если на хостинге есть постоянный диск — укажите путь к нему (например /var/data).
 //   DATA_FILE       путь к файлу с данными (по умолчанию DATA_DIR/data.json)
 //   ADMIN_ID        Telegram ID админа (рулетка-админка, /admin в боте, куда уходят бэкапы)
@@ -46,6 +46,9 @@ const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-d
 // не попадают ни в один публичный ответ API, видны только через admin-эндпоинты.
 const SHOP_STOCK_FILE = process.env.SHOP_STOCK_FILE || path.join(DATA_DIR, "shop-stock-data.json");
 const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
+const SOUND_DATA_FILE = path.join(DATA_DIR, "sound-data.json");
+const SOUND_SLOTS = ["spin", "result", "cart"];
+const MAX_SOUND_BYTES = 2 * 1024 * 1024;
 const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "";
 const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || "";
 const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET || "";
@@ -1410,6 +1413,7 @@ let db = {
 
 // Отдельное постоянное хранилище каталога магазина.
 let shopDb = { products: [] };
+let soundDb = {};
 const SHOP_CATEGORIES = [
   { id: "stock", name: "Без отдельного раздела", icon: "", description: "Конкретные товары с фотографиями и описанием. Откройте карточку, чтобы узнать подробности." },
   { id: "random", name: "Без отдельного раздела (автовыдача)", icon: "", description: "Характеристики и условия указаны в карточке товара." },
@@ -1531,6 +1535,9 @@ function normalizeDb(x) {
 
   const rk = loadJsonWithBackup(SHOP_STOCK_FILE, v => v && typeof v === "object");
   if (rk) shopStock = rk.value;
+
+  const sounds = loadJsonWithBackup(SOUND_DATA_FILE, v => v && typeof v === "object" && !Array.isArray(v));
+  if (sounds) soundDb = normalizeSounds(sounds.value);
 }
 
 function writeAtomic(file, text) {
@@ -2347,6 +2354,7 @@ function buildBackup() {
     db,
     shop: shopDb,
     stock: shopStock,
+    sounds: soundDb,
     images,
     imagesSkipped: skipped
   };
@@ -2386,6 +2394,10 @@ async function doBackup(force) {
       // слишком большой для автоматического восстановления: отправляем без картинок
       snap.images = {};
       snap.imagesSkipped = true;
+      body = Buffer.from(JSON.stringify(snap));
+    }
+    if (body.length > MAX_BACKUP_BYTES && Object.keys(snap.sounds).length) {
+      delete snap.sounds;
       body = Buffer.from(JSON.stringify(snap));
     }
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -2451,6 +2463,10 @@ function applyBackup(snap) {
   save(true);
   try { writeAtomic(SHOP_DATA_FILE, JSON.stringify(shopDb, null, 2)); } catch (e) { console.error(e.message); }
   try { writeAtomic(SHOP_STOCK_FILE, JSON.stringify(shopStock, null, 2)); } catch (e) { console.error(e.message); }
+  if (snap.sounds && typeof snap.sounds === "object" && !Array.isArray(snap.sounds)) {
+    const sounds = normalizeSounds(snap.sounds);
+    try { writeAtomic(SOUND_DATA_FILE, JSON.stringify(sounds)); soundDb = sounds; } catch (e) { console.error(e.message); }
+  }
 
   if (snap.images && typeof snap.images === "object") {
     fs.mkdirSync(SHOP_IMAGES_DIR, { recursive: true });
@@ -2664,6 +2680,27 @@ function verifyInitData(initData) {
 // ---------- HTTP ----------
 
 const WEATHER_MODES = ["snow", "blizzard", "clear", "rain"];
+
+function uploadedSound(data) {
+  if (typeof data !== "string" || !data || data.length > Math.ceil(MAX_SOUND_BYTES / 3) * 4) return null;
+  const bytes = Buffer.from(data, "base64");
+  if (bytes.length < 16 || bytes.length > MAX_SOUND_BYTES || bytes.toString("base64") !== data) return null;
+  const header = bytes.toString("latin1", 0, 12);
+  if (header.startsWith("RIFF") && header.endsWith("WAVE")) return { mime: "audio/wav", data };
+  if (header.startsWith("OggS") && /OpusHead|vorbis/.test(bytes.toString("latin1", 0, 96))) return { mime: "audio/ogg", data };
+  if (header.startsWith("ID3") || (bytes[0] === 0xff && (bytes[1] & 0xe6) >= 0xe2)) return { mime: "audio/mpeg", data };
+  if (header.slice(4, 8) === "ftyp" && /^(M4A |M4B |mp42|mp41|isom)$/.test(header.slice(8))) return { mime: "audio/mp4", data };
+  return null;
+}
+
+function normalizeSounds(saved) {
+  const sounds = {};
+  for (const slot of SOUND_SLOTS) {
+    const sound = uploadedSound(saved[slot]?.data);
+    if (sound) sounds[slot] = sound;
+  }
+  return sounds;
+}
 
 function currentWeather() {
   const mode = WEATHER_MODES.includes(db.weatherMode) ? db.weatherMode : "auto";
@@ -3930,6 +3967,40 @@ const server =
 
         if (url === "/api/weather" && req.method === "GET") {
           return send(res, 200, currentWeather());
+        }
+        if (url === "/api/sounds" && req.method === "GET") {
+          return send(res, 200, { custom: Object.keys(soundDb) });
+        }
+        if (req.method === "GET" && url.startsWith("/api/sounds/")) {
+          const slot = url.slice("/api/sounds/".length);
+          const sound = SOUND_SLOTS.includes(slot) && soundDb[slot];
+          if (!sound) return send(res, 404, { error: "Звук не загружен." });
+          const bytes = Buffer.from(sound.data, "base64");
+          res.writeHead(200, {
+            "Content-Type": sound.mime, "Content-Length": bytes.length,
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"
+          });
+          return res.end(bytes);
+        }
+        if (url === "/api/admin/sounds" && req.method === "POST") {
+          const u = authUser(req, res);
+          if (!u) return;
+          if (!isAdmin(u) || u.browserLogin) return send(res, 403, { error: "Нет доступа." });
+          if (backupBlocked) return send(res, 503, { error: "Хранилище временно недоступно." });
+          const body = await readBody(req);
+          if (!SOUND_SLOTS.includes(body?.slot)) return send(res, 400, { error: "Неизвестный звук." });
+          const next = { ...soundDb };
+          if (body.data === null) delete next[body.slot];
+          else {
+            const sound = uploadedSound(body.data);
+            if (!sound) return send(res, 400, { error: "Выберите аудиофайл MP3, WAV, OGG или M4A до 2 МБ." });
+            next[body.slot] = sound;
+          }
+          writeAtomic(SOUND_DATA_FILE, JSON.stringify(next));
+          soundDb = next;
+          dirty = true;
+          backupSoon(30000);
+          return send(res, 200, { custom: Object.keys(soundDb) });
         }
         if (url === "/api/admin/legal-documents" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res); if (!u) return;
