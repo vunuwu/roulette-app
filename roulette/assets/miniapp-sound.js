@@ -16,11 +16,17 @@
   let playback = 0;
 
   const enabled = () => window.HonestiPreferences?.soundEnabled !== false;
-  const configuration = fetch('/api/sounds').then(async response => {
-    if (!response.ok) return;
-    const data = await response.json();
-    for (const slot of pageSlots) if (data.custom?.includes(slot)) custom.add(slot);
-  }).catch(() => {});
+  let configuration;
+  function loadSettings() {
+    if (!configuration) {
+      configuration = fetch('/api/sounds', { cache: 'no-store' }).then(async response => {
+        if (!response.ok) throw Error('Не удалось получить настройки звука.');
+        const data = await response.json();
+        for (const slot of pageSlots) if (data.custom.includes(slot)) custom.add(slot);
+      }).catch(() => { configuration = null; });
+    }
+    return configuration;
+  }
 
   function getContext() {
     if (!context && AudioContext) context = new AudioContext();
@@ -44,11 +50,15 @@
 
   function download(slot) {
     if (!downloads.has(slot)) {
-      downloads.set(slot, configuration.then(async () => {
+      const pending = loadSettings().then(async () => {
         if (!custom.has(slot)) return null;
-        const response = await fetch('/api/sounds/' + slot);
+        const response = await fetch('/api/sounds/' + slot, { cache: 'no-store' });
         return response.ok ? response.arrayBuffer() : null;
-      }).catch(() => null));
+      }).catch(() => null);
+      downloads.set(slot, pending);
+      pending.then(bytes => {
+        if (!bytes && downloads.get(slot) === pending) downloads.delete(slot);
+      });
     }
     return downloads.get(slot);
   }
@@ -59,7 +69,11 @@
 
   function customClip(slot, audio) {
     if (!decoded.has(slot)) {
-      decoded.set(slot, download(slot).then(bytes => bytes ? audio.decodeAudioData(bytes.slice(0)) : null).catch(() => null));
+      const pending = download(slot).then(bytes => bytes ? audio.decodeAudioData(bytes.slice(0)) : null).catch(() => null);
+      decoded.set(slot, pending);
+      pending.then(clip => {
+        if (!clip && decoded.get(slot) === pending) decoded.delete(slot);
+      });
     }
     return decoded.get(slot);
   }
@@ -97,17 +111,14 @@
     const audio = await resume();
     if (!audio || request !== playback) return false;
 
-    const customSound = previewFile
-      ? audio.decodeAudioData(await previewFile.arrayBuffer())
-      : customClip(slot, audio);
-    const clip = preview ? await customSound : await Promise.race([
-      customSound,
-      new Promise(resolve => setTimeout(() => resolve(null), 220)),
-    ]);
+    const clip = previewFile
+      ? await audio.decodeAudioData(await previewFile.arrayBuffer())
+      : await customClip(slot, audio);
+    if (preview && custom.has(slot) && !clip) return false;
     const buffer = clip || defaultClip(slot, audio);
     const elapsed = (performance.now() - started) / 1000;
     if (!buffer || request !== playback || document.hidden ||
-        (!preview && (!enabled() || elapsed >= (duration || 1)))) return false;
+        (!preview && (!enabled() || (duration && elapsed >= duration)))) return false;
 
     const source = audio.createBufferSource();
     const volume = audio.createGain();
@@ -121,17 +132,23 @@
       volume.disconnect();
       if (playing === source) playing = null;
     };
-    source.start(0, duration ? elapsed % buffer.duration : 0);
+    source.start(0);
     if (duration) source.stop(audio.currentTime + duration - elapsed);
     playing = source;
     return true;
   }
 
   window.HonestiSound = {
-    unlock() { if (enabled()) void resume(); },
+    unlock() {
+      if (!enabled()) return;
+      void resume().then(audio => {
+        if (audio && enabled()) for (const slot of pageSlots) void customClip(slot, audio);
+      });
+    },
     play(slot, duration) { void play(slot, duration).catch(() => {}); },
     stop,
   };
+  document.addEventListener('pointerdown', window.HonestiSound.unlock, { passive: true, capture: true });
   document.addEventListener('honesti-sound-change', () => {
     if (enabled()) prefetch();
     else stop();
@@ -160,7 +177,7 @@
   }
 
   async function saveSound(slot, data) {
-    await configuration;
+    await loadSettings();
     const response = await fetch('/api/admin/sounds', {
       method: 'POST',
       headers: {
@@ -176,7 +193,11 @@
     stop();
     downloads.delete(slot);
     decoded.delete(slot);
-    if (enabled()) void download(slot);
+    if (data) {
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+      downloads.set(slot, Promise.resolve(bytes.buffer));
+      if (enabled() && context) void customClip(slot, context);
+    }
   }
 
   for (const editor of document.querySelectorAll('[data-sound-settings]')) {
@@ -241,7 +262,7 @@
         } catch { status.textContent = 'Не удалось воспроизвести этот файл.'; }
       });
       update();
-      void configuration.then(update);
+      void loadSettings().then(update);
     }
   }
 })();
