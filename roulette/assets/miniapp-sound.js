@@ -3,8 +3,11 @@
     spin: 'Прокрутка рулетки',
     result: 'Результат рулетки',
     cart: 'Добавление в корзину',
+    music: 'Фоновая музыка магазина',
   };
   const pageSlots = document.body.dataset.sounds?.split(' ') || [];
+  const effectSlots = pageSlots.filter(slot => slot !== 'music');
+  const hasDefault = slot => slot === 'spin' || slot === 'result';
   const fileLimit = 2 * 1024 * 1024;
   const AudioContext = window.AudioContext || window.webkitAudioContext;
   const custom = new Set();
@@ -14,6 +17,8 @@
   let context;
   let playing;
   let media;
+  let background;
+  let backgroundSlot;
   let playback = 0;
 
   const enabled = () => window.HonestiPreferences?.soundEnabled !== false;
@@ -27,6 +32,33 @@
       }).catch(() => { configuration = null; });
     }
     return configuration;
+  }
+
+  function startBackground() {
+    if (!background || !enabled() || document.hidden || media?.preview || !background.paused) return;
+    // Autoplay can be denied until the webview receives a real tap.
+    void background.play().catch(() => {});
+  }
+
+  function updateBackground(changedSlot) {
+    const slot = custom.has('music') ? 'music' : custom.has('cart') ? 'cart' : null;
+    if (slot !== backgroundSlot || slot === changedSlot) {
+      if (background) background.pause();
+      backgroundSlot = slot;
+      background = slot ? new Audio('/api/sounds/' + slot + (changedSlot ? '?v=' + Date.now() : '')) : null;
+      if (background) {
+        background.loop = true;
+        background.volume = .35;
+      }
+    }
+    startBackground();
+  }
+
+  if (document.body.hasAttribute('data-store-music')) {
+    void loadSettings().then(() => updateBackground());
+    document.addEventListener('click', startBackground, { capture: true });
+    document.addEventListener('keydown', startBackground);
+    window.addEventListener('pageshow', startBackground);
   }
 
   function getContext() {
@@ -64,9 +96,13 @@
       player.removeAttribute('src');
       player.load();
       if (localUrl) URL.revokeObjectURL(localUrl);
-      if (status) status.textContent = message;
+      if (status) {
+        status.textContent = message;
+        startBackground();
+      }
     }
-    media = { player, close };
+    media = { player, close, preview: Boolean(status) };
+    if (status) background?.pause();
     if (status) status.textContent = 'Загружаем звук…';
     player.loop = duration > 0;
     player.onended = () => close();
@@ -102,7 +138,7 @@
   }
 
   function prefetch() {
-    if (enabled()) for (const slot of pageSlots) void download(slot);
+    if (enabled()) for (const slot of effectSlots) void download(slot);
   }
 
   function customClip(slot, audio) {
@@ -117,7 +153,7 @@
   }
 
   function defaultClip(slot, audio) {
-    if (slot !== 'spin' && slot !== 'result') return null;
+    if (!hasDefault(slot)) return null;
     if (defaults.has(slot)) return defaults.get(slot);
     const rate = audio.sampleRate;
     const spin = slot === 'spin';
@@ -144,6 +180,7 @@
 
   async function play(slot, duration = 0, preview = false) {
     if ((!enabled() && !preview) || document.hidden) return false;
+    if (!preview && slot === backgroundSlot && !background?.paused) return false;
     if (custom.has(slot) && context?.state !== 'running') {
       playMedia(slot, null, duration);
       return true;
@@ -187,7 +224,7 @@
     unlock() {
       if (!enabled()) return;
       void resume().then(audio => {
-        if (audio && enabled()) for (const slot of pageSlots) void customClip(slot, audio);
+        if (audio && enabled()) for (const slot of effectSlots) void customClip(slot, audio);
       });
     },
     play(slot, duration) { void play(slot, duration).catch(() => {}); },
@@ -195,11 +232,24 @@
   };
   document.addEventListener('pointerdown', window.HonestiSound.unlock, { passive: true, capture: true });
   document.addEventListener('honesti-sound-change', () => {
-    if (enabled()) prefetch();
-    else stop();
+    if (enabled()) {
+      prefetch();
+      startBackground();
+    } else {
+      background?.pause();
+      stop();
+    }
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  window.addEventListener('pagehide', stop);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      background?.pause();
+      stop();
+    } else startBackground();
+  });
+  window.addEventListener('pagehide', () => {
+    stop();
+    background?.pause();
+  });
   prefetch();
 
   function validateFile(file) {
@@ -241,10 +291,12 @@
     if (data) {
       const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
       downloads.set(slot, Promise.resolve(bytes.buffer));
-      if (enabled() && context) void customClip(slot, context);
+      if (slot !== 'music' && enabled() && context) void customClip(slot, context);
     }
+    if (slot === 'cart' || slot === 'music') updateBackground(slot);
   }
 
+  const refreshEditors = [];
   for (const editor of document.querySelectorAll('[data-sound-settings]')) {
     for (const slot of editor.dataset.soundSettings.split(' ')) {
       const form = document.createElement('form');
@@ -256,7 +308,7 @@
         <div class="sound-actions">
           <button type="submit">Загрузить</button>
           <button type="button" data-preview>Прослушать</button>
-          <button type="button" data-reset disabled>${slot === 'cart' ? 'Убрать звук' : 'Вернуть стандартный'}</button>
+          <button type="button" data-reset disabled>${hasDefault(slot) ? 'Вернуть стандартный' : 'Убрать звук'}</button>
         </div>
         <p role="status"></p>`;
       editor.append(form);
@@ -269,9 +321,10 @@
 
       function update() {
         form.querySelector('[data-current-sound]').textContent = custom.has(slot) ? 'Загружен ваш звук' :
-          slot === 'cart' ? 'Звук не задан' : 'Стандартный звук';
+          hasDefault(slot) ? 'Стандартный звук' :
+          slot === 'music' && custom.has('cart') ? 'При входе играет загруженный звук корзины' : 'Звук не задан';
         for (const button of form.querySelectorAll('button')) button.disabled = busy;
-        preview.disabled = busy || (!file.files.length && slot === 'cart' && !custom.has(slot));
+        preview.disabled = busy || (!file.files.length && !hasDefault(slot) && !custom.has(slot));
         reset.disabled = busy || !custom.has(slot);
         file.disabled = busy;
       }
@@ -284,6 +337,7 @@
           await saveSound(slot, await data());
           form.reset();
           status.textContent = 'Сохранено.';
+          for (const refresh of refreshEditors) refresh();
         } catch (error) { status.textContent = error.message; }
         finally { busy = false; update(); }
       }
@@ -311,6 +365,7 @@
         } catch { status.textContent = 'Не удалось воспроизвести этот файл.'; }
       });
       update();
+      refreshEditors.push(update);
       void loadSettings().then(update);
     }
   }
