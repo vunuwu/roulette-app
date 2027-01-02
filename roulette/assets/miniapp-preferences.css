@@ -1,0 +1,124 @@
+.miniapp-preferences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.miniapp-preferences button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink, var(--text));
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.miniapp-preferences button:focus-visible { outline: 2px solid var(--accent, var(--mint)); outline-offset: 3px }
+.miniapp-preferences button:is([data-theme-toggle][aria-pressed="true"], [data-sound-toggle][aria-pressed="false"]) {
+  background: var(--tint);
+  border-color: var(--accent, var(--mint));
+}
+.store-meta .miniapp-preferences { margin-bottom: 8px }
+.roulette-page .page-header, .games-page nav { flex-wrap: wrap }
+
+.sound-settings form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.sound-settings label { margin: 0; font-weight: 700 }
+.sound-settings input[type="file"] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: 13px;
+}
+.sound-settings ::file-selector-button {
+  margin-inline-end: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.sound-settings .sound-actions { display: flex; flex-wrap: wrap; gap: 6px }
+.sound-settings p { margin: 0; color: var(--mute); font-size: 13px; overflow-wrap: anywhere }
+.sound-settings [role="status"]:empty { display: none }
+
+:root[data-honesti-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111627;
+  --panel: #1c2338;
+  --ink: #f0efff;
+  --text: var(--ink);
+  --mute: #b6bfd9;
+  --muted: var(--mute);
+  --accent: #bcb1ff;
+  --accent-ink: #221941;
+  --mint: var(--accent);
+  --gold: #f4cd99;
+  --line: #46506e;
+  --tint: #29324e;
+  --warm-panel: #382c30;
+  --warm-line: #8d6a53;
+  --glass-control: linear-gradient(155deg, #47577ab3, #26334cd9 53%, #302946ce);
+  --glass-selected: linear-gradient(155deg, #64739fd9, #454573ce 45%, #463663dd);
+  --glass-control-edge: #8799c79e;
+  --glass-control-depth: inset 0 1px 1px #e4ecff8a, inset 0 -1px 3px #10142baa,
+    inset 2px 0 3px #7797c64a, inset -2px 0 3px #c5a6fa38, 0 3px 7px #090f2399;
+  --glass-control-reflection: radial-gradient(ellipse at 27% -16%, #b8caff71, transparent 62%),
+    radial-gradient(ellipse at 80% 130%, #878ddf6b, transparent 62%);
+}
+
+[data-honesti-theme="dark"] :is(body.store-page, .roulette-page, .games-page, .quiz-page) {
+  background: radial-gradient(ellipse at 85% 0, #263653 0%, transparent 52%), var(--bg);
+  color: var(--ink);
+}
+[data-honesti-theme="dark"] .water-control::after {
+  background: radial-gradient(ellipse at 50% 25%, #b9c9ff49, transparent 70%);
+}
+[data-honesti-theme="dark"] .glass-track {
+  background: linear-gradient(170deg, #141c30, #232940);
+  box-shadow: inset 0 1px 3px #0e1327a1, 0 1px 1px #788ba23b;
+}
+[data-honesti-theme="dark"] :is(.category-bar .shop-tab.active, .game-tabs button[aria-pressed="true"], #activeFilters .active-filter) {
+  border-color: var(--glass-control-edge);
+  color: var(--ink);
+}
+[data-honesti-theme="dark"] .glass-track[data-glass-ready] > button.water-control { border-color: transparent }
+[data-honesti-theme="dark"] .category-bar .shop-tab.active small { color: var(--mute) }
+[data-honesti-theme="dark"] .catalog-heading { border-color: var(--line); background: var(--panel) }
+[data-honesti-theme="dark"] .catalog-heading::after {
+  background: linear-gradient(90deg, #161d30 5%, #1b2540 29%, #1b2342b3 52%, transparent 87%),
+    linear-gradient(0deg, #15192a9c, transparent 74%);
+}
+[data-honesti-theme="dark"] .store-main .products :is(.gallery, .card-placeholder) { background: var(--tint) }
+[data-honesti-theme="dark"] :is(.store-page .shop-filters, .store-page .admin-overlay, .store-page .sheet, .roulette-page, .quiz-page, .games-page) :is(input:not([type="checkbox"]), select, textarea) {
+  background: var(--tint);
+  color: var(--ink);
+}
+[data-honesti-theme="dark"] .store-page .shop-filters button { background: var(--tint) }
+[data-honesti-theme="dark"] .store-page .sheet #mClose { background: var(--tint); color: var(--ink) }
+[data-honesti-theme="dark"] :is(.store-page .sheet #autoBuyBtn, .roulette-page #paidSpin, .roulette-page #result, .roulette-page .spin-actions.paid, .games-page .prize, .quiz-page :is(.reward-promise, .reward-item)) {
+  border-color: var(--warm-line);
+}
+[data-honesti-theme="dark"] :is(.store-page .sheet #autoBuyBtn, .roulette-page #paidSpin, .games-page .prize, .quiz-page :is(.reward-promise, .reward-item)) {
+  background: var(--warm-panel);
+  color: var(--gold);
+}
+[data-honesti-theme="dark"] :is(.games-page, .quiz-page) .primary { color: var(--accent-ink) }
+[data-honesti-theme="dark"] .store-page :is(.detail-availability, .detail-availability.unavailable) { background: var(--tint); border-color: var(--line); color: var(--ink) }
+[data-honesti-theme="dark"] .store-page .filter-error { color: #ffb1c1 }
+[data-honesti-theme="dark"] .store-page :is(.product-admin-actions, .admin-overlay, .store-admin-menu) button:not(.delete, .admin-stock, .admin-primary, .active, [aria-pressed="true"], :disabled) {
+  background: var(--tint);
+  border-color: var(--line);
+  color: var(--ink);
+}

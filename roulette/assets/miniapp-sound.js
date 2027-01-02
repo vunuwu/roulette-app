@@ -1,0 +1,247 @@
+(() => {
+  const labels = {
+    spin: 'Прокрутка рулетки',
+    result: 'Результат рулетки',
+    cart: 'Добавление в корзину',
+  };
+  const pageSlots = document.body.dataset.sounds?.split(' ') || [];
+  const fileLimit = 2 * 1024 * 1024;
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  const custom = new Set();
+  const downloads = new Map();
+  const decoded = new Map();
+  const defaults = new Map();
+  let context;
+  let playing;
+  let playback = 0;
+
+  const enabled = () => window.HonestiPreferences?.soundEnabled !== false;
+  const configuration = fetch('/api/sounds').then(async response => {
+    if (!response.ok) return;
+    const data = await response.json();
+    for (const slot of pageSlots) if (data.custom?.includes(slot)) custom.add(slot);
+  }).catch(() => {});
+
+  function getContext() {
+    if (!context && AudioContext) context = new AudioContext();
+    return context;
+  }
+
+  async function resume() {
+    try {
+      const audio = getContext();
+      if (audio && audio.state !== 'running') await audio.resume();
+      return audio;
+    } catch { return null; }
+  }
+
+  function stop() {
+    playback++;
+    if (playing) playing.stop();
+    playing = null;
+    return playback;
+  }
+
+  function download(slot) {
+    if (!downloads.has(slot)) {
+      downloads.set(slot, configuration.then(async () => {
+        if (!custom.has(slot)) return null;
+        const response = await fetch('/api/sounds/' + slot);
+        return response.ok ? response.arrayBuffer() : null;
+      }).catch(() => null));
+    }
+    return downloads.get(slot);
+  }
+
+  function prefetch() {
+    if (enabled()) for (const slot of pageSlots) void download(slot);
+  }
+
+  function customClip(slot, audio) {
+    if (!decoded.has(slot)) {
+      decoded.set(slot, download(slot).then(bytes => bytes ? audio.decodeAudioData(bytes.slice(0)) : null).catch(() => null));
+    }
+    return decoded.get(slot);
+  }
+
+  function defaultClip(slot, audio) {
+    if (slot !== 'spin' && slot !== 'result') return null;
+    if (defaults.has(slot)) return defaults.get(slot);
+    const rate = audio.sampleRate;
+    const spin = slot === 'spin';
+    const buffer = audio.createBuffer(1, Math.ceil(rate * (spin ? 3.2 : .3)), rate);
+    const samples = buffer.getChannelData(0);
+    const count = spin ? 23 : 1;
+
+    for (let tick = 0; tick < count; tick++) {
+      const start = spin ? Math.floor(rate * 3.13 * (tick / (count - 1)) ** 1.65) : 0;
+      const end = Math.min(samples.length - start, Math.round(rate * (spin ? .035 : .3)));
+      for (let sample = 0; sample < end; sample++) {
+        const time = sample / rate;
+        const noise = Math.random() * 2 - 1;
+        const impact = noise * (spin ? .19 : .11) * Math.exp(-time * (spin ? 165 : 72));
+        const resonance = Math.sin(time * Math.PI * 2 * (spin ? 350 : 167 - 150 * time));
+        const attack = Math.min(1, time * 1200);
+        samples[start + sample] += attack * (impact + resonance * (spin ? .13 : .28) * Math.exp(-time * (spin ? 142 : 21)));
+      }
+    }
+
+    defaults.set(slot, buffer);
+    return buffer;
+  }
+
+  async function play(slot, duration = 0, previewFile = null, preview = false) {
+    if ((!enabled() && !preview) || document.hidden) return false;
+    const request = stop();
+    const started = performance.now();
+    const audio = await resume();
+    if (!audio || request !== playback) return false;
+
+    const customSound = previewFile
+      ? audio.decodeAudioData(await previewFile.arrayBuffer())
+      : customClip(slot, audio);
+    const clip = preview ? await customSound : await Promise.race([
+      customSound,
+      new Promise(resolve => setTimeout(() => resolve(null), 220)),
+    ]);
+    const buffer = clip || defaultClip(slot, audio);
+    const elapsed = (performance.now() - started) / 1000;
+    if (!buffer || request !== playback || document.hidden ||
+        (!preview && (!enabled() || elapsed >= (duration || 1)))) return false;
+
+    const source = audio.createBufferSource();
+    const volume = audio.createGain();
+    volume.gain.value = clip ? .45 : .65;
+    source.buffer = buffer;
+    source.loop = duration > 0 && Boolean(clip);
+    source.connect(volume);
+    volume.connect(audio.destination);
+    source.onended = () => {
+      source.disconnect();
+      volume.disconnect();
+      if (playing === source) playing = null;
+    };
+    source.start(0, duration ? elapsed % buffer.duration : 0);
+    if (duration) source.stop(audio.currentTime + duration - elapsed);
+    playing = source;
+    return true;
+  }
+
+  window.HonestiSound = {
+    unlock() { if (enabled()) void resume(); },
+    play(slot, duration) { void play(slot, duration).catch(() => {}); },
+    stop,
+  };
+  document.addEventListener('honesti-sound-change', () => {
+    if (enabled()) prefetch();
+    else stop();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  window.addEventListener('pagehide', stop);
+  prefetch();
+
+  function validateFile(file) {
+    if (!file) throw Error('Выберите аудиофайл.');
+    if (!file.size || file.size > fileLimit) throw Error('Размер файла должен быть от 1 байта до 2 МБ.');
+  }
+
+  async function encodeFile(file) {
+    const audio = getContext();
+    if (audio) {
+      try { await audio.decodeAudioData(await file.arrayBuffer()); }
+      catch { throw Error('Не удалось прочитать аудио. Попробуйте выбрать другой файл.'); }
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(Error('Не удалось прочитать файл.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function saveSound(slot, data) {
+    await configuration;
+    const response = await fetch('/api/admin/sounds', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Telegram-Init-Data': window.Telegram?.WebApp?.initData || '',
+      },
+      body: JSON.stringify({ slot, data }),
+    });
+    const settings = await response.json();
+    if (!response.ok) throw Error(settings.error || 'Не удалось сохранить звук.');
+    if (settings.custom.includes(slot)) custom.add(slot);
+    else custom.delete(slot);
+    stop();
+    downloads.delete(slot);
+    decoded.delete(slot);
+    if (enabled()) void download(slot);
+  }
+
+  for (const editor of document.querySelectorAll('[data-sound-settings]')) {
+    for (const slot of editor.dataset.soundSettings.split(' ')) {
+      const form = document.createElement('form');
+      form.innerHTML = `
+        <label>${labels[slot]}
+          <input type="file" name="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,.mp3,.wav,.ogg,.m4a">
+        </label>
+        <p data-current-sound></p>
+        <div class="sound-actions">
+          <button type="submit">Загрузить</button>
+          <button type="button" data-preview>Прослушать</button>
+          <button type="button" data-reset disabled>${slot === 'cart' ? 'Убрать звук' : 'Вернуть стандартный'}</button>
+        </div>
+        <p role="status"></p>`;
+      editor.append(form);
+
+      const file = form.elements.file;
+      const status = form.querySelector('[role="status"]');
+      const preview = form.querySelector('[data-preview]');
+      const reset = form.querySelector('[data-reset]');
+      let busy = false;
+
+      function update() {
+        form.querySelector('[data-current-sound]').textContent = custom.has(slot) ? 'Загружен ваш звук' :
+          slot === 'cart' ? 'Звук не задан' : 'Стандартный звук';
+        for (const button of form.querySelectorAll('button')) button.disabled = busy;
+        preview.disabled = busy || (!file.files.length && slot === 'cart' && !custom.has(slot));
+        reset.disabled = busy || !custom.has(slot);
+        file.disabled = busy;
+      }
+
+      async function change(data) {
+        busy = true;
+        update();
+        status.textContent = 'Сохраняем…';
+        try {
+          await saveSound(slot, await data());
+          form.reset();
+          status.textContent = 'Сохранено.';
+        } catch (error) { status.textContent = error.message; }
+        finally { busy = false; update(); }
+      }
+
+      file.addEventListener('change', update);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (busy) return;
+        const selected = file.files[0];
+        try { validateFile(selected); }
+        catch (error) { status.textContent = error.message; return; }
+        void change(() => encodeFile(selected));
+      });
+      reset.addEventListener('click', () => { if (!busy) void change(() => null); });
+      preview.addEventListener('click', async () => {
+        const selected = file.files[0];
+        status.textContent = '';
+        try {
+          if (selected) validateFile(selected);
+          if (!await play(slot, 0, selected || null, true)) status.textContent = 'Не удалось воспроизвести звук.';
+        } catch { status.textContent = 'Не удалось воспроизвести этот файл.'; }
+      });
+      update();
+      void configuration.then(update);
+    }
+  }
+})();
