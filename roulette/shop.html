@@ -808,8 +808,11 @@ body.store-page {
 }
 </style>
 <link rel="stylesheet" href="/assets/water-controls.css?v=2">
+<link rel="stylesheet" href="/assets/miniapp-preferences.css">
+<script src="/assets/miniapp-preferences.js"></script>
 <script defer src="/assets/water-controls.js"></script>
-</head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
+<script defer src="/assets/miniapp-sound.js"></script>
+</head><body class="store-page" data-sounds="cart"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
   <a class="store-games water-control" href="/roulette.html">Игры</a>
@@ -820,6 +823,7 @@ body.store-page {
   <a class="store-reviews" href="/reviews?from=shop"><span aria-hidden="true">★</span> <span id="reviewsSummary">Отзывы покупателей</span></a>
 </div>
 <div class="store-meta">
+  <div class="miniapp-preferences" data-miniapp-preferences data-sound-controls role="group" aria-label="Тема и звук" hidden></div>
   <p id="shopBonusWallet" class="muted" hidden></p>
   <details id="storeAdminTools" class="store-admin-tools" hidden>
     <summary>Управление</summary>
@@ -935,6 +939,10 @@ body.store-page {
 </section>
 <section id="managerAdmin" class="admin" hidden><h2>👥 Менеджеры и права</h2><p class="muted">Укажите числовой Telegram ID. Только владелец может выдавать и отзывать права.</p><label>Telegram ID<input id="managerId" inputmode="numeric" placeholder="Например, 123456789"></label><div id="managerRights"><label><input type="checkbox" value="catalog_preview" style="width:auto"> Просмотр тестового каталога</label><label><input type="checkbox" value="supplier_links" style="width:auto"> Ссылки на товары RoboGames</label><label><input type="checkbox" value="products" style="width:auto"> Управление товарами</label><label><input type="checkbox" value="stock" style="width:auto"> Склад, данные аккаунтов и цена Stars</label><label><input type="checkbox" value="purchase_archive" style="width:auto"> Просмотр архива покупок</label><label><input type="checkbox" value="review_invites" style="width:auto"> Создание ссылок для отзывов</label><label><input type="checkbox" value="review_moderation" style="width:auto"> Скрытие и возврат отзывов</label></div><button id="managerSave" type="button">Сохранить права</button><div id="managerStatus" class="status"></div><div id="managerList"></div></section>
 <section id="storeSettings" class="admin" hidden><h2>Настройки магазина</h2>
+    <details class="sound-settings"><summary>Звук магазина</summary>
+      <p>Файл MP3, WAV, OGG или M4A до 2 МБ.</p>
+      <div data-sound-settings="cart"></div>
+    </details>
     <details id="legalEditor"><summary>Документы</summary>
       <p style="color:var(--mute);font-size:13px">Можно заполнить текст, ссылку или оба поля. Сохранённые изменения видны в магазине.</p>
       <div id="legalLoadStatus" role="status"></div>
@@ -1610,6 +1618,7 @@ function addToCart(id){
     if(!product?.priceKopecks || !(product.quantity>0))return;
     cart.set(id,1);
     syncCart();
+    window.HonestiSound?.play('cart');
   }
   showCart();
 }
@@ -1652,6 +1661,7 @@ function showCart(){
     if(delta)cart.set(id,cart.get(id)+delta);
     else cart.delete(id);
     syncCart();
+    if(delta>0)window.HonestiSound?.play('cart');
     showCart();
   });
   $('cartReturn').onclick=closeProduct;
