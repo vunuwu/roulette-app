@@ -13,7 +13,7 @@
     link.textContent = label;
     link.href = url;
     if (url.startsWith('/legal/')) link.dataset.legalLink = '';
-    link.style.cssText = 'display:grid;place-items:center;flex:1 1 150px;min-height:44px;padding:8px;border:1px solid rgba(225,255,246,.24);border-radius:14px;background:rgba(215,255,240,.07);color:inherit;text-align:center;text-decoration:none;font-size:12px;box-sizing:border-box';
+    link.style.cssText = 'display:grid;place-items:center;flex:1 1 150px;min-height:44px;padding:8px;border:1px solid var(--line, rgba(225,255,246,.24));border-radius:var(--round-button, 14px);background:var(--tint, rgba(215,255,240,.07));color:inherit;text-align:center;text-decoration:none;font-size:12px;box-sizing:border-box';
     footer.appendChild(link);
   }
 
