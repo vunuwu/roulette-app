@@ -3,10 +3,12 @@
     spin: 'Прокрутка рулетки',
     result: 'Результат рулетки',
     cart: 'Добавление в корзину',
-    music: 'Фоновая музыка магазина',
+    music: 'Фоновая музыка на всех страницах',
   };
   const pageSlots = document.body.dataset.sounds?.split(' ') || [];
   const effectSlots = pageSlots.filter(slot => slot !== 'music');
+  const musicKey = 'honestistore-background-position';
+  let trackVersion = '';
   const hasDefault = slot => slot === 'spin' || slot === 'result';
   const fileLimit = 2 * 1024 * 1024;
   const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -28,10 +30,31 @@
       configuration = fetch('/api/sounds', { cache: 'no-store' }).then(async response => {
         if (!response.ok) throw Error('Не удалось получить настройки звука.');
         const data = await response.json();
-        for (const slot of pageSlots) if (data.custom.includes(slot)) custom.add(slot);
+        trackVersion = data.trackVersion || '';
+        for (const slot of data.custom) custom.add(slot);
       }).catch(() => { configuration = null; });
     }
     return configuration;
+  }
+
+  function rememberPosition() {
+    if (!background || !background.readyState || background.seeking) return;
+    try {
+      sessionStorage.setItem(musicKey, JSON.stringify({
+        slot: backgroundSlot, version: trackVersion, time: background.currentTime,
+      }));
+    } catch {}
+  }
+
+  function restorePosition() {
+    if (!background || !Number.isFinite(background.duration) || !background.duration) return;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(musicKey));
+      if (saved?.slot === backgroundSlot && saved.version === trackVersion &&
+          Number.isFinite(saved.time) && saved.time >= 0) {
+        background.currentTime = saved.time % background.duration;
+      }
+    } catch {}
   }
 
   function startBackground() {
@@ -43,22 +66,29 @@
   function updateBackground(changedSlot) {
     const slot = custom.has('music') ? 'music' : custom.has('cart') ? 'cart' : null;
     if (slot !== backgroundSlot || slot === changedSlot) {
-      if (background) background.pause();
+      if (background) {
+        background.onloadedmetadata = null;
+        background.pause();
+      }
       backgroundSlot = slot;
       background = slot ? new Audio('/api/sounds/' + slot + (changedSlot ? '?v=' + Date.now() : '')) : null;
       if (background) {
         background.loop = true;
         background.volume = .35;
+        if (!changedSlot) background.onloadedmetadata = restorePosition;
       }
     }
     startBackground();
   }
 
-  if (document.body.hasAttribute('data-store-music')) {
+  if (window.self === window.top && document.body.hasAttribute('data-store-music')) {
     void loadSettings().then(() => updateBackground());
     document.addEventListener('click', startBackground, { capture: true });
     document.addEventListener('keydown', startBackground);
-    window.addEventListener('pageshow', startBackground);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) restorePosition();
+      startBackground();
+    });
   }
 
   function getContext() {
@@ -230,7 +260,9 @@
     play(slot, duration) { void play(slot, duration).catch(() => {}); },
     stop,
   };
-  document.addEventListener('pointerdown', window.HonestiSound.unlock, { passive: true, capture: true });
+  if (effectSlots.length) {
+    document.addEventListener('pointerdown', window.HonestiSound.unlock, { passive: true, capture: true });
+  }
   document.addEventListener('honesti-sound-change', () => {
     if (enabled()) {
       prefetch();
@@ -242,11 +274,13 @@
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      rememberPosition();
       background?.pause();
       stop();
     } else startBackground();
   });
   window.addEventListener('pagehide', () => {
+    rememberPosition();
     stop();
     background?.pause();
   });
@@ -283,6 +317,7 @@
     });
     const settings = await response.json();
     if (!response.ok) throw Error(settings.error || 'Не удалось сохранить звук.');
+    trackVersion = settings.trackVersion || '';
     if (settings.custom.includes(slot)) custom.add(slot);
     else custom.delete(slot);
     stop();
