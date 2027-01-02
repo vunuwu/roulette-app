@@ -221,7 +221,7 @@ a.back{border:1px solid rgba(236,255,248,.2);border-radius:999px;background:rgba
 .products{gap:16px;margin-top:20px}.card{border:1px solid rgba(223,255,247,.15);border-radius:24px;background:linear-gradient(155deg,rgba(170,226,214,.13),rgba(143,189,206,.06));box-shadow:0 15px 38px rgba(0,0,0,.15),inset 0 1px rgba(255,255,255,.08);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 .card.clickable:hover{border-color:rgba(210,255,236,.38);box-shadow:0 20px 42px rgba(0,0,0,.22)}.card .gallery,.gallery{background:radial-gradient(ellipse at 50% 25%,rgba(112,186,170,.24),rgba(12,34,46,.18) 80%)}
 .card .gallery-main{height:225px}.body{padding:18px}.body h2{font-size:17px}.card .meta{border-top-color:rgba(224,255,247,.1)}.price{color:#e3fff0}.more{color:#bcebd7}
-button,#reviewsRefresh,#filterReset,#reviewInviteCopy,.admin-launch{border:1px solid rgba(225,255,246,.19);border-radius:14px;background:linear-gradient(135deg,rgba(215,255,240,.16),rgba(159,221,210,.07));color:#effff8;box-shadow:inset 0 1px rgba(255,255,255,.09);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+button,#reviewsRefresh,#filterReset,.admin-launch{border:1px solid rgba(225,255,246,.19);border-radius:14px;background:linear-gradient(135deg,rgba(215,255,240,.16),rgba(159,221,210,.07));color:#effff8;box-shadow:inset 0 1px rgba(255,255,255,.09);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 .autobuy{min-height:50px;background:linear-gradient(135deg,rgba(252,224,162,.33),rgba(212,176,106,.16));border-color:rgba(255,229,173,.32);color:#fff4d4}.autobuy[disabled]{background:rgba(255,255,255,.06);color:#9fb1b2}
 .mgr{background:linear-gradient(135deg,rgba(172,247,220,.26),rgba(114,198,190,.14));color:#f4fff9}.mgr-copy,.mgr-row+.copy{background:rgba(220,255,245,.08)}
 .review-item,.emote-choices label{background:rgba(212,255,243,.045);border-color:rgba(225,255,245,.1)}
@@ -721,10 +721,49 @@ body.store-page {
   background: #f6f8ff;
   border-color: var(--line);
 }
-.store-page :is(.admin, .admin-overlay, .store-admin-menu, .sheet) button:not(.autobuy, #cartAdd, #mClose) {
+.store-page :is(.admin:not(:where(.admin-overlay .admin)), .sheet) button:not(.autobuy, #cartAdd, #mClose) {
   color: var(--ink);
   background: var(--tint);
   border-color: var(--line);
+}
+.store-page :is(.product-admin-actions, .admin-overlay, .store-admin-menu) button {
+  min-height: 44px;
+  border: 1px solid #9a93c4;
+  background: #e8e4fa;
+  color: #302456;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.store-page :is(.product-admin-actions, .admin-overlay, .store-admin-menu) button:is(.admin-primary, :where(.admin-nav) .active, .locker-pick:where([aria-pressed="true"])) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.store-page .product-admin-actions .admin-stock {
+  border-color: #1b595b;
+  background: #1b595b;
+  color: #fff;
+}
+.store-page :is(.product-admin-actions, .admin-overlay) button.delete {
+  border-color: #8e2947;
+  background: #8e2947;
+  color: #fff;
+}
+.store-page :is(.product-admin-actions, .admin-overlay, .store-admin-menu) button:disabled {
+  border-color: var(--line);
+  background: #eef0f7;
+  color: var(--mute);
+  cursor: not-allowed;
+}
+.store-page :is(.product-admin-actions, .admin-overlay, .store-admin-menu) button:not(:disabled):hover { filter: brightness(.94) }
+.store-page .product-admin-actions { flex-wrap: wrap; gap: 5px; padding: 3px }
+.store-page .product-admin-actions button {
+  flex: 1 1 68px;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .store-page .sheet #mClose { background: #fff; color: var(--ink); border-color: var(--line) }
 .store-page :is(.review-item, .toast) { color: var(--ink); background: var(--panel); border-color: var(--line) }
@@ -768,7 +807,8 @@ body.store-page {
   .store-brand img { width: 24px; height: 24px }
 }
 </style>
-<link rel="stylesheet" href="/assets/water-controls.css">
+<link rel="stylesheet" href="/assets/water-controls.css?v=2">
+<script defer src="/assets/water-controls.js"></script>
 </head><body class="store-page"><canvas id="snow" aria-hidden="true"></canvas><main class="store-main">
 <header class="store-header">
   <a class="store-brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="28" height="28"><span translate="no">HonestiStore</span></a>
@@ -784,13 +824,13 @@ body.store-page {
   <details id="storeAdminTools" class="store-admin-tools" hidden>
     <summary>Управление</summary>
     <div class="store-admin-menu">
-      <button id="adminLaunch" class="admin-launch" type="button" hidden>Управление магазином</button>
+      <button id="adminLaunch" class="admin-launch admin-primary" type="button" hidden>Управление магазином</button>
       <button id="catalogPreviewLaunch" class="admin-launch" type="button" hidden>Тестовый каталог</button>
     </div>
   </details>
 </div>
 <div class="category-bar">
-  <div class="shop-tabs" id="shopTabs" role="group" aria-label="Разделы каталога"></div>
+  <div class="shop-tabs glass-track" id="shopTabs" role="group" aria-label="Разделы каталога"></div>
   <button id="copyCategoryLink" type="button" aria-label="Скопировать ссылку на раздел" hidden>Ссылка</button>
 </div>
 <input id="categoryLinkValue" type="url" readonly hidden aria-label="Ссылка на раздел каталога">
@@ -946,7 +986,7 @@ body.store-page {
 <label>Название<input id="name" maxlength="120" placeholder="Название товара"></label>
 <label>Ссылка на шкафчик (необязательно)<input id="lockerLink" type="url" placeholder="Вставьте короткую ссылку из бота"></label><button id="lockerApply" type="button">Подставить количество скинов</button><div id="lockerStatus" class="status" aria-live="polite"></div><div class="locker-photo-tools"><button id="lockerLoadItems" type="button">🎨 Выбрать предметы для фото</button><div id="lockerPhotoOptions" hidden><p class="muted">Нажмите на предметы, которые должны быть на фото. Повторное нажатие убирает выбор.</p><input id="lockerItemSearch" type="search" placeholder="Поиск предметов"><div id="lockerPicker" class="locker-picker"></div><button id="lockerMakePhoto" type="button">📷 Создать фото товара</button><div class="locker-names"><p class="muted">Выберите предметы с фото, названия которых добавить в название товара.</p><div id="lockerNamePicker"></div><button id="lockerApplyNames" type="button">Добавить выбранные названия</button><div id="lockerNameStatus" class="status" aria-live="polite"></div></div></div><div id="lockerPhotoStatus" class="status" aria-live="polite"></div></div><label>Количество скинов (необязательно)<input id="skinCount" type="number" min="0" max="1000000" step="1" placeholder="Например, 150"></label><label>Описание<textarea id="description" rows="3" maxlength="2000" placeholder="Описание и характеристики"></textarea></label>
 <div class="grid"><label>Цена в рублях, до 10 000 ₽<input id="price" inputmode="decimal" maxlength="24" placeholder="500 ₽" required></label><label>Количество<input id="quantity" type="number" min="0" max="1000000" value="1"></label></div>
-<button id="save">Сохранить товар</button> <button id="cancel" class="delete" hidden>Отмена</button><div id="status" class="status"></div>
+<button id="save" class="admin-primary" type="button">Сохранить товар</button> <button id="cancel" type="button" hidden>Отмена</button><div id="status" class="status"></div>
 </div><div id="stockBox" class="stockbox" hidden>
   <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong id="stockProductName">Данные оффера</strong><button type="button" id="stockClose">Закрыть</button></div>
   <h3 style="margin:0 0 8px;font-size:15px">⚡ Авто-выдача аккаунтов</h3>
@@ -962,7 +1002,7 @@ body.store-page {
     <div id="bulkAccounts"><label>Добавить аккаунты на склад — по одному в строке (например, login:password)<textarea id="stockLines" rows="4" placeholder="login1:pass1&#10;login2:pass2"></textarea></label><button type="button" id="stockAddBtn">➕ Добавить на склад</button></div>
     <div id="stockStatus" class="status"></div>
   </div>
-  <button type="button" id="quickPublish" style="width:100%;margin-top:12px">✅ Сохранить и опубликовать товар</button>
+  <button type="button" id="quickPublish" class="admin-primary" style="width:100%;margin-top:12px">✅ Сохранить и опубликовать товар</button>
 </div>
 </section>
 </div></div>
@@ -1741,7 +1781,10 @@ function renderCategories(){
   const tabs=categories.filter(c=>!categoriesWithoutTabs.has(c.id)&&!c.hidden);
   if(tab!=='all_accounts'&&!tabs.some(c=>c.id===tab))tab='all_accounts';
   const select=$('category'), current=select.value, tabHost=$('shopTabs'), managed=$('managedCategories');
-  tabHost.replaceChildren();
+  const focusedCategory = document.activeElement?.dataset.categoryId;
+  const tabButtons = document.createDocumentFragment();
+  let nextFocus;
+  tabHost.querySelectorAll('.shop-tab').forEach(button=>button.remove());
   select.replaceChildren();
   managed.replaceChildren();
 
@@ -1749,6 +1792,7 @@ function renderCategories(){
     const button=document.createElement('button');
     button.type='button';
     button.className='shop-tab water-control'+(c.id===tab?' active':'');
+    button.dataset.categoryId=c.id;
     button.setAttribute('aria-pressed',String(c.id===tab));
     button.textContent=c.name;
     if(c.subtitle){
@@ -1763,8 +1807,11 @@ function renderCategories(){
       renderCategories();
       load();
     };
-    tabHost.appendChild(button);
+    if(c.id===focusedCategory)nextFocus=button;
+    tabButtons.appendChild(button);
   }
+  tabHost.appendChild(tabButtons);
+  nextFocus?.focus({preventScroll:true});
 
   for(const c of categories){
     const title=`${c.icon} ${c.name}${c.subtitle?' — '+c.subtitle:''}`.trim();
@@ -1775,6 +1822,7 @@ function renderCategories(){
     const row=document.createElement('div'), button=document.createElement('button');
     const custom=c.id.startsWith('custom_');
     button.type='button';
+    button.classList.toggle('delete',custom);
     button.textContent=custom?'Удалить раздел':c.hidden?'Показать вкладку':'Скрыть вкладку';
     button.onclick=async()=>{
       if(custom&&!confirm('Удалить раздел «'+c.name+'»?'))return;
@@ -1846,9 +1894,9 @@ function renderCatalog() {
         </div>
         ${!inStock?'<span class="product-stock">Нет в наличии</span>':""}
         ${inStock&&price?`<button class="autobuy" type="button" data-cart-id="${id}" onclick="addToCart(${id})">В корзину</button>`:""}
-        ${window.__isAdmin||window.__stock?`<div>ID товара: ${id}</div><div class="actions">
-          ${window.__isAdmin?`<button onclick="edit(${id})">Изменить</button><button class="delete" onclick="removeProduct(${id})">Удалить</button>`:""}
-          ${window.__stock&&catOf(p)!=="stock"?`<button onclick="edit(${id})">Склад</button>`:""}
+        ${window.__isAdmin||window.__stock?`<div>ID товара: ${id}</div><div class="actions product-admin-actions">
+          ${window.__isAdmin?`<button class="admin-primary" type="button" onclick="edit(${id})">Изменить</button><button class="delete" type="button" onclick="removeProduct(${id})">Удалить</button>`:""}
+          ${window.__stock&&catOf(p)!=="stock"?`<button class="admin-stock" type="button" onclick="edit(${id})">Склад</button>`:""}
         </div>`:""}
       </div>
     </article>`;
