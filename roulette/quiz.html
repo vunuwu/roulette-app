@@ -15,10 +15,11 @@
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
   <script defer src="/assets/skin-quiz.js?v=3"></script>
 </head>
-<body class="quiz-page">
+<body class="quiz-page" data-store-music>
+  <script defer src="/assets/miniapp-sound.js?v=5"></script>
   <canvas id="snow" aria-hidden="true"></canvas>
   <main>
-    <nav class="topbar" aria-label="Навигация"><a class="shop-link water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="shop-link water-control" href="/games.html">Дуэли и охота ↗</a><a class="shop-link water-control" href="/shop.html">Магазин ↗</a><div class="miniapp-preferences" data-miniapp-preferences hidden></div></nav>
+    <nav class="topbar" aria-label="Навигация"><a class="shop-link water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="shop-link water-control" href="/games.html">Дуэли и охота ↗</a><a class="shop-link water-control" href="/shop.html">Магазин ↗</a><div class="miniapp-preferences" data-miniapp-preferences data-sound-controls hidden></div></nav>
     <header class="hero"><p class="eyebrow">FORTNITE · ЕЖЕДНЕВНЫЙ ЧЕЛЛЕНДЖ</p><h1>Угадай <span>скин</span></h1><p class="hero-copy">Силуэт или фрагмент. Четыре ответа.<br>Покажи, как хорошо ты знаешь Fortnite.</p><div class="hero-tags"><span>Бесплатно</span><span>10 заданий в день</span></div></header>
     <section class="stats" aria-label="Ваш прогресс"><div><strong id="totalPoints">0</strong><span>очков</span></div><div><strong id="streak">0</strong><span>дней подряд</span></div><div><strong id="friendCount">0</strong><span>друзей в игре</span></div></section>
     <button id="adminButton" class="secondary admin-launch" type="button" aria-controls="admin" aria-expanded="false" hidden>🛠 Управление игрой и рулеткой</button>
