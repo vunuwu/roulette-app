@@ -2702,6 +2702,15 @@ function normalizeSounds(saved) {
   return sounds;
 }
 
+const soundVersions = new WeakMap();
+function soundSettings() {
+  const track = soundDb.music || soundDb.cart;
+  if (track && !soundVersions.has(track)) {
+    soundVersions.set(track, crypto.createHash("sha256").update(track.data).digest("hex").slice(0, 16));
+  }
+  return { custom: Object.keys(soundDb), trackVersion: track ? soundVersions.get(track) : null };
+}
+
 function sendSound(req, res, sound) {
   const bytes = Buffer.from(sound.data, "base64");
   const headers = {
@@ -3063,7 +3072,8 @@ function serveLegalDocument(res, kind) {
   res.writeHead(document?.text ? 200 : 404, { "Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" });
   return res.end(`<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>html{color-scheme:dark;background:#0b1823;color:#eef8f6;font:16px/1.6 system-ui,sans-serif}main{max-width:720px;margin:0 auto;padding:24px 12px;overflow-wrap:anywhere}h1{font-size:clamp(24px,6vw,36px);line-height:1.2}.document-text{white-space:pre-wrap}a{color:#9ce5e6}</style>
-<main><h1>${title}</h1><div class="document-text">${body}</div>${source}</main></html>`);
+<body data-store-music><main><h1>${title}</h1><div class="document-text">${body}</div>${source}</main>
+<script src="/assets/miniapp-preferences.js?v=5"></script><script src="/assets/miniapp-sound.js?v=5"></script></body></html>`);
 }
 
 // ---------- Статика ----------
@@ -3998,7 +4008,7 @@ const server =
           return send(res, 200, currentWeather());
         }
         if (url === "/api/sounds" && req.method === "GET") {
-          return send(res, 200, { custom: Object.keys(soundDb) });
+          return send(res, 200, soundSettings());
         }
         if ((req.method === "GET" || req.method === "HEAD") && url.startsWith("/api/sounds/")) {
           const slot = url.slice("/api/sounds/".length);
@@ -4024,7 +4034,7 @@ const server =
           soundDb = next;
           dirty = true;
           backupSoon(30000);
-          return send(res, 200, { custom: Object.keys(soundDb) });
+          return send(res, 200, soundSettings());
         }
         if (url === "/api/admin/legal-documents" && (req.method === "GET" || req.method === "POST")) {
           const u = authUser(req, res); if (!u) return;
