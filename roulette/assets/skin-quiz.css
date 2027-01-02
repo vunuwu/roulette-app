@@ -12,3 +12,39 @@ a{color:var(--mint)}button,input,select{font:inherit}button,a,input,select,summa
 @media(min-width:700px){main{padding-top:30px}.hero{padding-top:43px}.panel{padding:28px}.picture{aspect-ratio:1.4}.choices{gap:10px}.choice{min-height:74px;font-size:14px}}
 @media(max-width:360px){main{padding-inline:12px}.panel{padding:17px}.stats span{font-size:9px}.choice{padding:9px;font-size:11px}.hero{padding-top:27px}.hero-copy{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+:root {
+  color-scheme: light;
+  --bg: #f6f8ff;
+  --panel: #fff;
+  --ink: #1d2341;
+  --muted: #515c78;
+  --mint: #4a3b9e;
+  --gold: #7d461c;
+  --line: #d7dff0;
+  --tint: #ebefff;
+  --glass-control: linear-gradient(164deg, #fff 8%, #f5faff 40%, #e4edff 72%, #f1eaff 100%);
+  --round-button: 999px;
+  background: var(--bg);
+}
+
+body { background: radial-gradient(ellipse at 86% 0, #e5eeff 0%, transparent 51%), var(--bg) }
+#snow { opacity: .14 }
+.topbar { flex-wrap: wrap; gap: 7px }
+.shop-link { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 10px; background: var(--glass-control) }
+button, .primary, .secondary, .shop-link { border-radius: var(--round-button) }
+.primary { border-color: var(--mint); background: var(--mint); color: #fff }
+.secondary, .choice, .hero-tags span { background: var(--tint) }
+.panel, .stats>div { background: var(--panel); box-shadow: 0 10px 24px #556aa313 }
+.mystery, .picture {
+  border-color: var(--line);
+  background: radial-gradient(ellipse at 50% 30%, #fff, #dce7ff 85%);
+}
+.mystery::before, .picture::after { border-color: #b7c5e8 }
+.picture-mark { color: #6959aa8f }
+.progress span { background: #d9deef }
+.progress .done { background: var(--mint) }
+.choice.correct { background: #def4e9; border-color: #91c8ac; color: #19523e }
+.choice.wrong { background: #fae7eb; border-color: #dca2b0; color: #812944 }
+.reward-promise, .reward-item { border-color: #e8d4be; background: #fff1dd }
+input, select { background: #f5f7ff }
