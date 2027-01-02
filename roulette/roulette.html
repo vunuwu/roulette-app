@@ -398,13 +398,17 @@ footer { margin-top: 18px }
 }
 </style>
 <link rel="stylesheet" href="/assets/water-controls.css?v=2">
+<link rel="stylesheet" href="/assets/miniapp-preferences.css">
+<script src="/assets/miniapp-preferences.js"></script>
+<script defer src="/assets/miniapp-sound.js"></script>
 </head>
-<body>
+<body class="roulette-page" data-sounds="spin result">
 <canvas id="snow" aria-hidden="true"></canvas>
 <main>
   <header class="page-header">
     <a class="brand" href="/shop.html"><img src="/assets/honesti-crown.webp" alt="" width="32" height="32">HonestiStore</a>
     <a class="review-link" href="/reviews?from=roulette">Отзывы покупателей</a>
+    <div class="miniapp-preferences" data-miniapp-preferences data-sound-controls role="group" aria-label="Тема и звук" hidden></div>
   </header>
   <div class="roulette-layout">
     <div class="intro">
@@ -489,6 +493,10 @@ footer { margin-top: 18px }
   </div>
 <details id="admin" hidden>
   <summary>Настройки рулетки</summary>
+  <details class="sound-settings"><summary>Звуки рулетки</summary>
+    <p>Файл MP3, WAV, OGG или M4A до 2 МБ.</p>
+    <div data-sound-settings="spin result"></div>
+  </details>
   <a href="/games.html">Управление дуэлями и охотой ↗</a><form id="gameModeForm">
     <label>Что открывается по кнопке игры <select id="gameMode"><option value="games">Дуэли и охота</option><option value="roulette">Бесплатная рулетка</option><option value="quiz">Угадай скин</option></select></label>
     <button id="gameModeSave" type="submit" disabled>Сохранить режим</button>
@@ -683,16 +691,19 @@ async function animateResult(result, options) {
   if (animate) {
     reelStage.dataset.phase = "spinning";
     const end = reelPosition(landingIndex);
+    const duration = 3200;
     const animation = strip.animate(
       [{ transform: reelPosition(0) }, { transform: end }],
-      { duration: 3200, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
+      { duration, easing: "cubic-bezier(.2,.72,.17,1)", fill: "forwards" }
     );
+    window.HonestiSound?.play("spin", duration / 1000);
     await animation.finished.catch(() => {});
     strip.style.transform = end;
     animation.cancel();
   }
   reelStage.dataset.phase = "landed";
   showResult(result);
+  window.HonestiSound?.play("result");
   const output = $("result");
   const bounds = output.getBoundingClientRect();
   const viewportBottom = window.visualViewport
@@ -821,6 +832,7 @@ $("paidInvoice").onclick = () => {
 
 $("paidSpin").onclick = async () => {
   if (spinning) return;
+  window.HonestiSound?.unlock();
   spinning = true;
   updateTimer();
   $("paidStatus").textContent = "Проверяем оплату…";
@@ -875,6 +887,7 @@ $("paidSpin").onclick = async () => {
 
 $("refreshStock").onclick = load;
 $("spin").onclick = async () => {
+  window.HonestiSound?.unlock();
   spinning = true;
   updateTimer();
   $("status").textContent = "Определяем результат…";
