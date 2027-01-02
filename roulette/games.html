@@ -8,14 +8,16 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/assets/daily-games.css?v=2">
   <link rel="stylesheet" href="/assets/water-controls.css?v=2">
+  <link rel="stylesheet" href="/assets/miniapp-preferences.css">
+  <script src="/assets/miniapp-preferences.js"></script>
   <script defer src="/assets/water-controls.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
   <script defer src="/assets/daily-games.js?v=3"></script>
 </head>
-<body>
+<body class="games-page">
   <main>
-    <nav aria-label="Навигация"><a class="button secondary water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="button secondary water-control" href="/shop.html">Магазин ↗</a></nav>
+    <nav aria-label="Навигация"><a class="button secondary water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="button secondary water-control" href="/shop.html">Магазин ↗</a><div class="miniapp-preferences" data-miniapp-preferences hidden></div></nav>
     <header><p class="eyebrow">FORTNITE · КАЖДЫЙ ДЕНЬ</p><h1>Есть вызов.<br><span>Принимаешь?</span></h1><p class="intro">Пять скинов против соперника. Семь подсказок к секретному аккаунту. Победа в дуэли или первое место в охоте приносит дополнительную бесплатную прокрутку.</p></header>
     <p id="status" role="status" aria-live="polite">Загружаем игры…</p>
     <section id="login" class="panel" hidden>
