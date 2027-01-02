@@ -1,13 +1,45 @@
 (() => {
-  if (!window.ResizeObserver) return;
-
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  for (const header of document.querySelectorAll('.store-header, .page-header, .games-page nav')) {
+    let frame = 0;
+    let pointerX;
+    function moveReflection(event) {
+      if (reducedMotion.matches) return;
+      pointerX = event.clientX;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const bounds = header.getBoundingClientRect();
+        if (!bounds.width || reducedMotion.matches) return;
+        const position = Math.min(1, Math.max(0, (pointerX - bounds.left) / bounds.width));
+        header.style.setProperty('--reflection', position * 100 + '%');
+      });
+    }
+    header.addEventListener('pointermove', moveReflection, { passive: true });
+    header.addEventListener('pointerdown', moveReflection, { passive: true });
+  }
+
+  function positionLight(event) {
+    if (reducedMotion.matches || !(event.target instanceof Element)) return;
+    const control = event.target.closest('.water-control:not(:disabled)');
+    if (!control || (event.relatedTarget instanceof Node && control.contains(event.relatedTarget))) return;
+    const { left, top, width, height } = control.getBoundingClientRect();
+    if (!width || !height) return;
+    control.style.setProperty('--glass-light-x', `${(event.clientX - left) / width * 100}%`);
+    control.style.setProperty('--glass-light-y', `${(event.clientY - top) / height * 100}%`);
+  }
+
+  document.addEventListener('pointerover', positionLight, { passive: true });
+  document.addEventListener('pointerdown', positionLight, { passive: true });
+  if (!window.ResizeObserver) return;
 
   for (const track of document.querySelectorAll('.glass-track')) {
     const lens = document.createElement('span');
     lens.className = 'glass-lens';
     lens.setAttribute('aria-hidden', 'true');
     track.prepend(lens);
+    const paint = window.mountHonestiGlass?.(track, lens);
 
     let activeButton;
     let lastSize;
@@ -37,6 +69,7 @@
         animation?.cancel();
         track.removeAttribute('data-glass-ready');
         lastSize = undefined;
+        paint?.();
         return;
       }
 
@@ -45,7 +78,10 @@
       const width = selected.offsetWidth;
       const height = selected.offsetHeight;
       const size = `${x},${y},${width},${height}`;
-      if (size === lastSize) return;
+      if (size === lastSize) {
+        paint?.();
+        return;
+      }
 
       const target = `translate(${x}px, ${y}px)`;
       let keyframes;
@@ -79,6 +115,7 @@
           easing: 'cubic-bezier(.22, 1, .32, 1)',
         });
       }
+      paint?.();
     }
 
     const changes = new MutationObserver(schedule);
