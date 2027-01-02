@@ -16,9 +16,10 @@
   <script defer src="/assets/telegram-fullscreen.js?v=2"></script>
   <script defer src="/assets/daily-games.js?v=3"></script>
 </head>
-<body class="games-page">
+<body class="games-page" data-store-music>
+  <script defer src="/assets/miniapp-sound.js?v=5"></script>
   <main>
-    <nav aria-label="Навигация"><a class="button secondary water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="button secondary water-control" href="/shop.html">Магазин ↗</a><div class="miniapp-preferences" data-miniapp-preferences hidden></div></nav>
+    <nav aria-label="Навигация"><a class="button secondary water-control" href="/roulette.html?view=roulette">← К рулетке</a><a class="button secondary water-control" href="/shop.html">Магазин ↗</a><div class="miniapp-preferences" data-miniapp-preferences data-sound-controls hidden></div></nav>
     <header><p class="eyebrow">FORTNITE · КАЖДЫЙ ДЕНЬ</p><h1>Есть вызов.<br><span>Принимаешь?</span></h1><p class="intro">Пять скинов против соперника. Семь подсказок к секретному аккаунту. Победа в дуэли или первое место в охоте приносит дополнительную бесплатную прокрутку.</p></header>
     <p id="status" role="status" aria-live="polite">Загружаем игры…</p>
     <section id="login" class="panel" hidden>
