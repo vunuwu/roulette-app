@@ -47,7 +47,7 @@ const SHOP_DATA_FILE = process.env.SHOP_DATA_FILE || path.join(DATA_DIR, "shop-d
 const SHOP_STOCK_FILE = process.env.SHOP_STOCK_FILE || path.join(DATA_DIR, "shop-stock-data.json");
 const SHOP_IMAGES_DIR = process.env.SHOP_IMAGES_DIR || path.join(DATA_DIR, "product-images");
 const SOUND_DATA_FILE = path.join(DATA_DIR, "sound-data.json");
-const SOUND_SLOTS = ["spin", "result", "cart"];
+const SOUND_SLOTS = ["spin", "result", "cart", "music"];
 const MAX_SOUND_BYTES = 2 * 1024 * 1024;
 const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME || "";
 const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY || "";
@@ -2702,6 +2702,35 @@ function normalizeSounds(saved) {
   return sounds;
 }
 
+function sendSound(req, res, sound) {
+  const bytes = Buffer.from(sound.data, "base64");
+  const headers = {
+    "Content-Type": sound.mime,
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "bytes"
+  };
+
+  // Safari can request a small byte range before opening the audio.
+  const range = req.method === "GET" && /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+  if (range && (range[1] || range[2])) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, bytes.length - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(bytes.length - 1, Number(range[2])) : bytes.length - 1;
+    if (start >= bytes.length || end < start) {
+      res.writeHead(416, { ...headers, "Content-Range": `bytes */${bytes.length}` });
+      return res.end();
+    }
+    res.writeHead(206, {
+      ...headers,
+      "Content-Range": `bytes ${start}-${end}/${bytes.length}`,
+      "Content-Length": end - start + 1
+    });
+    return res.end(bytes.subarray(start, end + 1));
+  }
+  res.writeHead(200, { ...headers, "Content-Length": bytes.length });
+  return res.end(req.method === "HEAD" ? undefined : bytes);
+}
+
 function currentWeather() {
   const mode = WEATHER_MODES.includes(db.weatherMode) ? db.weatherMode : "auto";
   const serverTime = Date.now();
@@ -3971,16 +4000,11 @@ const server =
         if (url === "/api/sounds" && req.method === "GET") {
           return send(res, 200, { custom: Object.keys(soundDb) });
         }
-        if (req.method === "GET" && url.startsWith("/api/sounds/")) {
+        if ((req.method === "GET" || req.method === "HEAD") && url.startsWith("/api/sounds/")) {
           const slot = url.slice("/api/sounds/".length);
           const sound = SOUND_SLOTS.includes(slot) && soundDb[slot];
           if (!sound) return send(res, 404, { error: "Звук не загружен." });
-          const bytes = Buffer.from(sound.data, "base64");
-          res.writeHead(200, {
-            "Content-Type": sound.mime, "Content-Length": bytes.length,
-            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"
-          });
-          return res.end(bytes);
+          return sendSound(req, res, sound);
         }
         if (url === "/api/admin/sounds" && req.method === "POST") {
           const u = authUser(req, res);
