@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f6f8ff">
+<meta name="theme-color" content="#f7f6f1">
 <title>Рулетка · HonestiStore</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=Roboto+Condensed:wght@800;900&display=swap" media="print" onload="this.media='all'">
 <style>
 :root {
   color-scheme: light;
-  --bg: #f6f8ff;
+  --bg: #f7f6f1;
   --panel: #fff;
-  --ink: #1d2341;
-  --mute: #515c78;
-  --accent: #4a3b9e;
+  --ink: #202d28;
+  --mute: #4c625a;
+  --accent: #235b49;
   --accent-ink: #fff;
   --gold: #7d461c;
-  --line: #d7dff0;
-  --tint: #ebefff;
-  --glass-control: linear-gradient(164deg, #fff 8%, #f5faff 40%, #e4edff 72%, #f1eaff 100%);
+  --line: #d4e2dd;
+  --tint: #e7f2ee;
+  --glass-control: linear-gradient(164deg, #fff 8%, #f5fbf9 40%, #e1f1eb 72%, #e4f0ec 100%);
   --round-button: 999px;
   --display-font: "Roboto Condensed", Onest, system-ui, sans-serif;
 }
@@ -42,7 +42,7 @@ body {
   margin: 0;
   min-height: 100vh;
   color: var(--ink);
-  background: radial-gradient(ellipse at 86% 0, #e5eeff 0%, transparent 51%), var(--bg);
+  background: radial-gradient(ellipse at 86% 0, #e3f1ec 0%, transparent 51%), var(--bg);
   font: 15px/1.5 Onest, system-ui, sans-serif;
 }
 
@@ -83,12 +83,12 @@ p { margin: 8px 0 }
 .reel-display { grid-area: stage; display: grid; align-content: start; gap: 12px; min-width: 0 }
 
 .reel-stage {
-  --indicator: #785dd0;
-  --stage-border: #b6c8e7;
-  --stage-glow: #f7fbff;
-  --stage-blue: #c9e5fc;
-  --stage-violet: #dbd3fa;
-  --stage-base: #dce8f9;
+  --indicator: #4c7767;
+  --stage-border: #b2cec4;
+  --stage-glow: #f7fcfa;
+  --stage-forest: #bed6ca;
+  --stage-sand: #eadac0;
+  --stage-base: #dbebe5;
   position: relative;
   display: grid;
   place-items: center;
@@ -102,10 +102,10 @@ p { margin: 8px 0 }
   border-radius: 16px;
   background:
     radial-gradient(ellipse at 46% 9%, var(--stage-glow), transparent 60%),
-    radial-gradient(ellipse at 8% 52%, var(--stage-blue), transparent 62%),
-    radial-gradient(ellipse at 89% 19%, var(--stage-violet), transparent 63%),
+    radial-gradient(ellipse at 8% 52%, var(--stage-forest), transparent 62%),
+    radial-gradient(ellipse at 89% 19%, var(--stage-sand), transparent 63%),
     var(--stage-base);
-  box-shadow: inset 0 1px 1px #ffffff86, inset 0 0 14px #849ef733, 0 10px 24px #172c5720;
+  box-shadow: inset 0 1px 1px #ffffff86, inset 0 0 14px #80ab9b33, 0 10px 24px #11342720;
 }
 .reel-stage::before, .reel-stage::after { position: absolute; content: ""; pointer-events: none; z-index: -1 }
 .reel-stage::before {
@@ -114,14 +114,14 @@ p { margin: 8px 0 }
   transform: rotateX(58deg);
   transform-origin: center top;
   background:
-    repeating-linear-gradient(90deg, transparent 0 56px, #6e80b048 57px 58px),
-    repeating-linear-gradient(transparent 0 45px, #6e80b048 46px 47px);
+    repeating-linear-gradient(90deg, transparent 0 56px, #658a7c48 57px 58px),
+    repeating-linear-gradient(transparent 0 45px, #658a7c48 46px 47px);
   mask-image: linear-gradient(transparent, black 44%, black);
 }
 .reel-stage::after {
   inset: auto 8% 5% 8%;
   height: 27%;
-  background: radial-gradient(ellipse, #444b8570, transparent 68%);
+  background: radial-gradient(ellipse, #33584a70, transparent 68%);
 }
 .cabinet {
   position: relative;
@@ -130,7 +130,7 @@ p { margin: 8px 0 }
   transform: rotateX(var(--tilt-x, 5deg)) rotateY(var(--tilt-y, -7deg));
   transition: transform .33s ease-out;
 }
-.reel-stage[data-phase="spinning"] { --indicator: #816def }
+.reel-stage[data-phase="spinning"] { --indicator: #5c8676 }
 .reel-stage[data-phase="landed"] { --indicator: #a76b3d }
 .cabinet-motion { position: relative; transform-style: preserve-3d; animation: cabinet-arrive .7s cubic-bezier(.2, .75, .3, 1) both }
 .cabinet-motion::before {
@@ -139,16 +139,16 @@ p { margin: 8px 0 }
   content: "";
   transform: translate3d(9px, 14px, -22px);
   border-radius: 12px 30px 12px 30px;
-  background: linear-gradient(135deg, #e5e9fb, #b4c0dc 49%, #7a8aaf);
-  box-shadow: inset 0 0 0 1px #a4afcd, 0 7px 0 #8593b569, 0 25px 34px #53649355;
+  background: linear-gradient(135deg, #e0ede8, #afc6bd 49%, #749186);
+  box-shadow: inset 0 0 0 1px #9eb5ad, 0 7px 0 #7f9a9069, 0 25px 34px #4a6e6055;
 }
 .cabinet-face {
   position: relative;
   padding: clamp(12px, 3vw, 20px);
-  border: 1px solid #b2bfe0;
+  border: 1px solid #acc6bc;
   border-radius: 12px 30px 12px 30px;
-  background: linear-gradient(147deg, #fff 0%, #f2f5ff 26%, #d2dff4 71%, #efecff 100%);
-  box-shadow: inset 0 1px 2px #fff, inset 0 -3px 4px #8fa0c666, 0 3px 6px #6b7ba144;
+  background: linear-gradient(147deg, #fff 0%, #f0f7f4 26%, #d0e3dc 71%, #e6f1ed 100%);
+  box-shadow: inset 0 1px 2px #fff, inset 0 -3px 4px #89a89c66, 0 3px 6px #64837744;
 }
 .cabinet-lights {
   display: flex;
@@ -173,10 +173,10 @@ p { margin: 8px 0 }
   position: relative;
   aspect-ratio: 1.38 / 1;
   overflow: hidden;
-  border: 2px solid #130f20;
+  border: 2px solid #0a1410;
   border-radius: 8px 18px 8px 18px;
-  background: #171328;
-  box-shadow: 0 0 0 1px #8e9dc4a0, 0 2px 6px #5c6e9799;
+  background: #0d1914;
+  box-shadow: 0 0 0 1px #87a59aa0, 0 2px 6px #55766a99;
 }
 .reel-strip { position: absolute; inset: 0; display: flex; flex-direction: column }
 .reel-stage[data-phase="spinning"] .reel-strip { will-change: transform }
@@ -188,26 +188,26 @@ p { margin: 8px 0 }
   place-content: center;
   justify-items: center;
   padding: 10px 16px;
-  background: radial-gradient(ellipse at 50% 10%, #573a84, #201732 78%);
+  background: radial-gradient(ellipse at 50% 10%, #275141, #101f19 78%);
 }
-.reel-slide.coin-prize { background: radial-gradient(ellipse at 50% 18%, #6d425e, #241830 76%) }
+.reel-slide.coin-prize { background: radial-gradient(ellipse at 50% 18%, #6d425e, #13201b 76%) }
 .medallion {
   display: grid;
   place-items: center;
   width: clamp(43px, 15vw, 89px);
   aspect-ratio: 1;
   margin-bottom: 4px;
-  border: 2px solid #c5b6ff;
+  border: 2px solid #a1caba;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 26%, #8a72b5, #49346c 67%, #261937);
-  box-shadow: inset 0 0 0 3px #34254c, 4px 5px 0 #241630, 0 10px 20px #100c1e;
+  background: radial-gradient(circle at 34% 26%, #618678, #264539 67%, #12231c);
+  box-shadow: inset 0 0 0 3px #1b3129, 4px 5px 0 #101f19, 0 10px 20px #07110d;
   transform: rotate(-9deg);
 }
 .medallion img { width: 74%; height: 74%; object-fit: contain }
 .coin-prize .medallion {
   border-color: #f8dc9c;
   background: radial-gradient(circle at 34% 26%, #ffe1b9, #d68f73 72%, #884d68);
-  box-shadow: inset 0 0 0 3px #ba7966, 4px 5px 0 #683b54, 0 10px 20px #221426;
+  box-shadow: inset 0 0 0 3px #ba7966, 4px 5px 0 #683b54, 0 10px 20px #111b17;
 }
 .reel-caption {
   position: relative;
@@ -217,15 +217,15 @@ p { margin: 8px 0 }
   font-weight: 800;
   line-height: 1.15;
   overflow-wrap: anywhere;
-  text-shadow: 0 2px 5px #100b22;
-  color: #faf6ff;
+  text-shadow: 0 2px 5px #04110c;
+  color: #f4f9f7;
 }
-.reel-caption small:not(:empty) { display: block; margin-top: 4px; font-size: clamp(10px, 2.8vw, 13px); font-weight: 600; color: #e1d7f6 }
+.reel-caption small:not(:empty) { display: block; margin-top: 4px; font-size: clamp(10px, 2.8vw, 13px); font-weight: 600; color: #cfe0da }
 .reel-caption-overlay {
   position: absolute;
   inset: auto 0 0;
   padding: 24px 12px 9px;
-  background: linear-gradient(transparent, #161026e8 52%, #100c1d);
+  background: linear-gradient(transparent, #0a1612e8 52%, #07110d);
   text-align: left;
 }
 .reel-caption-overlay small:not(:empty) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden }
@@ -233,14 +233,14 @@ p { margin: 8px 0 }
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 8px 15px #180f2b88, inset 0 -6px 12px #100c1b66;
-  background: linear-gradient(125deg, #e5c4ff24, transparent 30%, transparent 88%, #d2b6ff20);
+  box-shadow: inset 0 8px 15px #08171188, inset 0 -6px 12px #08100d66;
+  background: linear-gradient(125deg, #b7d8cc24, transparent 30%, transparent 88%, #a4ccbd20);
 }
 .reel-stage[data-phase="spinning"] .shade::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(transparent 26%, #e8c5ff30 48%, transparent 68%);
+  background: linear-gradient(transparent 26%, #b9dacd30 48%, transparent 68%);
   animation: reel-scan 1.15s linear infinite;
 }
 .pointer {
@@ -250,7 +250,7 @@ p { margin: 8px 0 }
   width: 28px;
   height: 22px;
   transform: translateY(-50%);
-  filter: drop-shadow(0 2px 3px #151025);
+  filter: drop-shadow(0 2px 3px #0a1611);
 }
 .pointer::after {
   position: absolute;
@@ -264,7 +264,7 @@ p { margin: 8px 0 }
   height: 5px;
   width: 32%;
   margin: clamp(10px, 2vw, 15px) auto 0;
-  background: repeating-linear-gradient(90deg, #7666a185 0 2px, transparent 2px 6px);
+  background: repeating-linear-gradient(90deg, #56776a85 0 2px, transparent 2px 6px);
 }
 
 @keyframes cabinet-arrive {
@@ -278,7 +278,7 @@ p { margin: 8px 0 }
 @keyframes cabinet-light { from { opacity: .45 } to { opacity: 1 } }
 @keyframes reel-scan { from { transform: translateY(-80%); opacity: .3 } to { transform: translateY(80%); opacity: .8 } }
 @keyframes pointer-glow {
-  0%, 100% { filter: drop-shadow(0 2px 3px #101c20) }
+  0%, 100% { filter: drop-shadow(0 2px 3px #131c19) }
   38% { filter: drop-shadow(0 0 10px var(--gold)) }
 }
 
@@ -313,7 +313,7 @@ button:disabled { opacity: .6; cursor: default }
 #spin, #paidSpin { width: 100%; min-height: 47px; padding: 6px 4px; font-size: clamp(12px, 3.6vw, 14px); line-height: 1.25 }
 #spin { background: linear-gradient(168deg, #fff3, transparent 60%), var(--accent); color: var(--accent-ink); border-color: var(--accent) }
 #paidSpin { background: linear-gradient(165deg, #fff8, transparent 58%), #ffedd4; color: var(--gold); border-color: #d5b894 }
-#spin, #paidSpin { box-shadow: inset 0 1px 1px #fff7, inset 0 -1px 2px #37284d36 }
+#spin, #paidSpin { box-shadow: inset 0 1px 1px #fff7, inset 0 -1px 2px #1f342c36 }
 #paidInvoice { display: inline-block; margin-top: 8px; font-size: 13px }
 #status:not(:empty), #paidStatus:not(:empty) { margin-top: 8px }
 #status { font-variant-numeric: tabular-nums }
@@ -350,7 +350,7 @@ summary { cursor: pointer; font-weight: 700 }
 .prizes { margin: 9px 0 0; padding: 0; list-style: none }
 .prizes li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px }
 label { display: block; margin: 8px 0 }
-input, select, textarea { max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #f5f7ff; color: var(--ink) }
+input, select, textarea { max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #f3f9f7; color: var(--ink) }
 textarea { display: block; width: 100%; min-height: 90px }
 #chances label { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 #chances input { width: 105px }
@@ -406,11 +406,11 @@ footer { margin-top: 18px }
   button { transition: none }
 }
 </style>
-<link rel="stylesheet" href="/assets/water-controls.css?v=4">
-<link rel="stylesheet" href="/assets/miniapp-preferences.css?v=2">
-<script src="/assets/miniapp-preferences.js"></script>
+<link rel="stylesheet" href="/assets/water-controls.css?v=5">
+<link rel="stylesheet" href="/assets/miniapp-preferences.css?v=5">
+<script src="/assets/miniapp-preferences.js?v=5"></script>
 <script defer src="/assets/water-controls.js?v=4"></script>
-<script defer src="/assets/miniapp-sound.js"></script>
+<script defer src="/assets/miniapp-sound.js?v=2"></script>
 </head>
 <body class="roulette-page" data-sounds="spin result">
 <canvas id="snow" aria-hidden="true"></canvas>
